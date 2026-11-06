@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 echo "🚀 CI Verification Pipeline Starting..."
 echo "========================================"
@@ -31,32 +31,32 @@ echo "✅ Build passed"
 # Step 4: QA Gate (requires dev server, optional in local verify)
 echo ""
 echo "🎯 [4/5] QA Gate..."
-if [ -n "$SKIP_QA_GATE" ]; then
+if [ -n "${SKIP_QA_GATE:-}" ]; then
   echo "⏭️  Skipping QA Gate (set by SKIP_QA_GATE)"
 else
   echo "Running QA Gate (UI + Dead Click + Audit)..."
-  if pnpm qa:gate; then
-    echo "✅ QA Gate passed"
-  else
-    echo "⚠️  QA Gate failed (requires dev server running)"
-    echo "   This is expected in local verify without server"
-    echo "   E2E tests will verify functionality"
-  fi
+  pnpm qa:gate
+  echo "✅ QA Gate passed"
 fi
 
 # Step 5: E2E Tests (Chromium only for speed)
 echo ""
 echo "🎭 [5/5] Running E2E tests (chromium)..."
-if [ -n "$SKIP_QA_GATE" ]; then
+if [ -n "${SKIP_QA_GATE:-}" ]; then
   echo "⏭️  Skipping E2E tests (set by SKIP_QA_GATE - will run in CI)"
 elif [ -f "playwright.config.ts" ]; then
   pnpm exec playwright test --project=chromium --reporter=line
   echo "✅ E2E tests passed"
 else
-  echo "⚠️  Playwright config not found, skipping E2E tests..."
+  echo "❌ Playwright config not found" >&2
+  exit 1
 fi
 
 echo ""
 echo "========================================"
+if [ -n "${SKIP_QA_GATE:-}" ]; then
+  echo "BLOCKED: QA Gate and E2E were skipped; full verification incomplete"
+  exit 2
+fi
 echo "✅ All CI verification checks passed!"
 echo "========================================"
