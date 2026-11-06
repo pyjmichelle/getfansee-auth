@@ -1,0 +1,23 @@
+name: Governance
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  governance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test governance checker
+        run: python3 -m unittest discover -s scripts/agents -p 'test_check_governance.py' -v
+      - name: Check repository governance
+        run: python3 scripts/agents/check-governance.py
