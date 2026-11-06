@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/08-chief-data-experimentation.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Data & Experimentation Officer

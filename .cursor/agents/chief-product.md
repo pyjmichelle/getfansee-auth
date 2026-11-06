@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/01-chief-product.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Product Architect

@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/06-chief-payments-risk.md
-model: claude-4.5-opus-high
 ---
 
 ROLE: Chief Payments & Risk Officer

@@ -42,13 +42,15 @@ This skips QA Gate and E2E (those run in CI). It still covers: `check:env` → `
 
 ## What check-all Covers
 
-`pnpm check-all` runs 5 steps:
+`pnpm check-all` runs 6 steps:
 
 1. `type-check` — TypeScript strict mode
-2. `lint` — ESLint (zero warnings policy)
+2. `lint` — ESLint (current package.json budget: --max-warnings=155; do not raise it)
 3. `format:check` — Prettier
 4. `check:service-role` — `scripts/ci/check-no-service-role-leaks.sh`
 5. `check:admin-client` — `scripts/ci/check-admin-client-allowlist.sh`
+
+6. `check:hardcoded-secrets` — `scripts/ci/check-no-hardcoded-secrets.sh`
 
 It does **NOT** include `test:unit` or `build` — those are separate steps.
 

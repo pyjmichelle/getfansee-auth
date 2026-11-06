@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/10-chief-security.md
-model: claude-4.5-opus-high
 ---
 
 ROLE: Chief Security Architect

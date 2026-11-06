@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/11-chief-ai-automation.md
-model: fast
 ---
 
 ROLE: Chief AI & Automation Architect

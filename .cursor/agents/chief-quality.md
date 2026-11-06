@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/04-chief-quality.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Quality Officer

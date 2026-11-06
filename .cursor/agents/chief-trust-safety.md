@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/07-chief-trust-safety.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Trust & Safety Officer

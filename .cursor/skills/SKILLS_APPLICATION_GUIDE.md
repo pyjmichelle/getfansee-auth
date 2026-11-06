@@ -28,7 +28,7 @@
 - `.agents/skills/domain-modeling/SKILL.md` — 维护 `CONTEXT.md` 领域词汇表（纯术语，不含实现细节）+ ADR 记录难以逆转的架构决策；GetFanSee 领域概念多（ambassador/referral、KYC、NowPayments、paywall、founding creator），用于统一命名
 - `.agents/skills/diagnosing-bugs/SKILL.md` — 结构化调试循环（复现 → 最小化 → 假设 → 插桩 → 修复 → 回归测试），可与 Cursor 原生 Debug 模式配合
 - `.agents/skills/wizard/SKILL.md` — 生成交互式 bash 向导，用于把 `sprint-current.md` 里"上线前运营依赖"等人工操作清单（NowPayments 商务尽调、迁移执行、种子创作者邀请等）变成带校验的分步脚本
-- `.agents/skills/resolving-merge-conflicts/SKILL.md` — 逐 hunk 溯源双方改动意图来解决合并冲突，禁止 `--abort`
+- `.agents/skills/resolving-merge-conflicts/SKILL.md` — 逐 hunk 溯源双方改动意图来解决合并冲突，必要时保全既有改动后允许安全 `--abort`
 - `.agents/skills/improve-codebase-architecture/SKILL.md` — 定期扫描代码库找"加深模块"候选点，生成可视化 HTML 报告
 - `.agents/skills/research/SKILL.md` — 针对高可信源的调查并落盘为带引用的 Markdown 报告（子 agent 后台跑）
 

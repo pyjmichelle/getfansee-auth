@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/02-chief-frontend.md
-model: claude-4.5-sonnet
 readonly: true
 ---
 

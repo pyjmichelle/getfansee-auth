@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/03-chief-backend-platform.md
-model: fast
 ---
 
 ROLE: Chief Backend & Platform Architect

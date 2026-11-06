@@ -99,7 +99,7 @@ For repair / refactor / pre-merge, dispatch agents in this order:
 | `domain-modeling` (`.agents/skills/`)               | Maintain `CONTEXT.md` glossary + ADRs for hard-to-reverse decisions                                          |
 | `diagnosing-bugs` (`.agents/skills/`)               | Disciplined repro → minimize → hypothesize → fix loop for hard bugs                                          |
 | `wizard` (`.agents/skills/`)                        | Generate interactive bash wizard for manual ops steps (e.g. sprint-current.md's launch-readiness checklists) |
-| `resolving-merge-conflicts` (`.agents/skills/`)     | Hunk-by-hunk merge/rebase conflict resolution, never `--abort`                                               |
+| `resolving-merge-conflicts` (`.agents/skills/`)     | Hunk-by-hunk conflict resolution; safe abort allowed to preserve work                                               |
 | `improve-codebase-architecture` (`.agents/skills/`) | Periodic scan for module-deepening opportunities                                                             |
 | `research` (`.agents/skills/`)                      | Cited-source investigation saved as a Markdown report                                                        |
 
@@ -123,3 +123,7 @@ The MCP launcher (`scripts/mcp/supabase-mcp.sh`) reads this variable at runtime.
 # Example: generate TypeScript types from DB schema via MCP
 supabase gen types typescript --linked
 ```
+
+## Recovery boundary (2026-11-06)
+
+This checkout was recovered from remote main at `6e5044e2801c0945646faa2b6dfd57b3bf41606e`. It contains migrations through 058 only. The prior integration worktree, migrations 059–069, November 5 HTML/PRD/implementation contract and four reported local commits have not been recovered. Do not treat the old DESIGN.md as the approved November redesign or reconstruct money migrations from a summary. Agent model selection inherits the host configuration. See docs/reports/recovery-2026-11-06.md for evidence and blockers.

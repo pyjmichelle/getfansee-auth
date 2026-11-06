@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/05-chief-reliability.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Reliability & Debug Architect

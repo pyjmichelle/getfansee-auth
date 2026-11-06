@@ -8,7 +8,6 @@ tools:
   - Glob
   - Shell
 reference: docs/agents/09-chief-legal-compliance.md
-model: claude-4.5-sonnet
 ---
 
 ROLE: Chief Legal & Compliance Advisor

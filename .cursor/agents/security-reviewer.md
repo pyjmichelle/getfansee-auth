@@ -7,7 +7,6 @@ tools:
   - Grep
   - Glob
   - Shell
-model: fast
 ---
 
 ## 职责
