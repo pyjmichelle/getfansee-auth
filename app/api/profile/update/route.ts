@@ -2,12 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { updateCreatorProfile } from "@/lib/profile-server";
 import { getCurrentUser } from "@/lib/auth-server";
 
-type CreatorProfileUpdatePayload = {
-  display_name?: string;
-  bio?: string;
-  avatar_url?: string;
-  category?: string | null;
-};
+import { creatorProfileSchema } from "@/lib/profile-fields";
 
 /**
  * PUT /api/profile/update
@@ -20,20 +15,22 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await request.json()) as CreatorProfileUpdatePayload;
-    const { display_name, bio, avatar_url, category } = body;
-
-    if (category !== undefined && category !== null && String(category).length > 40) {
-      return NextResponse.json({ error: "Category is too long" }, { status: 400 });
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
 
-    const success = await updateCreatorProfile({
-      userId: user.id,
-      display_name,
-      bio,
-      avatar_url,
-      category,
-    });
+    const parsed = creatorProfileSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid profile fields", fields: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      );
+    }
+
+    const success = await updateCreatorProfile({ ...parsed.data, userId: user.id });
 
     if (!success) {
       return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });
@@ -42,7 +39,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     console.error("[api] profile update error:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

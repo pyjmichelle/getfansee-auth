@@ -2,11 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { updateProfile } from "@/lib/profile-server";
 import { getCurrentUser } from "@/lib/auth-server";
 
-type ProfileUpdatePayload = {
-  display_name?: string;
-  bio?: string;
-  avatar_url?: string;
-};
+import { generalProfileSchema } from "@/lib/profile-fields";
 
 /**
  * PUT /api/profile/general
@@ -19,14 +15,22 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await request.json()) as ProfileUpdatePayload;
-    const { display_name, bio, avatar_url } = body;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
 
-    const success = await updateProfile(user.id, {
-      display_name,
-      bio,
-      avatar_url,
-    });
+    const parsed = generalProfileSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid profile fields", fields: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      );
+    }
+
+    const success = await updateProfile(user.id, parsed.data);
 
     if (!success) {
       return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });
@@ -35,7 +39,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     console.error("[api] profile general update error:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

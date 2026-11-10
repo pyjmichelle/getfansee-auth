@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import type { GeneralProfileFields, CreatorProfileFields } from "@/lib/profile-fields";
 import { getSupabaseServerClient } from "./supabase-server";
 
 /**
@@ -25,33 +26,27 @@ export async function setRoleCreator(userId: string): Promise<boolean> {
   }
 }
 
-export async function updateCreatorProfile(params: {
-  userId: string;
-  display_name?: string;
-  bio?: string;
-  avatar_url?: string;
-  category?: string | null;
-}): Promise<boolean> {
+export async function updateCreatorProfile(params: CreatorProfileFields & { userId: string }): Promise<boolean> {
   try {
     const supabase = await getSupabaseServerClient();
     const updateData: {
-      display_name?: string;
-      bio?: string;
-      avatar_url?: string;
+      display_name?: string | null;
+      bio?: string | null;
+      avatar_url?: string | null;
       category?: string | null;
     } = {};
 
     if (params.display_name !== undefined) {
-      updateData.display_name = params.display_name;
+      updateData.display_name = params.display_name?.trim() || null;
     }
     if (params.bio !== undefined) {
-      updateData.bio = params.bio;
+      updateData.bio = params.bio?.trim() || null;
     }
     if (params.avatar_url !== undefined) {
-      updateData.avatar_url = params.avatar_url;
+      updateData.avatar_url = params.avatar_url?.trim() || null;
     }
     if (params.category !== undefined) {
-      updateData.category = params.category;
+      updateData.category = params.category?.trim() || null;
     }
 
     if (Object.keys(updateData).length === 0) {
@@ -125,11 +120,7 @@ export const getProfile = cache(getProfileUncached);
 
 export async function updateProfile(
   userId: string,
-  updates: {
-    display_name?: string;
-    bio?: string;
-    avatar_url?: string;
-  }
+  updates: GeneralProfileFields
 ): Promise<boolean> {
   try {
     const supabase = await getSupabaseServerClient();
@@ -140,10 +131,10 @@ export async function updateProfile(
     } = {};
 
     if (updates.display_name !== undefined) {
-      updateData.display_name = updates.display_name.trim() || null;
+      updateData.display_name = updates.display_name?.trim() || null;
     }
     if (updates.bio !== undefined) {
-      updateData.bio = updates.bio.trim() || null;
+      updateData.bio = updates.bio?.trim() || null;
     }
     if (updates.avatar_url !== undefined) {
       updateData.avatar_url = updates.avatar_url || null;

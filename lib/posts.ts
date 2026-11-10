@@ -72,8 +72,11 @@ export async function createPost(params: {
 
     // KYC 拦截：检查 age_verified 状态
     // 如果用户未完成身份验证，禁止发布 PPV 或订阅内容
-    // 注意：E2E 测试模式下跳过 KYC 检查，仅用于测试环境
-    const isE2ETestMode = process.env.E2E === "1" || process.env.PLAYWRIGHT_TEST_MODE === "true";
+    // Production takes precedence over test flags, including a production Vercel deployment.
+    const isProduction =
+      process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+    const isE2ETestMode =
+      !isProduction && (process.env.E2E === "1" || process.env.PLAYWRIGHT_TEST_MODE === "true");
     if (
       (params.visibility === "ppv" || params.visibility === "subscribers") &&
       !profile.age_verified &&
