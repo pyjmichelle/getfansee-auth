@@ -1,0 +1,30 @@
+{
+  "docs/design/getfansee_mockup_2026-11-05.html": {
+    "bytes": 1032133,
+    "sha256": "5220226b1011671d23c3f3a7fdcefb2aa43f720c84ee1799d30e4ee7dabe668d"
+  },
+  "docs/design/GetFanSee_PRD_v1_2026-11-05.md": {
+    "bytes": 40364,
+    "sha256": "ebe43544c31fc69e383760339b1570a6fbc6f647a89c47605265ff8fc4f079fc"
+  },
+  "docs/design/originals/mockup-part-1.txt": {
+    "bytes": 790281,
+    "sha256": "813b8109560b5ce6d60d89339fc660ef892c81bfd05a3e0c25e7272a2d5e2b02"
+  },
+  "docs/design/originals/mockup-part-2.txt": {
+    "bytes": 241852,
+    "sha256": "f8c4e6a7465050c726841dd5a0242d8ce789b5fd6249f977ca1a7dee1a4fe009"
+  },
+  "README_CODEX.md": {
+    "bytes": 1652,
+    "sha256": "f5b0db549861e504773b6ecf19187e918c57b1cc4dbd61471f261ae5ff9730bf"
+  },
+  "docs/design/DESIGN_V6_REFERENCE.md": {
+    "bytes": 2058,
+    "sha256": "f84961de0e491bd20422fd39c9ccfb926a79894cc3ddfd61985a304509c8dea7"
+  },
+  "docs/design/FIELD_AND_ROUTE_MAPPING.md": {
+    "bytes": 2927,
+    "sha256": "31da5d989fabb5b883d4d5ade4b5fbe13892cfbc6754357cc320e49dc2527c93"
+  }
+}
