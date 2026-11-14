@@ -50,14 +50,35 @@ describe.each([
   );
 
   it("clears nullable fields, uses authenticated id and strips privileged fields", async () => {
-    const response = await put(request(JSON.stringify({
-      display_name: null, bio: null, avatar_url: null, id: "victim", userId: "victim", role: "admin", age_verified: true, category: "music",
-    })));
+    const response = await put(
+      request(
+        JSON.stringify({
+          display_name: null,
+          bio: null,
+          avatar_url: null,
+          id: "victim",
+          userId: "victim",
+          role: "admin",
+          age_verified: true,
+          category: "music",
+        })
+      )
+    );
     expect(response.status).toBe(200);
     if (_name === "general") {
-      expect(mocks.updateProfile).toHaveBeenCalledWith("current-user", { display_name: null, bio: null, avatar_url: null });
+      expect(mocks.updateProfile).toHaveBeenCalledWith("current-user", {
+        display_name: null,
+        bio: null,
+        avatar_url: null,
+      });
     } else {
-      expect(mocks.updateCreatorProfile).toHaveBeenCalledWith({ userId: "current-user", display_name: null, bio: null, avatar_url: null, category: "music" });
+      expect(mocks.updateCreatorProfile).toHaveBeenCalledWith({
+        userId: "current-user",
+        display_name: null,
+        bio: null,
+        avatar_url: null,
+        category: "music",
+      });
     }
   });
 

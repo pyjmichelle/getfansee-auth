@@ -26,7 +26,9 @@ export async function setRoleCreator(userId: string): Promise<boolean> {
   }
 }
 
-export async function updateCreatorProfile(params: CreatorProfileFields & { userId: string }): Promise<boolean> {
+export async function updateCreatorProfile(
+  params: CreatorProfileFields & { userId: string }
+): Promise<boolean> {
   try {
     const supabase = await getSupabaseServerClient();
     const updateData: {

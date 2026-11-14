@@ -22,7 +22,7 @@ All agent definitions live in [`.cursor/agents/`](.cursor/agents/). Mirror docs 
 | Security / auth / RLS / threats        | `chief-security-architect`           | `.cursor/agents/chief-security.md`             | `docs/agents/10-chief-security.md`             |
 | Content moderation / abuse / safety    | `chief-trust-safety-officer`         | `.cursor/agents/chief-trust-safety.md`         | `docs/agents/07-chief-trust-safety.md`         |
 | AI / automation / kill switch          | `chief-ai-automation-architect`      | `.cursor/agents/chief-ai-automation.md`        | `docs/agents/11-chief-ai-automation.md`        |
-| Per-file security review (sub-agent)   | `security-reviewer`                  | `.cursor/agents/security-reviewer.md`          | `docs/agents/12-security-reviewer.md`                                              |
+| Per-file security review (sub-agent)   | `security-reviewer`                  | `.cursor/agents/security-reviewer.md`          | `docs/agents/12-security-reviewer.md`          |
 
 > The `name:` value in frontmatter is the canonical identifier. Short names like `chief-frontend`
 > (without `-architect`) are **deprecated** — they appeared in older rules and should be updated
@@ -99,7 +99,7 @@ For repair / refactor / pre-merge, dispatch agents in this order:
 | `domain-modeling` (`.agents/skills/`)               | Maintain `CONTEXT.md` glossary + ADRs for hard-to-reverse decisions                                          |
 | `diagnosing-bugs` (`.agents/skills/`)               | Disciplined repro → minimize → hypothesize → fix loop for hard bugs                                          |
 | `wizard` (`.agents/skills/`)                        | Generate interactive bash wizard for manual ops steps (e.g. sprint-current.md's launch-readiness checklists) |
-| `resolving-merge-conflicts` (`.agents/skills/`)     | Hunk-by-hunk conflict resolution; safe abort allowed to preserve work                                               |
+| `resolving-merge-conflicts` (`.agents/skills/`)     | Hunk-by-hunk conflict resolution; safe abort allowed to preserve work                                        |
 | `improve-codebase-architecture` (`.agents/skills/`) | Periodic scan for module-deepening opportunities                                                             |
 | `research` (`.agents/skills/`)                      | Cited-source investigation saved as a Markdown report                                                        |
 

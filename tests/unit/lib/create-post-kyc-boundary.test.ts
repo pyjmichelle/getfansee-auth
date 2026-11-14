@@ -15,7 +15,10 @@ vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: vi.fn() }));
 vi.mock("@/lib/auth-server", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("@/lib/profile-server", () => ({ getProfile: mocks.getProfile }));
 vi.mock("@/lib/geo-utils", () => ({ getVisitorCountry: vi.fn(), isCountryBlocked: vi.fn() }));
-vi.mock("@/lib/paywall", () => ({ batchCheckSubscriptions: vi.fn(), batchCheckPurchases: vi.fn() }));
+vi.mock("@/lib/paywall", () => ({
+  batchCheckSubscriptions: vi.fn(),
+  batchCheckPurchases: vi.fn(),
+}));
 import { createPost } from "@/lib/posts";
 
 const paidPost = { content: "test", visibility: "ppv" as const, price_cents: 100 };
@@ -83,7 +86,10 @@ describe("createPost production KYC boundary", () => {
 
   it("permits free content without age verification", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    expect(await createPost({ content: "free", visibility: "free" })).toEqual({ success: true, postId: "new-post" });
+    expect(await createPost({ content: "free", visibility: "free" })).toEqual({
+      success: true,
+      postId: "new-post",
+    });
   });
 
   it("does not bypass authentication", async () => {

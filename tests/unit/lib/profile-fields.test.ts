@@ -4,11 +4,13 @@ import { generalProfileSchema, creatorProfileSchema } from "@/lib/profile-fields
 describe("shared profile fields", () => {
   it("preserves omitted fields and accepts explicit clears", () => {
     expect(generalProfileSchema.parse({})).toEqual({});
-    expect(generalProfileSchema.parse({ display_name: null, bio: null, avatar_url: null })).toEqual({
-      display_name: null,
-      bio: null,
-      avatar_url: null,
-    });
+    expect(generalProfileSchema.parse({ display_name: null, bio: null, avatar_url: null })).toEqual(
+      {
+        display_name: null,
+        bio: null,
+        avatar_url: null,
+      }
+    );
   });
 
   it("trims text without treating omitted fields as clears", () => {
@@ -27,14 +29,11 @@ describe("shared profile fields", () => {
     expect(creatorProfileSchema.safeParse({ [field]: "x".repeat(max + 1) }).success).toBe(false);
   });
 
-  it.each(["display_name", "bio", "avatar_url", "category"])(
-    "rejects non-string %s",
-    (field) => {
-      for (const value of [1, true, {}, []]) {
-        expect(creatorProfileSchema.safeParse({ [field]: value }).success).toBe(false);
-      }
+  it.each(["display_name", "bio", "avatar_url", "category"])("rejects non-string %s", (field) => {
+    for (const value of [1, true, {}, []]) {
+      expect(creatorProfileSchema.safeParse({ [field]: value }).success).toBe(false);
     }
-  );
+  });
 
   it.each([null, [], "name", 42, false])("rejects non-object payload %j", (value) => {
     expect(generalProfileSchema.safeParse(value).success).toBe(false);
@@ -51,7 +50,9 @@ describe("shared profile fields", () => {
         category: "new",
       })
     ).toEqual({ display_name: "Alice" });
-    expect(creatorProfileSchema.parse({ category: null, role: "admin" })).toEqual({ category: null });
+    expect(creatorProfileSchema.parse({ category: null, role: "admin" })).toEqual({
+      category: null,
+    });
   });
 
   it.each(["https://cdn.example.com/avatar.png", "http://localhost:54321/avatar.png", "", null])(
@@ -76,7 +77,13 @@ describe("shared profile fields", () => {
 
   it("enforces avatar length", () => {
     const prefix = "https://example.com/";
-    expect(generalProfileSchema.safeParse({ avatar_url: prefix + "a".repeat(2048 - prefix.length) }).success).toBe(true);
-    expect(generalProfileSchema.safeParse({ avatar_url: prefix + "a".repeat(2049 - prefix.length) }).success).toBe(false);
+    expect(
+      generalProfileSchema.safeParse({ avatar_url: prefix + "a".repeat(2048 - prefix.length) })
+        .success
+    ).toBe(true);
+    expect(
+      generalProfileSchema.safeParse({ avatar_url: prefix + "a".repeat(2049 - prefix.length) })
+        .success
+    ).toBe(false);
   });
 });

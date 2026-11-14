@@ -15,7 +15,9 @@ describe("profile field persistence", () => {
   });
 
   it("persists general explicit null clears to the current user", async () => {
-    expect(await updateProfile("self", { display_name: null, bio: null, avatar_url: null })).toBe(true);
+    expect(await updateProfile("self", { display_name: null, bio: null, avatar_url: null })).toBe(
+      true
+    );
     expect(mocks.update).toHaveBeenCalledWith({ display_name: null, bio: null, avatar_url: null });
     expect(mocks.eq).toHaveBeenCalledWith("id", "self");
   });
@@ -27,7 +29,9 @@ describe("profile field persistence", () => {
   });
 
   it("normalizes blank values as database null", async () => {
-    expect(await updateProfile("self", { display_name: "  ", bio: " ", avatar_url: "" })).toBe(true);
+    expect(await updateProfile("self", { display_name: "  ", bio: " ", avatar_url: "" })).toBe(
+      true
+    );
     expect(mocks.update).toHaveBeenCalledWith({ display_name: null, bio: null, avatar_url: null });
   });
 
