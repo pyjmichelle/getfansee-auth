@@ -113,11 +113,13 @@ test.describe("Discover neutral v6", () => {
         : route.fulfill({ json: { success: true, creators, availableTags: tags } });
     });
     await page.goto("/creators");
-    await expect(page.getByRole("alert")).toContainText("Couldn't load creators");
+    await expect(page.getByRole("alert", { name: "Creator directory error" })).toContainText(
+      "Couldn't load creators"
+    );
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByTestId("creator-directory-card")).toHaveCount(2);
     expect(attempts).toBe(2);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("alert", { name: "Creator directory error" })).toHaveCount(0);
   });
 
   test("ignores an obsolete response after changing sort", async ({ page }) => {

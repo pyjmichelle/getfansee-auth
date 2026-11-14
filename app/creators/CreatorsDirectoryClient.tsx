@@ -317,7 +317,7 @@ export default function CreatorsDirectoryClient() {
               </div>
             </div>
           ) : loadError ? (
-            <div className="gfs-async-state" role="alert">
+            <div className="gfs-async-state" role="alert" aria-label="Creator directory error">
               <h2>Couldn&apos;t load creators</h2>
               <p>Please check your connection and try again.</p>
               <button
@@ -358,6 +358,7 @@ export default function CreatorsDirectoryClient() {
                 {visibleCreators.map((creator) => (
                   <Link
                     className="gfs-creator-link"
+                    aria-label={`View ${creator.display_name || "Creator"} profile`}
                     key={creator.id}
                     href={`/creator/${creator.id}`}
                     onClick={() =>
