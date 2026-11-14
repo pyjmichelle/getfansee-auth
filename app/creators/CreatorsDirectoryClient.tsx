@@ -1,30 +1,18 @@
 "use client";
 
-/**
- * Public creator directory (Pre-Payment Alpha discovery).
- *
- * - Category chips + tag filters + Featured/Trending/New sort
- * - First-visit preference quiz (tag picker) → default tag filter +
- *   recommendation cold start; stored locally, tracked via Analytics.
- * - Guests can browse; follow/save live on the profile page.
- */
-
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { FoundingCreatorBadge } from "@/components/founding-creator-badge";
 import { VerifiedBadge } from "@/components/verified-badge";
-import { ErrorState } from "@/components/error-state";
 import { CREATOR_CATEGORIES } from "@/lib/constants/creator-categories";
 import { DEFAULT_AVATAR_CREATOR } from "@/lib/image-fallbacks";
 import { useAuth } from "@/contexts/auth-context";
 import { Analytics } from "@/lib/analytics";
-import { Users, FileText, Sparkles, X } from "@/lib/icons";
-import { cn } from "@/lib/utils";
+import { Users, FileText, Sparkles, X, Search } from "@/lib/icons";
+import "./discover-v6.css";
 
 interface DirectoryCreator {
   id: string;
@@ -45,11 +33,9 @@ interface TagOption {
 }
 
 type Sort = "featured" | "trending" | "newest";
-
 const PREF_TAGS_KEY = "gfs_pref_tags";
 const QUIZ_DISMISSED_KEY = "gfs_pref_quiz_dismissed";
-
-const SORT_TABS: { value: Sort; label: string }[] = [
+const SORT_OPTIONS: { value: Sort; label: string }[] = [
   { value: "featured", label: "Featured" },
   { value: "trending", label: "Trending" },
   { value: "newest", label: "New" },
@@ -62,49 +48,38 @@ function formatCount(count: number): string {
 }
 
 export default function CreatorsDirectoryClient() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const auth = useAuth();
-
-  const [currentUser, setCurrentUser] = useState<{
-    username: string;
-    role: "fan" | "creator";
-    avatar?: string;
-  } | null>(null);
+  const { profile } = useAuth();
+  const user = profile
+    ? {
+        username: profile.display_name || "user",
+        role: (profile.role || "fan") as "fan" | "creator",
+        avatar: profile.avatar_url || undefined,
+      }
+    : null;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [creators, setCreators] = useState<DirectoryCreator[]>([]);
   const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
-
-  const [category, setCategory] = useState<string>(searchParams?.get("category") || "");
+  const [category, setCategory] = useState(searchParams?.get("category") || "");
   const [selectedTags, setSelectedTags] = useState<string[]>(() =>
     (searchParams?.get("tags") || "").split(",").filter(Boolean)
   );
   const [sort, setSort] = useState<Sort>("featured");
-
-  // Preference quiz state
+  const [search, setSearch] = useState("");
   const [showQuiz, setShowQuiz] = useState(false);
   const [quizPicks, setQuizPicks] = useState<string[]>([]);
+  const [reload, setReload] = useState(0);
+  const requestVersion = useRef(0);
 
-  useEffect(() => {
-    if (auth.profile) {
-      setCurrentUser({
-        username: auth.profile.display_name || "user",
-        role: (auth.profile.role || "fan") as "fan" | "creator",
-        avatar: auth.profile.avatar_url || undefined,
-      });
-    }
-  }, [auth.profile]);
-
-  // First visit: apply saved preference tags, or offer the quiz.
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(PREF_TAGS_KEY);
       if (saved) {
-        const tags = JSON.parse(saved) as string[];
+        const tags: unknown = JSON.parse(saved);
         if (Array.isArray(tags) && tags.length > 0 && selectedTags.length === 0) {
-          setSelectedTags(tags.filter((tag) => typeof tag === "string"));
+          setSelectedTags(tags.filter((tag): tag is string => typeof tag === "string"));
         }
         return;
       }
@@ -112,372 +87,343 @@ export default function CreatorsDirectoryClient() {
         setShowQuiz(true);
       }
     } catch {
-      // localStorage unavailable — skip quiz persistence.
+      // Preference storage is optional; browsing remains available.
     }
+    // Preferences are restored once, rather than overriding subsequent filter choices.
   }, []);
 
-  const loadCreators = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const params = new URLSearchParams();
-      if (category) params.set("category", category);
-      if (selectedTags.length > 0) params.set("tags", selectedTags.join(","));
-      params.set("sort", sort);
-
-      const response = await fetch(`/api/creators/directory?${params.toString()}`);
-      const data = response.ok ? await response.json() : null;
-      if (data?.success) {
-        setCreators(data.creators || []);
-        setAvailableTags(data.availableTags || []);
-      } else {
-        setLoadError("Failed to load creators. Please try again.");
-      }
-    } catch (err) {
-      console.error("[CreatorsDirectory] load error:", err);
-      setLoadError("Failed to load creators. Please try again.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [category, selectedTags, sort]);
-
   useEffect(() => {
-    loadCreators();
-  }, [loadCreators]);
+    const controller = new AbortController();
+    const version = ++requestVersion.current;
+    setIsLoading(true);
+    setLoadError(false);
+
+    async function load() {
+      try {
+        const params = new URLSearchParams({ sort });
+        if (category) params.set("category", category);
+        if (selectedTags.length) params.set("tags", selectedTags.join(","));
+        const response = await fetch(`/api/creators/directory?${params}`, {
+          signal: controller.signal,
+        });
+        const data = response.ok ? await response.json() : null;
+        if (controller.signal.aborted || version !== requestVersion.current) return;
+        if (!data?.success || !Array.isArray(data.creators))
+          throw new Error("directory unavailable");
+        setCreators(data.creators);
+        setAvailableTags(Array.isArray(data.availableTags) ? data.availableTags : []);
+      } catch {
+        if (!controller.signal.aborted && version === requestVersion.current) setLoadError(true);
+      } finally {
+        if (!controller.signal.aborted && version === requestVersion.current) setIsLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [category, selectedTags, sort, reload]);
+
+  const clearFilters = useCallback(() => {
+    setCategory("");
+    setSelectedTags([]);
+  }, []);
 
   const toggleTag = (slug: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
+    setSelectedTags((previous) =>
+      previous.includes(slug) ? previous.filter((value) => value !== slug) : [...previous, slug]
     );
     Analytics.track("directory_tag_filtered", { tag: slug });
   };
 
-  const completeQuiz = () => {
-    try {
-      window.localStorage.setItem(PREF_TAGS_KEY, JSON.stringify(quizPicks));
-      window.localStorage.setItem(QUIZ_DISMISSED_KEY, "1");
-    } catch {
-      // ignore persistence failure
-    }
-    if (quizPicks.length > 0) {
-      setSelectedTags(quizPicks);
-    }
-    setShowQuiz(false);
-    Analytics.track("preference_quiz_completed", { tags: quizPicks, count: quizPicks.length });
-  };
-
-  const dismissQuiz = () => {
+  const closeQuiz = (save: boolean) => {
     try {
       window.localStorage.setItem(QUIZ_DISMISSED_KEY, "1");
+      if (save) window.localStorage.setItem(PREF_TAGS_KEY, JSON.stringify(quizPicks));
     } catch {
-      // ignore persistence failure
+      // An unavailable local store must not prevent changing the filters.
     }
+    if (save && quizPicks.length) setSelectedTags(quizPicks);
     setShowQuiz(false);
-    Analytics.track("preference_quiz_dismissed");
+    Analytics.track(save ? "preference_quiz_completed" : "preference_quiz_dismissed", {
+      ...(save ? { tags: quizPicks, count: quizPicks.length } : {}),
+    });
   };
 
-  const hasFilters = !!category || selectedTags.length > 0;
-
-  const quizTagOptions = useMemo(() => availableTags.slice(0, 12), [availableTags]);
+  const hasFilters = Boolean(category || selectedTags.length);
+  const query = search.trim().toLocaleLowerCase();
+  const visibleCreators = useMemo(
+    () =>
+      creators.filter((creator) =>
+        [
+          creator.display_name,
+          creator.bio,
+          creator.category,
+          ...creator.tags.map((tag) => tag.name),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(query)
+      ),
+    [creators, query]
+  );
 
   return (
-    <PageShell user={currentUser} notificationCount={0} maxWidth="6xl">
-      <div className="section-block py-6 sm:py-8 lg:py-12">
-        {/* Hero */}
-        <div className="mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold text-text-primary mb-2">
-            Discover Creators
-          </h1>
-          <p className="text-text-secondary">
-            Verified creators you&apos;ll actually want to follow. Browse by category, filter by
-            what you&apos;re into.
-          </p>
+    <PageShell
+      user={user}
+      maxWidth="6xl"
+      className="gfs-v6 gfs-discover"
+      mainClassName="gfs-directory-main"
+    >
+      <section className="gfs-directory" aria-labelledby="discover-title">
+        <header className="gfs-directory-heading">
+          <span className="gfs-eyebrow">Find your people</span>
+          <h1 id="discover-title">Discover</h1>
+          <p>Explore creators by category and the things you love.</p>
+        </header>
+
+        <div className="gfs-search-wrap">
+          <label htmlFor="creator-search" className="sr-only">
+            Search current creator results
+          </label>
+          <Search size={19} aria-hidden="true" />
+          <input
+            id="creator-search"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search creators in these results…"
+            aria-describedby="creator-search-help"
+            maxLength={200}
+          />
+          {search && (
+            <button
+              className="gfs-icon-button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <p id="creator-search-help" className="gfs-search-help">
+          Search the current results by name, interests or bio.
+        </p>
+
+        <div className="gfs-chip-row gfs-sort-row" role="group" aria-label="Sort creators">
+          {SORT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              className="gfs-chip"
+              aria-pressed={sort === option.value}
+              onClick={() => setSort(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
 
-        {/* Preference quiz (first visit) */}
-        {showQuiz && quizTagOptions.length > 0 && (
-          <div
-            className="card-block bg-gradient-subtle p-5 md:p-6 mb-8 relative"
+        {showQuiz && availableTags.length > 0 && (
+          <section
+            className="gfs-quiz"
+            aria-labelledby="preferences-title"
             data-testid="preference-quiz"
           >
             <button
-              onClick={dismissQuiz}
-              className="absolute top-3 right-3 p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors"
+              className="gfs-icon-button gfs-quiz-dismiss"
+              onClick={() => closeQuiz(false)}
               aria-label="Dismiss preferences quiz"
             >
-              <X className="w-4 h-4" />
+              <X size={18} aria-hidden="true" />
             </button>
-            <div className="flex items-center gap-2 mb-1">
-              <Sparkles className="w-5 h-5 text-wine-text" />
-              <h2 className="font-semibold text-text-primary">What are you into?</h2>
+            <div className="gfs-quiz-title">
+              <Sparkles size={18} aria-hidden="true" />
+              <h2 id="preferences-title">What are you into?</h2>
             </div>
-            <p className="text-small text-text-secondary mb-4">
-              Pick a few interests and we&apos;ll tailor the directory for you.
-            </p>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {quizTagOptions.map((tag) => {
-                const picked = quizPicks.includes(tag.slug);
-                return (
-                  <button
-                    key={tag.slug}
-                    onClick={() =>
-                      setQuizPicks((prev) =>
-                        picked ? prev.filter((s) => s !== tag.slug) : [...prev, tag.slug]
-                      )
-                    }
-                    className={cn(
-                      "px-3 py-1.5 rounded-full text-small border transition-colors min-h-11",
-                      picked
-                        ? "bg-brand-primary text-white border-brand-primary"
-                        : "bg-surface-raised text-text-secondary border-border-subtle hover:border-brand-primary/50"
-                    )}
-                    aria-pressed={picked}
-                  >
-                    {tag.name}
-                  </button>
-                );
-              })}
+            <p>Pick a few interests to tailor your directory.</p>
+            <div className="gfs-chip-row gfs-wrap" role="group" aria-label="Preferred interests">
+              {availableTags.slice(0, 12).map((tag) => (
+                <button
+                  key={tag.slug}
+                  className="gfs-chip"
+                  aria-pressed={quizPicks.includes(tag.slug)}
+                  onClick={() =>
+                    setQuizPicks((previous) =>
+                      previous.includes(tag.slug)
+                        ? previous.filter((value) => value !== tag.slug)
+                        : [...previous, tag.slug]
+                    )
+                  }
+                >
+                  {tag.name}
+                </button>
+              ))}
             </div>
-            <Button
-              size="sm"
-              onClick={completeQuiz}
-              className="bg-brand-primary text-white"
+            <button
+              className="gfs-primary-button"
+              onClick={() => closeQuiz(true)}
               data-testid="preference-quiz-save"
             >
-              {quizPicks.length > 0 ? `Show me these (${quizPicks.length})` : "Skip for now"}
-            </Button>
-          </div>
+              {quizPicks.length ? `Show me these (${quizPicks.length})` : "Skip for now"}
+            </button>
+          </section>
         )}
 
-        {/* Category chips */}
-        <div className="flex gap-2 overflow-x-auto pb-2 mb-3 -mx-1 px-1" role="tablist">
-          <button
-            onClick={() => setCategory("")}
-            className={cn(
-              "px-3.5 py-1.5 rounded-full text-small whitespace-nowrap border transition-colors min-h-11",
-              !category
-                ? "bg-brand-primary text-white border-brand-primary"
-                : "bg-surface-raised text-text-secondary border-border-subtle hover:border-brand-primary/50"
-            )}
-            role="tab"
-            aria-selected={!category}
-          >
+        <div className="gfs-filter-heading">
+          <h2>Categories</h2>
+          {hasFilters && (
+            <button className="gfs-text-button" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+        <div className="gfs-chip-row" role="group" aria-label="Creator categories">
+          <button className="gfs-chip" aria-pressed={!category} onClick={() => setCategory("")}>
             All
           </button>
           {CREATOR_CATEGORIES.map((option) => (
             <button
               key={option}
+              className="gfs-chip"
+              aria-pressed={category === option}
               onClick={() => setCategory(category === option ? "" : option)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full text-small whitespace-nowrap border transition-colors min-h-11",
-                category === option
-                  ? "bg-brand-primary text-white border-brand-primary"
-                  : "bg-surface-raised text-text-secondary border-border-subtle hover:border-brand-primary/50"
-              )}
-              role="tab"
-              aria-selected={category === option}
             >
               {option}
             </button>
           ))}
         </div>
-
-        {/* Tag filters */}
         {availableTags.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto pb-2 mb-4 -mx-1 px-1">
-            {availableTags.map((tag) => {
-              const active = selectedTags.includes(tag.slug);
-              return (
-                <button
-                  key={tag.slug}
-                  onClick={() => toggleTag(tag.slug)}
-                  className={cn(
-                    // font-medium is applied unconditionally (not just when
-                    // active) — toggling it on/off shifted the character
-                    // width of every tag label, nudging neighboring chips
-                    // sideways on every click.
-                    "px-3 py-1 rounded-full text-tiny font-medium whitespace-nowrap border transition-colors min-h-11",
-                    active
-                      ? "bg-brand-primary/15 text-wine-text border-brand-primary/50"
-                      : "bg-transparent text-text-tertiary border-border-subtle hover:text-text-secondary"
-                  )}
-                  aria-pressed={active}
-                >
-                  #{tag.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Sort tabs + result meta */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex gap-1 bg-surface-raised rounded-lg p-1">
-            {SORT_TABS.map((tab) => (
+          <div className="gfs-chip-row gfs-tag-row" role="group" aria-label="Creator interests">
+            {availableTags.map((tag) => (
               <button
-                key={tab.value}
-                onClick={() => setSort(tab.value)}
-                className={cn(
-                  "px-3 py-1.5 rounded-md text-small font-medium transition-colors min-h-11",
-                  sort === tab.value
-                    ? "bg-background text-text-primary shadow-sm"
-                    : "text-text-tertiary hover:text-text-secondary"
-                )}
+                key={tag.slug}
+                className="gfs-chip gfs-tag"
+                aria-pressed={selectedTags.includes(tag.slug)}
+                onClick={() => toggleTag(tag.slug)}
               >
-                {tab.label}
+                #{tag.name}
               </button>
             ))}
           </div>
-          {hasFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setCategory("");
-                setSelectedTags([]);
-              }}
-              className="text-text-tertiary"
-            >
-              Clear filters
-            </Button>
+        )}
+
+        <div className="gfs-results" aria-busy={isLoading}>
+          {isLoading ? (
+            <div role="status" data-testid="creators-grid-loading">
+              <span className="sr-only">Loading creators…</span>
+              <div className="gfs-creator-grid gfs-skeleton-grid" aria-hidden="true">
+                {[1, 2, 3, 4, 5, 6].map((key) => (
+                  <div key={key} className="gfs-skeleton" />
+                ))}
+              </div>
+            </div>
+          ) : loadError ? (
+            <div className="gfs-async-state" role="alert">
+              <h2>Couldn&apos;t load creators</h2>
+              <p>Please check your connection and try again.</p>
+              <button
+                className="gfs-primary-button"
+                onClick={() => setReload((value) => value + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          ) : visibleCreators.length === 0 ? (
+            <div className="gfs-async-state" role="status" data-testid="creators-empty">
+              <Users size={32} aria-hidden="true" />
+              <h2>{query ? "No search matches" : "No creators found"}</h2>
+              <p>
+                {query
+                  ? "Try a different search in these results."
+                  : hasFilters
+                    ? "Try removing some filters to see more creators."
+                    : "New creators are joining. Check back soon."}
+              </p>
+              {query ? (
+                <button className="gfs-primary-button" onClick={() => setSearch("")}>
+                  Clear search
+                </button>
+              ) : hasFilters ? (
+                <button className="gfs-primary-button" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <p className="gfs-result-count" role="status">
+                {visibleCreators.length} {visibleCreators.length === 1 ? "creator" : "creators"}
+                {query ? " matching your search" : " in these results"}
+              </p>
+              <div className="gfs-creator-grid" data-testid="creators-grid">
+                {visibleCreators.map((creator) => (
+                  <Link
+                    className="gfs-creator-link"
+                    key={creator.id}
+                    href={`/creator/${creator.id}`}
+                    onClick={() =>
+                      Analytics.track("directory_creator_clicked", { creator_id: creator.id })
+                    }
+                  >
+                    <article className="gfs-creator-card" data-testid="creator-directory-card">
+                      <div className="gfs-creator-identity">
+                        <Avatar className="gfs-creator-avatar">
+                          <AvatarImage src={creator.avatar_url || DEFAULT_AVATAR_CREATOR} alt="" />
+                          <AvatarFallback>
+                            {(creator.display_name?.[0] || "C").toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="gfs-creator-name-wrap">
+                          <div className="gfs-creator-name">
+                            <h2>{creator.display_name || "Creator"}</h2>
+                            {creator.is_verified && <VerifiedBadge size={16} />}
+                            {creator.is_founding_creator && <FoundingCreatorBadge size={15} />}
+                          </div>
+                          {creator.category && (
+                            <p className="gfs-creator-category">{creator.category}</p>
+                          )}
+                        </div>
+                      </div>
+                      {creator.bio && <p className="gfs-creator-bio">{creator.bio}</p>}
+                      {creator.tags.length > 0 && (
+                        <div className="gfs-creator-tags">
+                          {creator.tags.slice(0, 4).map((tag) => (
+                            <span key={tag.slug}>#{tag.name}</span>
+                          ))}
+                        </div>
+                      )}
+                      <div className="gfs-creator-stats">
+                        <span>
+                          <Users size={14} aria-hidden="true" />
+                          {formatCount(creator.follower_count)} followers
+                        </span>
+                        <span>
+                          <FileText size={14} aria-hidden="true" />
+                          {formatCount(creator.post_count)} posts
+                        </span>
+                      </div>
+                      <span className="gfs-view-profile">
+                        View profile <span aria-hidden="true">↗</span>
+                      </span>
+                    </article>
+                  </Link>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
-        {/* Grid */}
-        {isLoading ? (
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse"
-            data-testid="creators-grid-loading"
-          >
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-40 bg-surface-raised rounded-xl" />
-            ))}
-          </div>
-        ) : loadError ? (
-          <ErrorState
-            variant="centered"
-            title="Couldn't load creators"
-            message={loadError}
-            retry={loadCreators}
-            className="card-block"
-          />
-        ) : creators.length === 0 ? (
-          <div className="card-block text-center py-16" data-testid="creators-empty">
-            <Users className="w-12 h-12 mx-auto mb-4 text-text-tertiary/50" />
-            <h3 className="text-lg font-medium text-text-primary mb-2">No creators found</h3>
-            <p className="text-text-secondary mb-6">
-              {hasFilters
-                ? "Try removing some filters to see more creators."
-                : "Creators are joining during Alpha — check back soon."}
-            </p>
-            {hasFilters && (
-              <Button
-                onClick={() => {
-                  setCategory("");
-                  setSelectedTags([]);
-                }}
-                className="bg-brand-primary text-white"
-              >
-                Clear filters
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-            data-testid="creators-grid"
-          >
-            {creators.map((creator, index) => (
-              <Link
-                key={creator.id}
-                href={`/creator/${creator.id}`}
-                onClick={() =>
-                  Analytics.track("directory_creator_clicked", { creator_id: creator.id })
-                }
-              >
-                <article
-                  className="card-block p-5 hover-bold h-full animate-profile-reveal"
-                  style={{ animationDelay: `${Math.min(index, 12) * 50}ms` }}
-                  data-testid="creator-directory-card"
-                >
-                  <div className="flex items-start gap-3 mb-3">
-                    <Avatar className="w-14 h-14 shrink-0">
-                      <AvatarImage
-                        src={creator.avatar_url || DEFAULT_AVATAR_CREATOR}
-                        alt={creator.display_name || "Creator"}
-                      />
-                      <AvatarFallback className="bg-brand-primary/10 text-wine-text text-lg">
-                        {(creator.display_name?.[0] || "C").toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-text-primary truncate">
-                          {creator.display_name || "Creator"}
-                        </span>
-                        {creator.is_verified && <VerifiedBadge size={15} />}
-                        {creator.is_founding_creator && <FoundingCreatorBadge size={14} />}
-                      </div>
-                      {creator.category && (
-                        <Badge variant="secondary" className="mt-1 text-tiny">
-                          {creator.category}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-
-                  {creator.bio && (
-                    <p className="text-small text-text-secondary line-clamp-2 mb-3">
-                      {creator.bio}
-                    </p>
-                  )}
-
-                  {creator.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mb-3">
-                      {creator.tags.slice(0, 4).map((tag) => (
-                        <span
-                          key={tag.slug}
-                          className="text-tiny text-text-tertiary bg-surface-raised px-2 py-0.5 rounded-full"
-                        >
-                          #{tag.name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-4 text-tiny text-text-tertiary mt-auto">
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5" />
-                      {formatCount(creator.follower_count)} followers
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <FileText className="w-3.5 h-3.5" />
-                      {formatCount(creator.post_count)} posts
-                    </span>
-                  </div>
-                </article>
-              </Link>
-            ))}
-          </div>
-        )}
-
-        {/* Creator CTA */}
         {!isLoading && (
-          <div className="card-block bg-gradient-subtle p-6 mt-10 text-center">
-            <h2 className="text-lg font-semibold text-text-primary mb-1">Are you a creator?</h2>
-            <p className="text-small text-text-secondary mb-4">
-              Join during Alpha to become a Founding Creator — permanent badge and 0% platform
-              commission when payments launch.
-            </p>
-            <Button
-              onClick={() => router.push("/creator/upgrade")}
-              className="bg-brand-primary text-white shadow-glow hover-bold"
-            >
+          <aside className="gfs-creator-invite">
+            <div>
+              <h2>Share what you create</h2>
+              <p>Set up your creator profile and explore the tools available to you.</p>
+            </div>
+            <Link href="/creator/upgrade" className="gfs-primary-button">
               Become a Creator
-            </Button>
-          </div>
+            </Link>
+          </aside>
         )}
-      </div>
+      </section>
     </PageShell>
   );
 }

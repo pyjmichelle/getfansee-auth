@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import CreatorsDirectoryClient from "./CreatorsDirectoryClient";
+import "./discover-v6.css";
 import { Loader2 } from "@/lib/icons";
 
 export const metadata: Metadata = {
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 function DirectoryLoadingFallback() {
   return (
     <div
-      className="min-h-dvh bg-background flex items-center justify-center"
+      className="gfs-v6 gfs-discover min-h-dvh flex items-center justify-center"
       role="status"
       aria-live="polite"
       data-testid="creators-directory-loading"
