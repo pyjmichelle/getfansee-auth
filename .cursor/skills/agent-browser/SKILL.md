@@ -1,3 +1,8 @@
+---
+name: getfansee-agent-browser
+description: Project-local agent-browser workflow reference.
+---
+
 # Agent Browser - 前端自动化测试 Skill
 
 ## 概述

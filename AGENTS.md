@@ -16,13 +16,13 @@ All agent definitions live in [`.cursor/agents/`](.cursor/agents/). Mirror docs 
 | Tests / CI / Playwright / QA gate      | `chief-quality-officer`              | `.cursor/agents/chief-quality.md`              | `docs/agents/04-chief-quality.md`              |
 | CI / env / ports / infra / reliability | `chief-reliability-architect`        | `.cursor/agents/chief-reliability.md`          | `docs/agents/05-chief-reliability.md`          |
 | Payments / wallet / Stripe / billing   | `chief-payments-risk-officer`        | `.cursor/agents/chief-payments-risk.md`        | `docs/agents/06-chief-payments-risk.md`        |
-| Product / MVP scope / roadmap          | `chief-product-architect`            | `.cursor/agents/chief-product.md`              | `docs/agents/07-chief-product.md`              |
+| Product / MVP scope / roadmap          | `chief-product-architect`            | `.cursor/agents/chief-product.md`              | `docs/agents/01-chief-product.md`              |
 | Metrics / experiments / analytics      | `chief-data-experimentation-officer` | `.cursor/agents/chief-data-experimentation.md` | `docs/agents/08-chief-data-experimentation.md` |
 | Legal / compliance / KYC / DMCA        | `chief-legal-compliance-advisor`     | `.cursor/agents/chief-legal-compliance.md`     | `docs/agents/09-chief-legal-compliance.md`     |
 | Security / auth / RLS / threats        | `chief-security-architect`           | `.cursor/agents/chief-security.md`             | `docs/agents/10-chief-security.md`             |
-| Content moderation / abuse / safety    | `chief-trust-safety-officer`         | `.cursor/agents/chief-trust-safety.md`         | `docs/agents/11-chief-trust-safety.md`         |
-| AI / automation / kill switch          | `chief-ai-automation-architect`      | `.cursor/agents/chief-ai-automation.md`        | `docs/agents/12-chief-ai-automation.md`        |
-| Per-file security review (sub-agent)   | `security-reviewer`                  | `.cursor/agents/security-reviewer.md`          | —                                              |
+| Content moderation / abuse / safety    | `chief-trust-safety-officer`         | `.cursor/agents/chief-trust-safety.md`         | `docs/agents/07-chief-trust-safety.md`         |
+| AI / automation / kill switch          | `chief-ai-automation-architect`      | `.cursor/agents/chief-ai-automation.md`        | `docs/agents/11-chief-ai-automation.md`        |
+| Per-file security review (sub-agent)   | `security-reviewer`                  | `.cursor/agents/security-reviewer.md`          | `docs/agents/12-security-reviewer.md`                                              |
 
 > The `name:` value in frontmatter is the canonical identifier. Short names like `chief-frontend`
 > (without `-architect`) are **deprecated** — they appeared in older rules and should be updated
@@ -127,3 +127,7 @@ supabase gen types typescript --linked
 ## Recovery boundary (2026-11-06)
 
 This checkout was recovered from remote main at `6e5044e2801c0945646faa2b6dfd57b3bf41606e`. It contains migrations through 058 only. The prior integration worktree, migrations 059–069, November 5 HTML/PRD/implementation contract and four reported local commits have not been recovered. Do not treat the old DESIGN.md as the approved November redesign or reconstruct money migrations from a summary. Agent model selection inherits the host configuration. See docs/reports/recovery-2026-11-06.md for evidence and blockers.
+
+## Design handoff recovered (2026-11-14)
+
+The November HTML and PRD have now been imported byte-for-byte from the user handoff, with SHA256 manifest and original fragments under docs/design/. DESIGN_V6_REFERENCE.md and FIELD_AND_ROUTE_MAPPING.md are supplementary references; pending policies are not approved. The original application commits and migrations 059–069 remain unrecovered. The earlier recovery-boundary paragraph describes the initial recovery state only. New implementation is rebuilt against this checkout, not a merge of unavailable commits.

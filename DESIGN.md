@@ -1,3 +1,5 @@
+> November redesign authority: use docs/design/getfansee_mockup_2026-11-05.html and GetFanSee_PRD_v1_2026-11-05.md for migrated pages. This v5 document describes legacy pages only; its claim of sole authority below is superseded. Use a scoped theme during migration; pending PRD policies remain unapproved.
+
 # GetFanSee Design System — Noir Cabaret v5
 
 > **唯一真源。** 所有页面、组件、AI 生成代码均须遵守本文档。矛盾时以本文档为准。

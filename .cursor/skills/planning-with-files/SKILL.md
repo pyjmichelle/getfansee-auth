@@ -1,3 +1,8 @@
+---
+name: getfansee-planning-with-files
+description: Project-local planning-with-files workflow reference.
+---
+
 # Planning with Files Skill
 
 > **Work like Manus** — the AI agent company Meta acquired for **$2 billion**.
