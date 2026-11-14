@@ -54,3 +54,7 @@ next-env.d.ts
 # Misc
 .cache/
 .turbo/
+
+# Local browser evidence and Python cache
+output/
+__pycache__/

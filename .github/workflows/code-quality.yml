@@ -12,8 +12,8 @@ concurrency:
 
 # Keep in sync with ci.yml — pnpm 11+ needs Node >= 22.13 (node:sqlite).
 env:
-  NODE_VERSION: "20"
-  PNPM_VERSION: "10"
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10.28.2"
 
 jobs:
   quality-check:
@@ -24,42 +24,42 @@ jobs:
       contents: read
       pull-requests: write
       checks: write
-    
+
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # 完整历史,用于更好的 diff 分析
-      
+          fetch-depth: 0 # 完整历史,用于更好的 diff 分析
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-      
+          cache: "pnpm"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      
+
       # 1. TypeScript 类型检查
       - name: Type Check
         run: pnpm type-check
-      
+
       # 2. ESLint 检查 (基础版)
       - name: ESLint Check
         run: pnpm lint
-      
+
       # 3. Prettier 格式检查
       - name: Format Check
         run: pnpm format:check
-      
+
       # 4. 运行单元测试 (跳过 - 无测试文件)
       # - name: Run Unit Tests
       #   run: pnpm test:unit
-      
+
       # 5. Reviewdog - ESLint (自动在 PR 上评论问题)
       - name: Run Reviewdog (ESLint)
         if: github.event_name == 'pull_request'
@@ -67,11 +67,11 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review
-          eslint_flags: '.'
+          eslint_flags: "."
           fail_on_error: false
           filter_mode: added
           level: warning
-      
+
       # 6. Reviewdog - TypeScript (自动在 PR 上评论类型错误)
       - name: Run Reviewdog (TypeScript)
         if: github.event_name == 'pull_request'
@@ -79,11 +79,11 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review
-          tsc_flags: '--noEmit'
+          tsc_flags: "--noEmit"
           fail_on_error: false
           filter_mode: added
           level: error
-      
+
       # 7. Reviewdog - Prettier (自动在 PR 上评论格式问题)
       - name: Run Reviewdog (Prettier)
         if: github.event_name == 'pull_request'
@@ -91,11 +91,11 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review
-          prettier_flags: '--check'
+          prettier_flags: "--check"
           fail_on_error: false
           filter_mode: added
           level: warning
-      
+
       # 8. 构建验证
       - name: Build Check
         run: pnpm build
@@ -103,7 +103,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           CI: true
-      
+
       # 9. 生成代码质量报告
       - name: Generate Quality Report
         if: always()

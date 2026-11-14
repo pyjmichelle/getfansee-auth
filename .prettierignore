@@ -11,3 +11,12 @@ yarn.lock
 artifacts/
 playwright-report/
 
+
+# Immutable source handoff: preserve SHA256-verified original bytes.
+docs/design/getfansee_mockup_2026-11-05.html
+docs/design/GetFanSee_PRD_v1_2026-11-05.md
+docs/design/DESIGN_V6_REFERENCE.md
+docs/design/FIELD_AND_ROUTE_MAPPING.md
+docs/design/originals/
+docs/design/handoff-2026-11-06/
+output/

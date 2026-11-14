@@ -1,6 +1,6 @@
 import type React from "react";
 import type { Metadata, Viewport } from "next";
-import { Hanken_Grotesk, Fraunces } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { UnlockProvider } from "@/contexts/unlock-context";
@@ -13,20 +13,20 @@ import { getServerAuthState } from "@/lib/server/auth-state";
 import { Suspense } from "react";
 import "./globals.css";
 
-const hanken = Hanken_Grotesk({
-  subsets: ["latin"],
+const hanken = localFont({
+  src: "./fonts/hanken-grotesk.ttf",
   display: "swap",
   variable: "--font-hanken",
-  weight: ["300", "400", "500", "600", "700"],
+  weight: "300 700",
   fallback: ["system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
   adjustFontFallback: true,
 });
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
+const fraunces = localFont({
+  src: "./fonts/fraunces.ttf",
   display: "swap",
   variable: "--font-fraunces",
-  weight: ["400", "600", "700"],
+  weight: "400 700",
   fallback: ["Georgia", "Times New Roman", "serif"],
 });
 
