@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Camera, LogOut, Loader2, Bookmark } from "@/lib/icons";
 import { PageShell } from "@/components/page-shell";
@@ -23,6 +23,7 @@ import { GlassCard } from "@/components/glass-card";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
 import { saveGeneralProfile } from "./profile-save";
+import { createProfileReadGuard, fetchEditableProfile } from "./profile-load";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -44,6 +45,8 @@ export default function ProfilePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [profileReadyUserId, setProfileReadyUserId] = useState<string | null>(null);
+  const profileReads = useRef(createProfileReadGuard());
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -66,59 +69,76 @@ export default function ProfilePage() {
   const [savedReloadKey, setSavedReloadKey] = useState(0);
   useSkeletonMetric("me_page", isLoading);
 
+  const authUserId = auth.user?.id;
+  const authEmail = auth.user?.email;
+  const authDisplayName = auth.profile?.display_name;
+  const authAvatar = auth.profile?.avatar_url;
+  const authRole = auth.profile?.role;
+  const canEditProfile =
+    auth.authenticated &&
+    !!authUserId &&
+    profileReadyUserId === authUserId &&
+    !isLoading &&
+    !loadError;
+
   useEffect(() => {
+    const guard = profileReads.current;
+    const read = guard.beginRead();
     const loadProfile = async () => {
+      setProfileReadyUserId(null);
+      setIsEditing(false);
       setIsLoading(true);
       setLoadError(null);
       try {
-        if (!auth.authenticated || !auth.user) {
+        if (!auth.authenticated || !authUserId) {
           router.push("/auth");
           return;
         }
 
-        setCurrentUserId(auth.user.id);
-        setEmail(auth.user.email || "");
+        setCurrentUserId(authUserId);
+        setEmail(authEmail || "");
 
-        // Seed from the SSR-injected snapshot so the page renders immediately
-        // even if the /api/profile fetch is slow or fails.
-        if (auth.profile) {
-          setUsername(auth.profile.display_name || "");
-          setAvatar(auth.profile.avatar_url || "");
+        // The SSR snapshot omits bio. It can seed display, never editable data.
+        if (authRole) {
           setCurrentUser({
-            username: auth.profile.display_name || "user",
-            role: auth.profile.role === "creator" ? "creator" : "fan",
-            avatar: auth.profile.avatar_url || undefined,
+            username: authDisplayName || "user",
+            role: authRole === "creator" ? "creator" : "fan",
+            avatar: authAvatar || undefined,
           });
         }
 
-        // 加载 profile（通过 API）
-        const profileResponse = await fetch("/api/profile");
-        if (profileResponse.ok) {
-          const profileData = await profileResponse.json();
-          const profile = profileData.profile;
-          if (profile) {
-            setUsername(profile.display_name || "");
-            setBio(profile.bio || "");
-            setAvatar(profile.avatar_url || "");
-            setCurrentUser({
-              username: profile.display_name || "user",
-              role: (profile.role || "fan") as "fan" | "creator",
-              avatar: profile.avatar_url || undefined,
-            });
-          }
-        } else if (!auth.profile) {
-          setLoadError("Failed to load your profile. Please try again.");
-        }
+        const profile = await fetchEditableProfile(authUserId, guard, read);
+        if (!profile) return;
+        setUsername(profile.display_name || "");
+        setBio(profile.bio || "");
+        setAvatar(profile.avatar_url || "");
+        setCurrentUser({
+          username: profile.display_name || "user",
+          role: profile.role === "creator" ? "creator" : "fan",
+          avatar: profile.avatar_url || undefined,
+        });
+        setProfileReadyUserId(authUserId);
       } catch (err) {
+        if (!guard.isCurrent(read)) return;
         console.error("[me] loadProfile error:", err);
-        setLoadError("Something went wrong loading your profile. Please try again.");
+        setLoadError("Couldn't load your full profile. Retry before editing or saving changes.");
       } finally {
-        setIsLoading(false);
+        if (guard.isCurrent(read)) setIsLoading(false);
       }
     };
 
     loadProfile();
-  }, [router, reloadKey, auth.authenticated, auth.user, auth.profile]);
+    return () => guard.cancelRead(read);
+  }, [
+    router,
+    reloadKey,
+    auth.authenticated,
+    authUserId,
+    authEmail,
+    authDisplayName,
+    authAvatar,
+    authRole,
+  ]);
 
   // Lazy-load saved creators the first time the Saved tab opens. An 8s timeout
   // prevents the loading skeleton from hanging forever if the request never
@@ -143,8 +163,17 @@ export default function ProfilePage() {
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
-    if (!file || !currentUserId || isUploadingAvatar || isSaving) return;
+    if (
+      !file ||
+      !currentUserId ||
+      !canEditProfile ||
+      !profileReads.current.canEdit() ||
+      isUploadingAvatar ||
+      isSaving
+    )
+      return;
 
+    profileReads.current.invalidate();
     setIsUploadingAvatar(true);
     try {
       const avatarUrl = await uploadAvatar(file, currentUserId);
@@ -166,7 +195,14 @@ export default function ProfilePage() {
   };
 
   const handleSave = async () => {
-    if (!currentUserId || isSaving || isUploadingAvatar) return;
+    if (
+      !currentUserId ||
+      !canEditProfile ||
+      !profileReads.current.canEdit() ||
+      isSaving ||
+      isUploadingAvatar
+    )
+      return;
 
     // 验证昵称唯一性（可选，这里简化处理）
     if (username.trim().length > 0 && username.trim().length < 2) {
@@ -174,6 +210,7 @@ export default function ProfilePage() {
       return;
     }
 
+    profileReads.current.invalidate();
     setIsSaving(true);
     try {
       // 通过 API 更新 profile
@@ -203,7 +240,8 @@ export default function ProfilePage() {
   };
 
   const handleCreateCreator = async () => {
-    if (!currentUserId || isCreatingCreator) return;
+    if (!currentUserId || !canEditProfile || !profileReads.current.canEdit() || isCreatingCreator)
+      return;
 
     setIsCreatingCreator(true);
     try {
@@ -374,11 +412,22 @@ export default function ProfilePage() {
           avatarUrl={avatar || DEFAULT_AVATAR_FAN}
           action={
             isEditing ? (
-              <Button onClick={handleSave} disabled={isSaving || isUploadingAvatar}>
+              <Button
+                onClick={handleSave}
+                disabled={!canEditProfile || isSaving || isUploadingAvatar}
+              >
                 {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             ) : (
-              <Button variant="outline" onClick={() => setIsEditing(true)}>
+              <Button
+                variant="outline"
+                disabled={!canEditProfile}
+                onClick={() => {
+                  if (!canEditProfile || !profileReads.current.canEdit()) return;
+                  profileReads.current.invalidate();
+                  setIsEditing(true);
+                }}
+              >
                 Edit Profile
               </Button>
             )
@@ -436,7 +485,7 @@ export default function ProfilePage() {
                             accept="image/jpeg,image/jpg,image/png,image/webp"
                             onChange={handleAvatarUpload}
                             className="hidden"
-                            disabled={isUploadingAvatar || isSaving}
+                            disabled={!canEditProfile || isUploadingAvatar || isSaving}
                             aria-label="Choose avatar file"
                           />
                         </label>
@@ -466,7 +515,7 @@ export default function ProfilePage() {
                         id="username"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        disabled={!isEditing}
+                        disabled={!isEditing || !canEditProfile}
                         className="h-10 rounded-xl bg-white/8"
                         placeholder="Enter your display name"
                       />
@@ -482,7 +531,7 @@ export default function ProfilePage() {
                         id="bio"
                         value={bio}
                         onChange={(e) => setBio(e.target.value)}
-                        disabled={!isEditing}
+                        disabled={!isEditing || !canEditProfile}
                         placeholder="Tell people a bit about yourself"
                         className="min-h-[96px] rounded-xl bg-white/8"
                         maxLength={200}
@@ -587,7 +636,7 @@ export default function ProfilePage() {
                     {currentUser.role === "fan" ? (
                       <Button
                         onClick={handleCreateCreator}
-                        disabled={isCreatingCreator}
+                        disabled={!canEditProfile || isCreatingCreator}
                         data-testid="become-creator-button"
                         size="sm"
                       >
