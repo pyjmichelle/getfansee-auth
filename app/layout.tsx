@@ -19,7 +19,7 @@ const hanken = localFont({
   variable: "--font-hanken",
   weight: "300 700",
   fallback: ["system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-  adjustFontFallback: true,
+  adjustFontFallback: "Arial",
 });
 
 const fraunces = localFont({

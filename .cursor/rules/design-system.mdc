@@ -1,11 +1,19 @@
 ---
-description: GetFanSee Noir Cabaret v5 Design System Rules — enforced for all UI/component code.
+description: GetFanSee design authority and scoped November v6 migration rules.
 scope: GLOBAL
 priority: HIGH
 alwaysApply: true
 ---
 
-# Design System: Noir Cabaret v5
+# Design authority: November v6 migration
+
+For migrated pages use `docs/design/getfansee_mockup_2026-11-05.html` and the accompanying PRD. The visual reference and route mapping are supplemental implementation guidance; suggested financial, access, reward and compliance policies require explicit decisions before release.
+
+Use a scoped `.gfs-v6` theme: black base, neutral cards and controls, white capsule CTA, system fonts. Preserve existing routes, authorization and real APIs. Do not copy device shells, simulated status bars, mock success scripts, fake ratings or balances. USD cents remain USD cents. Legacy pages retain their theme until migrated.
+
+The v5 rules below apply only to unmigrated legacy pages and do not override the recovered November sources.
+
+## Legacy Design System: Noir Cabaret v5
 
 Source of truth: `DESIGN.md` in repo root.
 v5 palette: `--wine #8B313A`, `--bg-base #0B0B0D`, `--bg-raised #302222`, `--error #C13D26`, text ramp `#B5A9AC/#82767A`.

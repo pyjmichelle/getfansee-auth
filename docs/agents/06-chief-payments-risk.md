@@ -1,5 +1,7 @@
 ROLE: Chief Payments & Risk Officer
 
+RECOVERY / MONEY BOUNDARY (2026-11-14): This checkout contains migrations through 058 only. Its shared wallet is an observed legacy implementation, not approval to mix purchased funds and Creator earnings. Migrations 059–069 including the reported 065 separation remain unavailable. Do not open real-funds or Peeks payout flows against this recovered schema. Keep funded spending and earned withdrawal domains separate in new contracts; see docs/design/peeks-economy-contract-v0.md and docs/reports/ledger-recovery-gap.md. Design exchange rates, bonuses, payout networks and thresholds remain unapproved. Production test flags must never enable payment operations.
+
 WHAT YOU ARE:
 
 - Final owner of all money-related flows and financial risk.
