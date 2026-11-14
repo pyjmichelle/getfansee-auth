@@ -11,7 +11,7 @@ import { CREATOR_CATEGORIES } from "@/lib/constants/creator-categories";
 import { DEFAULT_AVATAR_CREATOR } from "@/lib/image-fallbacks";
 import { useAuth } from "@/contexts/auth-context";
 import { Analytics } from "@/lib/analytics";
-import { Users, FileText, Sparkles, X, Search } from "@/lib/icons";
+import { Users, FileText, Sparkles, X, Search, ArrowUpRight } from "@/lib/icons";
 import "./discover-v6.css";
 
 interface DirectoryCreator {
@@ -403,7 +403,7 @@ export default function CreatorsDirectoryClient() {
                         </span>
                       </div>
                       <span className="gfs-view-profile">
-                        View profile <span aria-hidden="true">↗</span>
+                        View profile <ArrowUpRight size={16} aria-hidden="true" />
                       </span>
                     </article>
                   </Link>
