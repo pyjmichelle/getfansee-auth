@@ -56,14 +56,19 @@ export async function updateCreatorProfile(
       return true;
     }
 
-    const { error } = await supabase.from("profiles").update(updateData).eq("id", params.userId);
+    const { data, error } = await supabase
+      .from("profiles")
+      .update(updateData)
+      .eq("id", params.userId)
+      .select("id")
+      .single();
 
     if (error) {
       console.error("[profile-server] updateCreatorProfile error:", error);
       return false;
     }
 
-    return true;
+    return data?.id === params.userId;
   } catch (err) {
     console.error("[profile-server] updateCreatorProfile exception:", err);
     return false;
@@ -147,14 +152,19 @@ export async function updateProfile(
       return true;
     }
 
-    const { error } = await supabase.from("profiles").update(updateData).eq("id", userId);
+    const { data, error } = await supabase
+      .from("profiles")
+      .update(updateData)
+      .eq("id", userId)
+      .select("id")
+      .single();
 
     if (error) {
       console.error("[profile-server] updateProfile error:", error);
       return false;
     }
 
-    return true;
+    return data?.id === userId;
   } catch (err) {
     console.error("[profile-server] updateProfile exception:", err);
     return false;

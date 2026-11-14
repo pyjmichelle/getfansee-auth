@@ -22,6 +22,7 @@ import { SettingsTabs } from "@/components/settings-tabs";
 import { GlassCard } from "@/components/glass-card";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
+import { saveGeneralProfile } from "./profile-save";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -140,20 +141,18 @@ export default function ProfilePage() {
   }, [activeTab, savedCreators, savedReloadKey]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !currentUserId) return;
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file || !currentUserId || isUploadingAvatar || isSaving) return;
 
     setIsUploadingAvatar(true);
     try {
       const avatarUrl = await uploadAvatar(file, currentUserId);
-      setAvatar(avatarUrl);
 
       // Auto-save immediately so the change persists without requiring "Save Changes"
-      await fetch("/api/profile/general", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatar_url: avatarUrl }),
-      });
+      await saveGeneralProfile({ avatar_url: avatarUrl });
+      setAvatar(avatarUrl);
+      setCurrentUser((user) => (user ? { ...user, avatar: avatarUrl } : user));
 
       toast.success("Avatar updated successfully");
     } catch (err: unknown) {
@@ -162,11 +161,12 @@ export default function ProfilePage() {
       toast.error(message);
     } finally {
       setIsUploadingAvatar(false);
+      input.value = "";
     }
   };
 
   const handleSave = async () => {
-    if (!currentUserId) return;
+    if (!currentUserId || isSaving || isUploadingAvatar) return;
 
     // 验证昵称唯一性（可选，这里简化处理）
     if (username.trim().length > 0 && username.trim().length < 2) {
@@ -177,39 +177,26 @@ export default function ProfilePage() {
     setIsSaving(true);
     try {
       // 通过 API 更新 profile
-      const updateResponse = await fetch("/api/profile/general", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          display_name: username.trim() || null,
-          bio: bio.trim() || null,
-          avatar_url: avatar || null,
-        }),
+      await saveGeneralProfile({
+        display_name: username.trim() || null,
+        bio: bio.trim() || null,
+        avatar_url: avatar || null,
       });
-
-      if (!updateResponse.ok) {
-        toast.error("Failed to save, please try again");
-        return;
-      }
-
-      const updateData = await updateResponse.json();
-      if (!updateData.success) {
-        toast.error("Failed to save, please try again");
-        return;
-      }
 
       setIsEditing(false);
       if (currentUser) {
         setCurrentUser({
           ...currentUser,
-          username: username.trim() || currentUser.username,
-          avatar: avatar || currentUser.avatar,
+          username: username.trim() || "user",
+          avatar: avatar || undefined,
         });
       }
       toast.success("Profile updated successfully");
     } catch (err) {
       console.error("[me] handleSave error:", err);
-      toast.error("Failed to save, please try again");
+      toast.error(
+        err instanceof Error ? err.message : "Your profile wasn't saved. Please try again."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -387,7 +374,7 @@ export default function ProfilePage() {
           avatarUrl={avatar || DEFAULT_AVATAR_FAN}
           action={
             isEditing ? (
-              <Button onClick={handleSave} disabled={isSaving}>
+              <Button onClick={handleSave} disabled={isSaving || isUploadingAvatar}>
                 {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             ) : (
@@ -449,7 +436,7 @@ export default function ProfilePage() {
                             accept="image/jpeg,image/jpg,image/png,image/webp"
                             onChange={handleAvatarUpload}
                             className="hidden"
-                            disabled={isUploadingAvatar}
+                            disabled={isUploadingAvatar || isSaving}
                             aria-label="Choose avatar file"
                           />
                         </label>
