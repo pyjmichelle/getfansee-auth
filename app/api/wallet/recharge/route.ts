@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/authz";
 import { jsonError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { isTestPaymentsOverride } from "@/lib/payments-live";
 
 type RechargePayload = {
   amount: number; // 美元金额
@@ -14,18 +15,10 @@ type RechargePayload = {
  * endpoint is hard-disabled in production to avoid presenting a fake
  * payment flow to real users.
  */
-function isMockRechargeAllowed(): boolean {
-  return (
-    process.env.E2E === "1" ||
-    process.env.PLAYWRIGHT_TEST_MODE === "true" ||
-    process.env.NEXT_PUBLIC_TEST_MODE === "true" ||
-    process.env.NODE_ENV === "development"
-  );
-}
 
 export async function POST(request: NextRequest) {
   try {
-    if (!isMockRechargeAllowed()) {
+    if (!isTestPaymentsOverride()) {
       return NextResponse.json(
         {
           success: false,
