@@ -5,10 +5,16 @@
  * gated by two independent flags. Flipping only `PAYRAM_ENABLED` lets a fan
  * deposit real USDC they can neither spend nor withdraw. Flipping only
  * `NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED` opens the paywall with no funding path.
- * Both must be on, or the test/dev override is active.
+ * Both must be on in production; test/dev overrides are nonproduction only.
  */
 
+function isProductionEnvironment(): boolean {
+  return process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+}
+
 export function isTestPaymentsOverride(): boolean {
+  // Production always wins, even when a test flag was accidentally retained.
+  if (isProductionEnvironment()) return false;
   return (
     process.env.E2E === "1" ||
     process.env.PLAYWRIGHT_TEST_MODE === "true" ||
@@ -63,7 +69,7 @@ export function unpairedPaymentFlagsError(): string | null {
 
 export function assertPairedPaymentFlags(): void {
   if (isTestPaymentsOverride()) return;
-  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
+  if (!isProductionEnvironment() && (process.env.NODE_ENV === "test" || process.env.VITEST)) return;
   const message = unpairedPaymentFlagsError();
   if (message) throw new Error(message);
 }
