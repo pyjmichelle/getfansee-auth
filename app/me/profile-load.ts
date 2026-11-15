@@ -71,12 +71,42 @@ export async function fetchEditableProfile(
   guard: ReturnType<typeof createProfileReadGuard>,
   read: ProfileRead
 ): Promise<EditableProfile | null> {
-  const response = await fetch("/api/profile", { signal: read.signal });
-  if (!response.ok) throw new Error("Profile request failed");
-  const data: unknown = await response.json();
-  const profile = parseEditableProfile(
-    data && typeof data === "object" && "profile" in data ? data.profile : null,
-    userId
-  );
-  return guard.completeRead(read) ? profile : null;
+  if (!guard.isCurrent(read)) return null;
+  const requestController = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  let onCancel: () => void;
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    onCancel = () => {
+      const error = new DOMException("Profile request cancelled", "AbortError");
+      reject(error);
+      requestController.abort(error);
+    };
+    timer = setTimeout(() => {
+      const error = new DOMException("Profile request timed out. Please retry.", "TimeoutError");
+      reject(error);
+      // Keep the original read current: its page must display the timeout error.
+      requestController.abort(error);
+    }, 10_000);
+    read.signal.addEventListener("abort", onCancel, { once: true });
+  });
+
+  try {
+    const request = (async () => {
+      const response = await fetch("/api/profile", { signal: requestController.signal });
+      if (!response.ok) throw new Error("Profile request failed");
+      const data: unknown = await response.json();
+      return parseEditableProfile(
+        data && typeof data === "object" && "profile" in data ? data.profile : null,
+        userId
+      );
+    })();
+    const profile = await Promise.race([request, interrupted]);
+    return guard.completeRead(read) ? profile : null;
+  } catch (error) {
+    if (!guard.isCurrent(read)) return null;
+    throw error;
+  } finally {
+    clearTimeout(timer!);
+    read.signal.removeEventListener("abort", onCancel!);
+  }
 }
