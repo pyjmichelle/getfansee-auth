@@ -45,6 +45,12 @@ jobs:
       - name: Run TypeScript type check
         run: pnpm type-check
 
+      - name: Run isolated unit behavior tests
+        run: pnpm exec vitest run tests/unit
+
+      - name: Test local QA command isolation and exit propagation
+        run: node --test scripts/qa/local-run.test.mjs
+
   # ============================================
   # Stage 2: Build Verification (must pass before QA gate / E2E)
   # ============================================
@@ -98,6 +104,17 @@ jobs:
       # Used by scripts if needed
       PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3000"
     steps:
+      - name: Require local isolated database target before mutating QA
+        run: |
+          node <<'NODE'
+          let target;
+          try { target = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL); } catch {}
+          if (!target || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash || target.pathname !== '/') {
+            console.error('BLOCKED: QA requires an explicitly provisioned local isolated Supabase stack. Hosted project writes are refused.');
+            process.exit(1);
+          }
+          NODE
+
       - uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -235,6 +252,17 @@ jobs:
       # Used by playwright.config.ts
       PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3000"
     steps:
+      - name: Require local isolated database target before mutating QA
+        run: |
+          node <<'NODE'
+          let target;
+          try { target = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL); } catch {}
+          if (!target || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash || target.pathname !== '/') {
+            console.error('BLOCKED: QA requires an explicitly provisioned local isolated Supabase stack. Hosted project writes are refused.');
+            process.exit(1);
+          }
+          NODE
+
       - uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -283,26 +311,8 @@ jobs:
           fi
           echo "✅ Test-mode sanity check passed (ping=200)"
 
-      - name: Verify / apply migration 036 (unlock_ppv price_cents fix)
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          echo "Checking unlock_ppv function deployment status..."
-          pnpm tsx scripts/apply-migration-036.ts || {
-            echo ""
-            echo "❌ CRITICAL: unlock_ppv DB function needs migration 036 applied."
-            echo "   PPV purchase tests WILL fail until this is resolved."
-            echo ""
-            echo "   Option A (recommended): Add SUPABASE_ACCESS_TOKEN secret to GitHub repo"
-            echo "     and re-run CI — the script will apply the fix automatically."
-            echo ""
-            echo "   Option B (manual): Open the Supabase dashboard SQL editor and run:"
-            echo "     migrations/036_fix_unlock_ppv_price_cents.sql"
-            echo ""
-            echo "   Continuing with E2E tests (they will fail on unlock_ppv-dependent tests)."
-          }
-          true  # Do not block CI here; let the E2E step show the actual failures
-
+      # Database preparation belongs to an explicit isolated-resource setup.
+      # CI never applies migrations through a hosted project's management token.
       - name: Run E2E (chromium)
         env:
           PLAYWRIGHT_SKIP_SERVER: "true"
@@ -355,4 +365,4 @@ jobs:
           echo "✅ Build: Passed"
           echo "✅ QA Gate (ui+deadclick): Passed"
           echo "✅ E2E (Chromium): Passed"
-          echo "🚀 Ready for deployment!"
+          echo "Local CI checks passed; independent security and release approval remain required."

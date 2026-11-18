@@ -18,6 +18,8 @@ The initial full `pnpm audit --json` snapshot reported 7 critical, 73 high, 84 m
 
 Exact framework/tool versions: Next 16.4.1, Sentry Next.js 10.75.2, Vitest/UI/coverage 4.1.12, Vite 7.3.7 and PostCSS 8.5.23. Supabase remains SSR 0.12.0 with supabase-js 2.108.2. Targeted same-major dependency overrides patch affected protobufjs, glob/parser/URI utilities, DOMPurify and related build packages. OpenTelemetry API is pinned to 1.9.1, satisfying Sentry's ^1.9.1 and SDK peers below 1.10. No peer-version warning remains in the final install.
 
+The main CI workflow now runs the isolated unit behavior suite before build; resource-dependent integrations remain a separate validation step. Hosted CI has not been executed.
+
 The lockfile is updated and frozen installation succeeded. No audit advisory is ignored; no threshold was increased; no forced major dependency rewrite, node_modules edit or bundler alias was used. Dependency lifecycle approval remains limited to esbuild and sharp. Optional unapproved Sentry CLI/agent-browser scripts are not treated as verified functionality; browser tests use the separately installed official matching Playwright runtime.
 
 Remaining high findings:
@@ -44,18 +46,20 @@ No production migration is authorized or executed. No missing migration number o
 
 ## Actual verification
 
-| Check                                           | Status  | Scope                                                                                                               |
-| ----------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| Governance checker                              | PASS    | Zero findings                                                                                                       |
-| Governance behavior suite                       | PASS    | 13 tests                                                                                                            |
-| Unit suite on updated dependencies              | PASS    | 284 tests; 14 existing integration tests SKIPPED, not passed                                                        |
-| pnpm check-all                                  | PASS    | TypeScript, lint, formatting and three source-security checks; original warning budget retained                     |
-| pnpm build                                      | PASS    | Next 16.4.1 production build with non-secret localhost Supabase placeholders                                        |
-| Discover Chromium regression                    | PASS    | 5/5, official Playwright 1.57 Chromium build 1200, running production build; API responses are explicit UI fixtures |
-| Dependency advisory scan                        | FAIL    | 0 critical / 4 high / 18 moderate / 2 low remain; no ignored advisories                                             |
-| Real Auth/RLS/DB/provider/financial integration | BLOCKED | No isolated service resources or credentials supplied                                                               |
-| Full application QA/E2E and hosted CI           | NOT RUN | No claim based on fixture UI tests or local checks                                                                  |
+| Check                                           | Status  | Scope                                                                                                                |
+| ----------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| Governance checker                              | PASS    | Zero findings                                                                                                        |
+| Governance behavior suite                       | PASS    | 13 tests                                                                                                             |
+| Unit suite on updated dependencies              | PASS    | 284 tests; 14 existing integration tests SKIPPED, not passed                                                         |
+| pnpm check-all                                  | PASS    | TypeScript, lint, formatting and three source-security checks; original warning budget retained                      |
+| pnpm build                                      | PASS    | Next 16.4.1 production build with non-secret localhost Supabase placeholders                                         |
+| Discover Chromium regression                    | PASS    | 5/5, official Playwright 1.57 Chromium build 1200, running production build; API responses are explicit UI fixtures  |
+| Dependency advisory scan                        | FAIL    | 0 critical / 4 high / 18 moderate / 2 low remain; no ignored advisories                                              |
+| Real Auth/RLS/DB/provider/financial integration | BLOCKED | Local stack image unpack blocked by ENOSPC; connected migration history blocked by PostgreSQL 28P01; no DB tests ran |
+| Full application QA/E2E and hosted CI           | NOT RUN | No claim based on fixture UI tests or local checks                                                                   |
 
 The original design's 35 screens and six principal panels were rendered and viewed; this is source inspection, not 35 implemented production screens. [First-batch report](design-v6-batch-2026-11-14.md) and [source walkthrough](../design/browser-walkthrough.md) describe that boundary. Existing-page migrations and new chat/bundle/custom/mass-message/reward modules remain outstanding; economic/compliance decisions remain unapproved.
 
 Final independent QA, UI and Security reports must bind the same complete integration SHA and are saved outside the product branch to avoid changing the audited commit. No push, merge, deployment, production migration, real payment or credential change has occurred.
+
+CI follow-up: the isolated unit suite and 12 local-runner process tests are required before build. Mutating QA/E2E jobs now reject hosted database origins and require an explicitly provisioned local stack. Removed the inherited migration-036 auto-apply step, which exposed a management token and swallowed failure. No migration script or database was executed. See [local QA evidence](local-qa-environment.md) for actual resource failures. These workflow changes are locally reviewed; hosted execution remains NOT RUN.

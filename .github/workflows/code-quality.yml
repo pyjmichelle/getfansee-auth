@@ -56,9 +56,7 @@ jobs:
       - name: Format Check
         run: pnpm format:check
 
-      # 4. 运行单元测试 (跳过 - 无测试文件)
-      # - name: Run Unit Tests
-      #   run: pnpm test:unit
+      # Unit behavior tests run in ci.yml; live integrations require isolated resources.
 
       # 5. Reviewdog - ESLint (自动在 PR 上评论问题)
       - name: Run Reviewdog (ESLint)

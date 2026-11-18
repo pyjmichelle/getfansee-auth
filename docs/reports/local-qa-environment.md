@@ -8,9 +8,7 @@ Helper branch: `infra/isolated-local-qa`, worktree `/workspace/getfansee-local-q
 The root agent owns all container creation and health checks for project
 `getfansee-qa-root-20261118` in
 `/workspace/getfansee-tooling/local-qa/root-stack`. This helper branch creates no
-containers, networks, volumes, accounts, schema, or credentials. Actual stack
-health, loopback port bindings, schema application, Auth, and RLS evidence are
-pending the root agent's results; this report does not assert they passed.
+containers, networks, volumes, accounts, schema, or credentials. Actual stack startup was attempted by root and is BLOCKED by local storage capacity; schema application, Auth, and RLS have not run. No service health or loopback port binding is claimed.
 
 Read the Supabase and Cloud runtime Docker/Packages skills before setup. Managed
 Docker endpoint is `unix:///var/run/docker.sock`. Preserve `DOCKER_CONFIG`; unset
@@ -50,16 +48,16 @@ No 059–069 migration is reconstructed. Numeric prefixes repeat at 002, 005, 01
 020, 024, and 029. Repeated numbers alone do not establish equivalent scripts:
 019 likes/wallet and 020 notifications/tags address different features.
 
-| File(s) | Evidence and treatment |
-| --- | --- |
-| `001_init.sql` vs `002_fix_profiles_schema.sql` | `docs/archive/legacy_reports/README_TEST.md` prerequisites describe 001 for a new DB **or** 002 for an existing DB. This is historical setup guidance, not proof of a complete forward chain. |
-| `002_fix_profiles_schema_clean.sql` | Header identifies a cleaned existing-database repair variant. No repository documentation found that establishes a canonical choice between the two 002 files; selection remains unresolved. |
-| `005_paywall.sql` / `005_paywall_clean.sql` | `docs/archive/legacy_reports/SQL_EXECUTION_GUIDE.md` explicitly recommends original 005, with clean 005 as a fallback on syntax problems. They are alternatives, not two mandatory forward steps. |
-| `005_verify_paywall.sql` | `docs/archive/legacy_reports/PAYWALL_STATUS_CHECK.md` calls it a structure check. Diagnostic, not forward schema. |
-| `024_atomic_unlock_ppv.sql` / `024_atomic_unlock_ppv_safe.sql` | Safe file header identifies the alternative SAFE VERSION; `docs/reports/prelaunch-full-acceptance-report-20260228.md` references the safe file. Neither reference proves applying both is correct. |
-| `024_pre_check.sql` | File header explicitly says pre-migration check; contains diagnostic SELECTs. |
-| `024_rollback.sql` | File header explicitly says rollback; drops the RPC and idempotency column. Exclude from forward application. Also referenced as rollback precedent in `docs/planning/creator-ambassador-referral-program.md`. |
-| `029_create_storage_buckets.sql` / `029_rls_policies_only.sql` | First creates buckets plus policies; second drops/recreates policies only. No repository doc found establishing when to choose the partial variant. Do not silently claim an authoritative choice. |
+| File(s)                                                        | Evidence and treatment                                                                                                                                                                                         |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `001_init.sql` vs `002_fix_profiles_schema.sql`                | `docs/archive/legacy_reports/README_TEST.md` prerequisites describe 001 for a new DB **or** 002 for an existing DB. This is historical setup guidance, not proof of a complete forward chain.                  |
+| `002_fix_profiles_schema_clean.sql`                            | Header identifies a cleaned existing-database repair variant. No repository documentation found that establishes a canonical choice between the two 002 files; selection remains unresolved.                   |
+| `005_paywall.sql` / `005_paywall_clean.sql`                    | `docs/archive/legacy_reports/SQL_EXECUTION_GUIDE.md` explicitly recommends original 005, with clean 005 as a fallback on syntax problems. They are alternatives, not two mandatory forward steps.              |
+| `005_verify_paywall.sql`                                       | `docs/archive/legacy_reports/PAYWALL_STATUS_CHECK.md` calls it a structure check. Diagnostic, not forward schema.                                                                                              |
+| `024_atomic_unlock_ppv.sql` / `024_atomic_unlock_ppv_safe.sql` | Safe file header identifies the alternative SAFE VERSION; `docs/reports/prelaunch-full-acceptance-report-20260228.md` references the safe file. Neither reference proves applying both is correct.             |
+| `024_pre_check.sql`                                            | File header explicitly says pre-migration check; contains diagnostic SELECTs.                                                                                                                                  |
+| `024_rollback.sql`                                             | File header explicitly says rollback; drops the RPC and idempotency column. Exclude from forward application. Also referenced as rollback precedent in `docs/planning/creator-ambassador-referral-program.md`. |
+| `029_create_storage_buckets.sql` / `029_rls_policies_only.sql` | First creates buckets plus policies; second drops/recreates policies only. No repository doc found establishing when to choose the partial variant. Do not silently claim an authoritative choice.             |
 
 Static replay blocker: `001_init.sql` uses unsupported PostgreSQL
 `CREATE POLICY IF NOT EXISTS` syntax 16 times. Blind `psql` execution with
@@ -77,27 +75,27 @@ They use `describe.skip` only when `NEXT_PUBLIC_SUPABASE_URL` or
 Supabase admin setup, password login, HTTP requests, and cleanup; it does not
 guarantee that fixtures or assertions match current contracts.
 
-* All authenticated requests send `Authorization: Bearer <access_token>`. Current
+- All authenticated requests send `Authorization: Bearer <access_token>`. Current
   `requireUser()` resolves `getCurrentUser()` through the cookie-backed SSR client
   in `lib/supabase/server.ts`. A successful password login in a separate JS client
   does not attach its session cookie to these HTTP requests. Record resulting
   authentication failures faithfully; do not introduce a test-mode auth bypass.
-* Wallet tests call `/api/wallet/balance` and `/api/wallet/transactions`; the source
+- Wallet tests call `/api/wallet/balance` and `/api/wallet/transactions`; the source
   tree contains only `/api/wallet/recharge` under `app/api/wallet`. These tests may
   receive 404 independently of database readiness.
-* Posts tests assert `data.post` and `data.post.price_cents`; current POST
+- Posts tests assert `data.post` and `data.post.price_cents`; current POST
   `/api/posts` returns `{success:true,postId}`. Auth success alone cannot satisfy
   those old assertions. Its invalid-price error assertion also needs actual
   execution against the current service error mapping.
-* Creator fixtures send `user_metadata.role` and also upsert profiles. User-editable
+- Creator fixtures send `user_metadata.role` and also upsert profiles. User-editable
   metadata must never grant authorization. Fresh local creator/KYC fixtures need
   explicit administrator-controlled profile/verification fields matching the
   current schema; retain production creator authorization checks.
-* Fixtures ignore several Supabase setup errors. Report any setup/schema failure
+- Fixtures ignore several Supabase setup errors. Report any setup/schema failure
   before attributing later assertions to an application regression. `creators`
   setup omits fields required by the initial 001 schema; the final applied schema
   must be inspected before treating that fixture as valid.
-* These 14 tests do not call mock recharge. Other E2E suites do; keep those results
+- These 14 tests do not call mock recharge. Other E2E suites do; keep those results
   separate from production payment-boundary evidence. `NODE_ENV=development`
   itself enables simulated payments in `lib/payments-live.ts`, even with explicit
   test switches false. Validate production payment behavior with a production
@@ -129,3 +127,15 @@ Verification so far: both new scripts pass `node --check`; the inventory runs
 without network or Docker access. No application code, existing tests, lockfiles,
 or migrations are changed by this branch. App build/type checks remain the root
 integration gate; this documentation/helper change does not claim app QA passed.
+
+## Root execution results and remaining blockers
+
+On 2026-11-18 root initialized a new, exclusive CLI 2.81.3 local project, preserving all existing worktrees and credential files. The selected core Supabase image pull/unpack failed with `ENOSPC`. A bounded fallback using a new `postgres:17-alpine` container, no network, and a 256 MiB temporary data mount also failed while Docker's rootless VFS unpacked layers. No PostgreSQL engine or migration statement ran. Static SQL findings above are not engine validation.
+
+Root pruned only unused packages in its own pnpm tooling store and removed its own unused incompatible CLI 3 download; a second image failure demonstrated that the available approximately 0.9–1.2 GiB was insufficient. No Docker system prune, unrelated container/image deletion, migration edit, or home-directory workaround was used. Final container queries found no container matching either root-owned attempt. Private startup logs remain outside Git, with directory mode 0700 and file mode 0600; no runtime keys or test accounts were generated.
+
+Read-only connected Supabase metadata listed an active `getfansee-staging` project. Its branch list was empty, and listing migration history failed with PostgreSQL `28P01` password authentication failure. No schema/history was recovered; no customer rows, project keys, credential changes, branch creation, or database writes were requested. Healthy project metadata does not establish a working database connection.
+
+Result: real Auth/RLS/DB/financial integration is **BLOCKED**. The 14 existing resource-gated integration cases remain **NOT RUN / SKIPPED**, never counted as passing. Required next inputs are sufficient isolated container capacity, a working authorized read-only history/schema connection, and a reviewed canonical migration replay plan. Existing integration fixtures also need the contract corrections described above before meaningful execution.
+
+The local command wrapper's 12 process-behavior tests passed under root execution, covering unsafe targets/configuration, environment filtering, child exit codes, and signal propagation. The main CI now runs these and the 284 isolated unit tests. Mutating QA/E2E jobs refuse hosted Supabase origins before any test startup; the old automatic migration-036 step and its swallowed failure were removed. Local schema provisioning is still required; this change does not provision it or assert hosted CI has run.
