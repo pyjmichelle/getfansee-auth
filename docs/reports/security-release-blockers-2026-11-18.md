@@ -10,6 +10,8 @@ Date: 2026-11-18. This supersedes the dependency/verification snapshot in the No
 - Paid post KYC and payment feature gates give NODE_ENV/VERCEL_ENV production priority over test flags. The inherited mock-recharge route now uses the same safe gate: production returns 403 before authentication/admin-client/RPC access even when test flags are retained. Existing nonproduction test behavior is preserved.
 - Discover cards have accessible link names, the business error alert has a distinct name, and the profile arrow uses the shared SVG icon. No business success script from the source HTML was adopted.
 
+An independent QA harness also reproduced an avatar/general-save account-switch race in the prior candidate. It has now been corrected with client owner/generation guards and a server-side optional expected-owner precondition. A mismatched `X-Expected-User-Id` returns 409 without persistence; it never grants authority and writes remain authenticated-user scoped. Upload/save completion, success/error feedback and busy cleanup are ignored after an owner or operation generation change. Deferred-operation and API compatibility tests exercise these paths. Other application mutations and cached lists are outside this narrow fix and still require complete multi-account integration coverage.
+
 ## Dependency hardening and remaining FAIL
 
 The initial full `pnpm audit --json` snapshot reported 7 critical, 73 high, 84 moderate and 15 low findings. After reviewed updates it reports **0 critical, 4 high, 18 moderate and 2 low**. The command still exits nonzero: dependency security is **FAIL**, not a zero-vulnerability PASS. Counts are registry snapshot findings/path matches, not proof that every advisory is reachable in production.
@@ -46,7 +48,7 @@ No production migration is authorized or executed. No missing migration number o
 | ----------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
 | Governance checker                              | PASS    | Zero findings                                                                                                       |
 | Governance behavior suite                       | PASS    | 13 tests                                                                                                            |
-| Unit suite on updated dependencies              | PASS    | 270 tests; 14 existing integration tests SKIPPED, not passed                                                        |
+| Unit suite on updated dependencies              | PASS    | 284 tests; 14 existing integration tests SKIPPED, not passed                                                        |
 | pnpm check-all                                  | PASS    | TypeScript, lint, formatting and three source-security checks; original warning budget retained                     |
 | pnpm build                                      | PASS    | Next 16.4.1 production build with non-secret localhost Supabase placeholders                                        |
 | Discover Chromium regression                    | PASS    | 5/5, official Playwright 1.57 Chromium build 1200, running production build; API responses are explicit UI fixtures |
