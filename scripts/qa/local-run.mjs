@@ -62,8 +62,18 @@ Object.assign(env, {
 });
 const child = spawn(command, args, { env, stdio: "inherit", shell: false });
 child.on("error", () => fail("command could not be launched"));
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
+const forwardingHandlers = new Map();
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  const forward = () => child.kill(signal);
+  forwardingHandlers.set(signal, forward);
+  process.on(signal, forward);
+}
 child.on("exit", (code, signal) => {
+  // Restore default signal handling before reproducing the child's termination.
+  // Otherwise our forwarding listener would consume the signal sent to ourselves.
+  for (const [forwardedSignal, forward] of forwardingHandlers) {
+    process.removeListener(forwardedSignal, forward);
+  }
   if (signal) process.kill(process.pid, signal);
   else process.exit(code ?? 1);
 });
