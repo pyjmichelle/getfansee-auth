@@ -15,6 +15,12 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    // A concurrency precondition, never an authorization identity. Always write as user.id.
+    const expectedOwner = request.headers.get("X-Expected-User-Id");
+    if (expectedOwner !== null && expectedOwner !== user.id) {
+      return NextResponse.json({ error: "Profile owner changed" }, { status: 409 });
+    }
+
     let body: unknown;
     try {
       body = await request.json();

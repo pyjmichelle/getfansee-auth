@@ -14,11 +14,14 @@ vi.mock("@/lib/profile-server", () => ({
 import { PUT as general } from "@/app/api/profile/general/route";
 import { PUT as creator } from "@/app/api/profile/update/route";
 
-function request(body: string) {
+function request(body: string, expectedOwner?: string) {
   return new NextRequest("http://localhost/api/profile", {
     method: "PUT",
     body,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(expectedOwner !== undefined ? { "X-Expected-User-Id": expectedOwner } : {}),
+    },
   });
 }
 
@@ -93,5 +96,33 @@ describe.each([
     const response = await put(request("{}"));
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("private-database-details");
+  });
+});
+
+describe("general profile owner precondition", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getCurrentUser.mockResolvedValue({ id: "current-user" });
+    mocks.updateProfile.mockResolvedValue(true);
+  });
+
+  it.each(["previous-user", ""])(
+    "rejects conflicting owner %s before persistence",
+    async (owner) => {
+      const response = await general(request('{"bio":"old account"}', owner));
+      expect(response.status).toBe(409);
+      expect(mocks.updateProfile).not.toHaveBeenCalled();
+    }
+  );
+
+  it("accepts matching owner but still writes with authenticated identity", async () => {
+    const response = await general(request('{"bio":"hello","userId":"victim"}', "current-user"));
+    expect(response.status).toBe(200);
+    expect(mocks.updateProfile).toHaveBeenCalledWith("current-user", { bio: "hello" });
+  });
+
+  it("preserves clients without the precondition header", async () => {
+    expect((await general(request('{"bio":"hello"}'))).status).toBe(200);
+    expect(mocks.updateProfile).toHaveBeenCalledWith("current-user", { bio: "hello" });
   });
 });

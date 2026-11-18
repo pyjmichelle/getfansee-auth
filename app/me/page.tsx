@@ -23,6 +23,7 @@ import { GlassCard } from "@/components/glass-card";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
 import { saveGeneralProfile } from "./profile-save";
+import { createProfileWriteGuard, runProfileWrite } from "./profile-write";
 import { createProfileReadGuard, fetchEditableProfile } from "./profile-load";
 
 export default function ProfilePage() {
@@ -47,6 +48,7 @@ export default function ProfilePage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [profileReadyUserId, setProfileReadyUserId] = useState<string | null>(null);
   const profileReads = useRef(createProfileReadGuard());
+  const profileWrites = useRef(createProfileWriteGuard());
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -70,6 +72,17 @@ export default function ProfilePage() {
   useSkeletonMetric("me_page", isLoading);
 
   const authUserId = auth.user?.id;
+  const writeOwner = auth.authenticated && authUserId ? authUserId : null;
+  // Invalidate during the owner render, before passive effects or an old promise can run.
+  profileWrites.current.syncOwner(writeOwner);
+  useEffect(() => {
+    setIsSaving(false);
+    setIsUploadingAvatar(false);
+  }, [writeOwner]);
+  useEffect(() => {
+    const guard = profileWrites.current;
+    return () => guard.invalidate();
+  }, []);
   const authEmail = auth.user?.email;
   const authDisplayName = auth.profile?.display_name;
   const authAvatar = auth.profile?.avatar_url;
@@ -174,24 +187,27 @@ export default function ProfilePage() {
       return;
 
     profileReads.current.invalidate();
-    setIsUploadingAvatar(true);
-    try {
-      const avatarUrl = await uploadAvatar(file, currentUserId);
-
-      // Auto-save immediately so the change persists without requiring "Save Changes"
-      await saveGeneralProfile({ avatar_url: avatarUrl });
-      setAvatar(avatarUrl);
-      setCurrentUser((user) => (user ? { ...user, avatar: avatarUrl } : user));
-
-      toast.success("Avatar updated successfully");
-    } catch (err: unknown) {
-      console.error("[me] avatar upload error:", err);
-      const message = err instanceof Error ? err.message : "Failed to upload avatar";
-      toast.error(message);
-    } finally {
-      setIsUploadingAvatar(false);
-      input.value = "";
-    }
+    await runProfileWrite({
+      guard: profileWrites.current,
+      owner: currentUserId,
+      prepare: () => uploadAvatar(file, currentUserId),
+      // The server also checks owner against its authenticated cookie identity.
+      persist: (avatarUrl, owner) => saveGeneralProfile({ avatar_url: avatarUrl }, owner),
+      onStart: () => setIsUploadingAvatar(true),
+      onSuccess: (avatarUrl) => {
+        setAvatar(avatarUrl);
+        setCurrentUser((user) => (user ? { ...user, avatar: avatarUrl } : user));
+        toast.success("Avatar updated successfully");
+      },
+      onError: (err) => {
+        console.error("[me] avatar upload error:", err);
+        toast.error(err instanceof Error ? err.message : "Failed to upload avatar");
+      },
+      onFinish: () => {
+        setIsUploadingAvatar(false);
+        input.value = "";
+      },
+    });
   };
 
   const handleSave = async () => {
@@ -211,32 +227,36 @@ export default function ProfilePage() {
     }
 
     profileReads.current.invalidate();
-    setIsSaving(true);
-    try {
-      // 通过 API 更新 profile
-      await saveGeneralProfile({
-        display_name: username.trim() || null,
-        bio: bio.trim() || null,
-        avatar_url: avatar || null,
-      });
-
-      setIsEditing(false);
-      if (currentUser) {
-        setCurrentUser({
-          ...currentUser,
-          username: username.trim() || "user",
-          avatar: avatar || undefined,
-        });
-      }
-      toast.success("Profile updated successfully");
-    } catch (err) {
-      console.error("[me] handleSave error:", err);
-      toast.error(
-        err instanceof Error ? err.message : "Your profile wasn't saved. Please try again."
-      );
-    } finally {
-      setIsSaving(false);
-    }
+    const updates = {
+      display_name: username.trim() || null,
+      bio: bio.trim() || null,
+      avatar_url: avatar || null,
+    };
+    await runProfileWrite({
+      guard: profileWrites.current,
+      owner: currentUserId,
+      prepare: async () => updates,
+      persist: saveGeneralProfile,
+      onStart: () => setIsSaving(true),
+      onSuccess: () => {
+        setIsEditing(false);
+        if (currentUser) {
+          setCurrentUser({
+            ...currentUser,
+            username: username.trim() || "user",
+            avatar: avatar || undefined,
+          });
+        }
+        toast.success("Profile updated successfully");
+      },
+      onError: (err) => {
+        console.error("[me] handleSave error:", err);
+        toast.error(
+          err instanceof Error ? err.message : "Your profile wasn't saved. Please try again."
+        );
+      },
+      onFinish: () => setIsSaving(false),
+    });
   };
 
   const handleCreateCreator = async () => {

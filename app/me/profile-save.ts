@@ -1,12 +1,15 @@
 import type { GeneralProfileFields } from "@/lib/profile-fields";
 
 /** Only a successful API acknowledgement means the profile was persisted. */
-export async function saveGeneralProfile(updates: GeneralProfileFields): Promise<void> {
+export async function saveGeneralProfile(
+  updates: GeneralProfileFields,
+  expectedOwner: string
+): Promise<void> {
   let response: Response;
   try {
     response = await fetch("/api/profile/general", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Expected-User-Id": expectedOwner },
       body: JSON.stringify(updates),
     });
   } catch {
@@ -14,6 +17,9 @@ export async function saveGeneralProfile(updates: GeneralProfileFields): Promise
   }
 
   const result: unknown = await response.json().catch(() => null);
+  if (response.status === 409) {
+    throw new Error("Your account changed. Reload your profile before saving again.");
+  }
   if (response.status === 401) {
     throw new Error("Your session expired. Sign in again before saving your profile.");
   }
