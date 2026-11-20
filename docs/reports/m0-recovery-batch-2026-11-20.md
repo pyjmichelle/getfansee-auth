@@ -26,21 +26,21 @@
 
 ## 实际验证
 
-| 检查                                        | 结果                | 限制                                                                                                     |
-| ------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| 治理检查及Python行为测试                    | PASS                | 0 findings，13 tests                                                                                     |
-| 全部单元                                    | PASS                | 309 tests；14真实资源依赖集成SKIPPED，不计通过                                                           |
-| 内容目标测试                                | PASS                | 新增25访问行为，与既有14 KYC及5帖子环境共44通过                                                          |
-| pnpm check-all                              | PASS                | 原155 warning阈值不变，无放宽                                                                            |
-| 原件与恢复来源                              | PASS                | 20恢复文件SHA256一致；7项设计原件byte/hash亦再次校验通过                                                 |
-| 空库构建                                    | PASS                | 生成69个步骤的隔离安装SQL，生成本身不访问DB                                                              |
-| SQL安全回归                                 | PASS                | KYC/profile权限、取消订阅有效期、充值重放/冲突/回滚                                                      |
-| SQL完整性                                   | PASS                | 41项，真实迁移函数在合成schema运行                                                                       |
-| SQL分账                                     | PASS                | 92项，funded/earned、债务/退款/结算/提现、幂等和回填回滚；均是合成测试数据                               |
-| 完整schema回归                              | PASS                | 清单69步、47表RLS、权限/公开投影/定价等，Engine=PGlite                                                   |
-| 标准 pnpm build                             | BLOCKED于隔离工作树 | Turbopack拒绝跨项目node_modules symlink；不是产品编译通过。另以官方webpack构建模式验证编译，结果单独记录 |
-| pnpm build --webpack                        | PASS                | 官方webpack模式生产构建；占位localhost配置；未修饰默认Turbopack工作树限制                                |
-| 浏览器、真实Auth/Storage/供应商、原生PG并发 | NOT RUN本批         | 不能用PGlite替代这些验收                                                                                 |
+| 检查                                | 结果        | 限制                                                                        |
+| ----------------------------------- | ----------- | --------------------------------------------------------------------------- |
+| 治理检查及Python行为测试            | PASS        | 0 findings，13 tests                                                        |
+| 全部单元                            | PASS        | 335 tests；14真实资源依赖集成SKIPPED，不计通过                              |
+| 内容目标测试                        | PASS        | 33访问+6真实Home SSR组件+12订阅一致性回归；UI审查要求的4目标文件58项通过    |
+| pnpm check-all                      | PASS        | 原155 warning阈值不变，无放宽                                               |
+| 原件与恢复来源                      | PASS        | 20恢复文件SHA256一致；7项设计原件byte/hash亦再次校验通过                    |
+| 空库构建                            | PASS        | 生成69个步骤的隔离安装SQL，生成本身不访问DB                                 |
+| SQL安全回归                         | PASS        | KYC/profile权限、取消订阅有效期、充值重放/冲突/回滚                         |
+| SQL完整性                           | PASS        | 41项，真实迁移函数在合成schema运行                                          |
+| SQL分账                             | PASS        | 92项，funded/earned、债务/退款/结算/提现、幂等和回填回滚；均是合成测试数据  |
+| 完整schema回归                      | PASS        | 清单69步、47表RLS、权限/公开投影/定价等，Engine=PGlite                      |
+| 标准 pnpm build                     | PASS        | 初次跨项目依赖链接失败；正常冻结安装后默认Turbopack最终通过，未改变源码配置 |
+| pnpm build --webpack                | PASS        | 初始efcc候选的官方webpack构建通过；最终产品已由默认Turbopack构建验证        |
+| 真实Auth/Storage/供应商、原生PG并发 | NOT RUN本批 | 不能用PGlite替代这些验收                                                    |
 
 第一次完整schema测试因漏恢复 `scripts/ops/verify-financial-security.sql` 失败，补齐同来源原件后重跑通过，没有删除或弱化断言。PGlite模拟Supabase托管Auth/Storage基础对象，测试中省略不支持的extension创建，因此通过不代表真实Supabase全栈、扩展或原生并发已验收。
 
@@ -51,3 +51,21 @@
 此批仅覆盖列明的三个内容文件与测试。搜索/标签等其他读取路径、真实Storage ACL、一年signed URL、年龄/地区生产测试旗、全局封禁、Creator九状态与准入、举报运营假成功、隐私删除导出等仍按非支付MVP计划继续处理。没有因为局部内容脱敏就认定全站安全。
 
 独立QA/UI/Security对同一最终SHA审查；报告存产品树外避免改变被审计提交。结论区分本批代码、原件恢复、嵌入式SQL与真实服务。下一步M1打通真实隔离服务，并按依赖整合公开资料访问与剩余P0；财务功能正式接入仍延后。
+
+## 独立审计后的修复
+
+初始候选efcc891的独立审计发现三项整合缺口，已修复并复验：
+
+1. Home在真实Feed为空时自动注入MOCK_POSTS。已移除隐式回退；六项实际SSR组件行为测试确认真实数据保留、空/失败/筛空不造内容。
+2. Creator列表将缺失/null/空visibility归为free。已移除归一化；Creator和Feed对于非法/缺失资格保持锁定脱敏，八项新增回归覆盖。独立安全审计原三项失败探针复验关闭，32项探针全通过。
+3. 应用订阅helper只承认active，与SQL“canceled但未到期仍可访问”不同。三个访问读取统一active/canceled且严格未到期，保留fan/creator过滤和查询失败拒绝；12项条件过滤行为测试及独立QA/安全8场景源码探针通过。只改访问资格，不执行订阅付款或修改财务状态。
+
+独立QA实际完整执行335单元通过、14集成跳过；四组SQL由独立QA和安全审计执行通过。UI对原件和消费者作独立静态走查，root按其要求执行58目标测试通过；原efcc候选Discover浏览器5项通过，最终构建后浏览器结果另附外部证据。
+
+仍有已知消费者UX债：Creator列表吞查询错误为[]、详情404/503错误文案不区分、条件授权刷新未同步已脱敏payload。它们保持未修状态，不能把本批有限范围PASS写成非支付上线验收通过。
+
+依赖安装：隔离工作树的临时node_modules链接导致默认Turbopack限制。已改为正常pnpm10.28.2 frozen install，package/lock未改。首次offline安装因本地缺Sentry tarball失败，随后保持frozen联网补齐成功；没有非冻结回退或修改node_modules源码。生命周期白名单保持原esbuild/sharp，Sentry CLI、agent-browser、core-js和protobufjs脚本未批准，未宣称这些可选构建脚本功能获验收。默认构建最终结果见外部验收证据，前面BLOCKED是已定位的首次尝试记录。
+
+默认构建最终PASS：正常冻结依赖安装后 `pnpm build` 使用Turbopack完成编译、TypeScript及页面生成，不需要bundler alias或放宽检查。首次跨工作树链接失败仅保留为历史诊断。最终产品代码为2714899；后续只有本报告元数据更新。构建采用非秘密localhost Supabase占位配置，不代表真实数据库可用。
+
+最终产品生产构建上的Discover官方Chromium回归5/5 PASS（project Playwright1.57匹配官方运行时，localhost3101，root实际执行，显式API fixtures）。独立UI未亲自运行浏览器，按执行边界归属root，不冒认其独立动态通过。真实Fan/Creator浏览器、DB/Auth/Storage联调仍未执行。
