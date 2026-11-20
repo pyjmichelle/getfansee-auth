@@ -131,3 +131,7 @@ This checkout was recovered from remote main at `6e5044e2801c0945646faa2b6dfd57b
 ## Design handoff recovered (2026-11-14)
 
 The November HTML and PRD have now been imported byte-for-byte from the user handoff, with SHA256 manifest and original fragments under docs/design/. DESIGN_V6_REFERENCE.md and FIELD_AND_ROUTE_MAPPING.md are supplementary references; pending policies are not approved. The original application commits and migrations 059–069 remain unrecovered. The earlier recovery-boundary paragraph describes the initial recovery state only. New implementation is rebuilt against this checkout, not a merge of unavailable commits.
+
+## Security source recovery update 2026-11-20
+
+Migrations 059–069 are now recovered byte-for-byte from GitHub security branch commit `3caea48978813ddc706e58adfd919e8157d367ed`; see `docs/reports/m0-restored-sources-2026-11-20.json`. Earlier recovery notes describe the historical 058-only checkout, not the current source inventory. The four separately reported local commit SHAs have not thereby been recovered. Recovered SQL is not proof of deployment or application compatibility: hosted schema remains unverified, the application payment implementation is not replaced, and no production migration is authorized. Use the reviewed empty-schema bootstrap only against an explicitly isolated empty test database; never infer a production upgrade sequence from filename sorting.
