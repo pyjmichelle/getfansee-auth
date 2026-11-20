@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { KYC_STATUS } from "@/lib/kyc/kyc-status";
 import type { GeneralProfileFields, CreatorProfileFields } from "@/lib/profile-fields";
 import { getSupabaseServerClient } from "./supabase-server";
 
@@ -11,15 +12,34 @@ import { getSupabaseServerClient } from "./supabase-server";
 
 export async function setRoleCreator(userId: string): Promise<boolean> {
   try {
-    const supabase = await getSupabaseServerClient();
-    const { error } = await supabase.from("profiles").update({ role: "creator" }).eq("id", userId);
+    // Load privileged dependencies only for this server-side role transition.
+    // Ordinary profile field reads/writes retain their existing SSR client.
+    const { getCurrentUser } = await import("./auth-server");
+    const user = await getCurrentUser();
+    if (!user?.id || user.id !== userId) return false;
+
+    const { getSupabaseAdminClient } = await import("@/lib/supabase-admin");
+    const supabase = getSupabaseAdminClient();
+    const { data: verification, error: verificationError } = await supabase
+      .from("creator_verifications")
+      .select("status")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (verificationError || verification?.status !== KYC_STATUS.APPROVED) return false;
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({ role: "creator" })
+      .eq("id", user.id)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("[profile-server] setRoleCreator error:", error);
       return false;
     }
 
-    return true;
+    return data?.id === user.id;
   } catch (err) {
     console.error("[profile-server] setRoleCreator exception:", err);
     return false;
