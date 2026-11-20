@@ -1,5 +1,11 @@
 # Sprint Plan – Current
 
+## Active delivery plan updated 2026-11-20
+
+The active scope is the [non-payment MVP launch plan](non-payment-mvp-plan-2026-11-20.md): recover and review the existing security branch first, establish isolated API/database verification, then deliver and independently audit complete Fan and Creator paths. Payment implementation is deferred; media access, identity, moderation, privacy and non-payment safety remain release gates.
+
+The entries below are historical work records, not proof that those changes exist in the current integration branch or deployed schema. In particular, the newly verified `codex/p0-security-lockdown` branch contains migrations 059–069 and must be assessed for reuse before rebuilding equivalent fixes. No historical instruction to alter live funds, credentials or production data is activated by this plan.
+
 ## Sprint Goal
 
 - Maintain green CI/CD gates
