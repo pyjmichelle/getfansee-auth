@@ -295,7 +295,7 @@ export async function isActiveSubscriber(
       .select("id")
       .eq(subscriptionUserColumn, fanId)
       .eq("creator_id", creatorId)
-      .eq("status", "active")
+      .in("status", ["active", "canceled"])
       .gt("current_period_end", new Date().toISOString())
       .maybeSingle();
 
@@ -550,7 +550,7 @@ export async function getMyPaywallState(userId: string): Promise<PaywallState | 
       .from("subscriptions")
       .select("creator_id")
       .eq(subscriptionUserColumn, userId)
-      .eq("status", "active")
+      .in("status", ["active", "canceled"])
       .gt("current_period_end", new Date().toISOString());
 
     if (subError) {
@@ -608,7 +608,7 @@ export async function batchCheckSubscriptions(
       .from("subscriptions")
       .select("creator_id")
       .eq(subscriptionUserColumn, fanId)
-      .eq("status", "active")
+      .in("status", ["active", "canceled"])
       .gt("current_period_end", now)
       .in("creator_id", creatorIds);
 
