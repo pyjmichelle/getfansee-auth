@@ -15,6 +15,10 @@ export const TEST_GEO_COUNTRY_HEADER = "x-gfs-test-country";
 export const TEST_GEO_REGION_HEADER = "x-gfs-test-region";
 
 function isGeoOverrideAllowed(): boolean {
+  // A production build/deployment must never trust caller-supplied test geography.
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
+    return false;
+  }
   return (
     process.env.E2E === "1" ||
     process.env.PLAYWRIGHT_TEST_MODE === "true" ||
