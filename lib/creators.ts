@@ -22,21 +22,42 @@ export type Creator = {
   tags?: string[];
 };
 
-/**
- * Approved external links, creator tags and Alpha profile fields.
- * Tolerant of databases where migration 046 has not been applied yet:
- * every query failure degrades to empty/false values instead of breaking
- * the whole profile load.
- */
+const PUBLIC_CREATOR_FIELDS =
+  "id, display_name, avatar_url, bio, created_at, is_verified, is_founding_creator, category, subscription_price_cents";
+
+type PublicCreatorRow = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  created_at: string;
+  is_verified: boolean | null;
+  is_founding_creator: boolean | null;
+  category: string | null;
+  subscription_price_cents: number | null;
+};
+
+function publicCreator(row: PublicCreatorRow): Creator {
+  return {
+    id: row.id,
+    display_name: row.display_name ?? "",
+    avatar_url: row.avatar_url ?? undefined,
+    bio: row.bio ?? undefined,
+    created_at: row.created_at,
+    is_verified: row.is_verified ?? false,
+    is_founding_creator: row.is_founding_creator ?? false,
+    category: row.category ?? null,
+    subscription_price_cents: row.subscription_price_cents ?? 0,
+  };
+}
+
+/** Optional public decorations may degrade without opening private profiles. */
 async function getCreatorPublicExtras(creatorId: string): Promise<{
   external_links: PublicExternalLink[];
   tags: string[];
-  is_founding_creator: boolean;
-  category: string | null;
 }> {
   const supabase = await getSupabaseUniversalClient();
-
-  const [linksResult, tagsResult, alphaFieldsResult] = await Promise.all([
+  const [linksResult, tagsResult] = await Promise.all([
     supabase
       .from("creator_external_links")
       .select("id, url, label")
@@ -44,131 +65,54 @@ async function getCreatorPublicExtras(creatorId: string): Promise<{
       .eq("status", "approved")
       .order("created_at", { ascending: true }),
     supabase.from("creator_tags").select("tags(name)").eq("creator_id", creatorId),
-    supabase
-      .from("profiles")
-      .select("is_founding_creator, category")
-      .eq("id", creatorId)
-      .maybeSingle(),
   ]);
-
-  const external_links = (linksResult.data ?? []) as PublicExternalLink[];
+  const external_links = (linksResult.data ?? []).map((row) => ({
+    id: row.id,
+    url: row.url,
+    label: row.label,
+  })) as PublicExternalLink[];
   const tags = (tagsResult.data ?? [])
     .map((row) => {
       const tag = (row as { tags: { name: string } | { name: string }[] | null }).tags;
-      if (!tag) return null;
-      return Array.isArray(tag) ? tag[0]?.name : tag.name;
+      return Array.isArray(tag) ? tag[0]?.name : tag?.name;
     })
     .filter((name): name is string => typeof name === "string");
-
-  const alphaFields = alphaFieldsResult.data as {
-    is_founding_creator?: boolean;
-    category?: string | null;
-  } | null;
-
-  return {
-    external_links,
-    tags,
-    is_founding_creator: alphaFields?.is_founding_creator ?? false,
-    category: alphaFields?.category ?? null,
-  };
+  return { external_links, tags };
 }
 
-/**
- * 获取所有 creators 列表
- * @returns Creator[] 或 null（如果查询失败）
- */
+/** Only the public projection can authorize a creator's public presence. */
 export async function listCreators(): Promise<Creator[] | null> {
   try {
     const supabase = await getSupabaseUniversalClient();
     const { data, error } = await supabase
-      .from("creators")
-      .select("*")
+      .from("public_creator_profiles")
+      .select(PUBLIC_CREATOR_FIELDS)
       .order("created_at", { ascending: false });
-
     if (error) {
       console.error("[creators] listCreators error:", error);
       return null;
     }
-
-    return data || [];
-  } catch (err) {
-    console.error("[creators] listCreators exception:", err);
+    return (data ?? []).map((row) => publicCreator(row as PublicCreatorRow));
+  } catch (error) {
+    console.error("[creators] listCreators exception:", error);
     return null;
   }
 }
 
-/**
- * 获取单个 creator
- * 先查 creators 表，找不到时回退到 profiles（role='creator'）
- * @param creatorId Creator ID
- * @returns Creator 或 null（如果查询失败）
- */
+/** Missing/banned creators never fall back to stale creators or private profiles. */
 export async function getCreator(creatorId: string): Promise<Creator | null> {
   try {
     const supabase = await getSupabaseUniversalClient();
-
-    // Primary: query dedicated creators table
     const { data, error } = await supabase
-      .from("creators")
-      .select("*")
+      .from("public_creator_profiles")
+      .select(PUBLIC_CREATOR_FIELDS)
       .eq("id", creatorId)
       .maybeSingle();
-
-    if (!error && data) {
-      // creators table doesn't carry public badge/category fields — fetch from profiles
-      const [{ data: pv }, extras] = await Promise.all([
-        supabase.from("profiles").select("is_verified").eq("id", creatorId).maybeSingle(),
-        getCreatorPublicExtras(creatorId),
-      ]);
-      return {
-        ...data,
-        is_verified: pv?.is_verified ?? false,
-        is_founding_creator: extras.is_founding_creator,
-        category: extras.category,
-        external_links: extras.external_links,
-        tags: extras.tags,
-      };
-    }
-
-    if (error) {
-      console.warn("[creators] getCreator creators-table error, falling back to profiles:", error);
-    }
-
-    // Fallback: query profiles for any user with role='creator'
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select(
-        "id, display_name, avatar_url, bio, created_at, subscription_price_cents, is_verified"
-      )
-      .eq("id", creatorId)
-      .eq("role", "creator")
-      .maybeSingle();
-
-    if (profileError) {
-      console.error("[creators] getCreator profile fallback error:", profileError);
-      return null;
-    }
-
-    if (!profile) {
-      return null;
-    }
-
+    if (error || !data) return null;
     const extras = await getCreatorPublicExtras(creatorId);
-
-    return {
-      id: profile.id,
-      display_name: profile.display_name ?? "",
-      avatar_url: profile.avatar_url ?? undefined,
-      bio: profile.bio ?? undefined,
-      created_at: profile.created_at,
-      is_verified: profile.is_verified ?? false,
-      is_founding_creator: extras.is_founding_creator,
-      category: extras.category,
-      external_links: extras.external_links,
-      tags: extras.tags,
-    } satisfies Creator;
-  } catch (err) {
-    console.error("[creators] getCreator exception:", err);
+    return { ...publicCreator(data as PublicCreatorRow), ...extras };
+  } catch (error) {
+    console.error("[creators] getCreator exception:", error);
     return null;
   }
 }

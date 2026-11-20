@@ -59,7 +59,7 @@ export async function getPostComments(
 
     if (userIds.length > 0) {
       const { data: profiles } = await supabase
-        .from("profiles")
+        .from("public_profile_labels")
         .select("id, display_name, avatar_url")
         .in("id", userIds);
       for (const p of profiles || []) {
@@ -145,7 +145,7 @@ export async function createComment(
     }
 
     const { data: profileRow } = await supabase
-      .from("profiles")
+      .from("public_profile_labels")
       .select("display_name, avatar_url")
       .eq("id", userId)
       .single();
@@ -226,27 +226,28 @@ async function checkCommentPermission(
 
   // 2. 检查是否已订阅该 Creator
   const subscriptionUserColumn = await resolveSubscriptionUserColumn(supabase);
-  const { data: subscription } = await supabase
+  const { data: subscription, error: subscriptionError } = await supabase
     .from("subscriptions")
     .select("id")
     .eq(subscriptionUserColumn, userId)
     .eq("creator_id", creatorId)
-    .eq("status", "active")
+    .in("status", ["active", "canceled"])
+    .gt("current_period_end", new Date().toISOString())
     .single();
 
-  if (subscription) {
+  if (!subscriptionError && subscription) {
     return true;
   }
 
   // 3. 检查是否已购买该帖子
-  const { data: purchase } = await supabase
+  const { data: purchase, error: purchaseError } = await supabase
     .from("purchases")
     .select("id")
     .eq("fan_id", userId)
     .eq("post_id", postId)
     .single();
 
-  if (purchase) {
+  if (!purchaseError && purchase) {
     return true;
   }
 

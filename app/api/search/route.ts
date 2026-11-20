@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/authz";
 import { getSupabaseRouteHandlerClient } from "@/lib/supabase-route";
-import { searchMockCreators, getMockPostsWithCreators, shouldUseMockData } from "@/lib/mock-data";
+import { getPublicCreatorLabels } from "@/lib/public-profiles";
+import { HttpError, jsonError } from "@/lib/http-errors";
 
 /**
  * GET /api/search?q=keyword&type=all|creators|posts
@@ -12,16 +13,26 @@ export async function GET(request: NextRequest) {
     await requireUser();
 
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("q") || "";
+    const query = (searchParams.get("q") || "").trim();
     const searchType = (searchParams.get("type") || "all") as "all" | "creators" | "posts";
 
-    if (!query || query.trim().length < 2) {
+    if (!["all", "creators", "posts"].includes(searchType) || query.length > 200) {
+      return NextResponse.json(
+        { success: false, error: "Invalid search parameters" },
+        { status: 400 }
+      );
+    }
+
+    if (query.length < 2) {
       return NextResponse.json({
         success: true,
         creators: [],
         posts: [],
       });
     }
+
+    // Escape PostgREST filter grammar; the entire ilike pattern is a quoted value.
+    const pattern = JSON.stringify(`%${query.replace(/[\\%_]/g, "\\$&")}%`);
 
     // 使用 route handler client（携带用户会话 + RLS），避免业务搜索绕过 RLS
     const supabase = await getSupabaseRouteHandlerClient();
@@ -68,7 +79,7 @@ export async function GET(request: NextRequest) {
         ? supabase
             .from("public_creator_profiles")
             .select("id, display_name, username, avatar_url, bio, role")
-            .or(`display_name.ilike.%${query}%,username.ilike.%${query}%,bio.ilike.%${query}%`)
+            .or(`display_name.ilike.${pattern},username.ilike.${pattern},bio.ilike.${pattern}`)
             .limit(10)
         : Promise.resolve(null),
       wantsPosts
@@ -83,57 +94,64 @@ export async function GET(request: NextRequest) {
           visibility,
           price_cents,
           likes_count,
-          created_at,
-          profiles:creator_id (
-            display_name,
-            avatar_url
-          )
+          created_at
         `
             )
-            .or(`title.ilike.%${query}%,content.ilike.%${query}%`)
+            .is("deleted_at", null)
+            .eq("review_status", "approved")
+            .or(`title.ilike.${pattern},content.ilike.${pattern}`)
             .order("created_at", { ascending: false })
             .limit(20)
         : Promise.resolve(null),
     ]);
 
-    if (wantsCreators) {
-      if (creatorsResult?.error) {
-        console.error("[api/search] Creators search error:", creatorsResult.error);
-        results.creators = [];
-      } else {
-        results.creators = creatorsResult?.data || [];
-      }
-
-      // If no results and mock data enabled, use mock creators
-      if (results.creators.length === 0 && shouldUseMockData()) {
-        results.creators = searchMockCreators(query);
-      }
+    if (creatorsResult?.error || postsResult?.error) {
+      console.error("[api/search] Search query failed");
+      return NextResponse.json(
+        { success: false, error: "Search temporarily unavailable" },
+        { status: 503 }
+      );
     }
-
+    if (wantsCreators)
+      results.creators = (creatorsResult?.data ?? []).map((creator) => ({
+        id: creator.id,
+        display_name: creator.display_name ?? "",
+        username: creator.username ?? undefined,
+        avatar_url: creator.avatar_url ?? undefined,
+        bio: creator.bio ?? undefined,
+        role: creator.role,
+      }));
     if (wantsPosts) {
-      if (postsResult?.error) {
-        console.error("[api/search] Posts search error:", postsResult.error);
-        results.posts = [];
-      } else {
-        results.posts = postsResult?.data || [];
-      }
-
-      // If no results and mock data enabled, use mock posts
-      if (results.posts.length === 0 && shouldUseMockData()) {
-        const mockPosts = getMockPostsWithCreators();
-        const lowerQuery = query.toLowerCase();
-        results.posts = mockPosts.filter(
-          (p) =>
-            p.title.toLowerCase().includes(lowerQuery) ||
-            p.content.toLowerCase().includes(lowerQuery)
-        );
-      }
+      const rows = postsResult?.data ?? [];
+      const labels = await getPublicCreatorLabels(
+        supabase,
+        rows.map((post) => post.creator_id)
+      );
+      results.posts = rows
+        .filter((post) => labels.has(post.creator_id))
+        .map((post) => ({
+          id: post.id,
+          creator_id: post.creator_id,
+          title: post.title,
+          content: post.content,
+          visibility: post.visibility,
+          price_cents: post.price_cents,
+          likes_count: post.likes_count,
+          created_at: post.created_at,
+          profiles: {
+            display_name: labels.get(post.creator_id)?.display_name ?? undefined,
+            avatar_url: labels.get(post.creator_id)?.avatar_url ?? undefined,
+          },
+        }));
     }
 
     return NextResponse.json(results);
   } catch (err: unknown) {
     console.error("[api/search] Exception:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    if (err instanceof HttpError) return jsonError(err);
+    return NextResponse.json(
+      { success: false, error: "Search temporarily unavailable" },
+      { status: 503 }
+    );
   }
 }

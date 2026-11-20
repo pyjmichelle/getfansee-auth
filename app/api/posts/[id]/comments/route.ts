@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { getPostComments, createComment } from "@/lib/comments";
 
+function usesMockCommentFixtures(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" &&
+    process.env.VERCEL_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_TEST_MODE === "true"
+  );
+}
+
 interface RouteContext {
   params: Promise<{
     id: string;
@@ -24,7 +32,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = parseInt(searchParams.get("offset") || "0");
 
-    const isTestMode = process.env.NEXT_PUBLIC_TEST_MODE === "true";
+    const isTestMode = usesMockCommentFixtures();
     if (isTestMode && postId.startsWith("mock-")) {
       return NextResponse.json({
         success: true,
@@ -71,27 +79,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const body = await request.json();
     const { content } = body;
 
-    // Test mode: mock comment for mock post IDs (avoids DB lookup failure)
-    const isTestMode = process.env.NEXT_PUBLIC_TEST_MODE === "true";
-    if (isTestMode && postId.startsWith("mock-")) {
-      const mockComment = {
-        id: `mock-comment-${Date.now()}`,
-        post_id: postId,
-        user_id: user.id,
-        content: content?.trim() || "",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        parent_id: null,
-        profile: {
-          id: user.id,
-          username: user.email?.split("@")[0] || "user",
-          display_name: user.email?.split("@")[0] || "user",
-          avatar_url: null,
-        },
-      };
-      return NextResponse.json({ success: true, comment: mockComment });
-    }
-
     // 验证输入
     if (!content || typeof content !== "string") {
       return NextResponse.json({ success: false, error: "Content is required" }, { status: 400 });
@@ -110,6 +97,27 @@ export async function POST(request: NextRequest, context: RouteContext) {
         { success: false, error: "Comment is too long (max 1000 characters)" },
         { status: 400 }
       );
+    }
+
+    // Test mode: mock comment for mock post IDs (avoids DB lookup failure)
+    const isTestMode = usesMockCommentFixtures();
+    if (isTestMode && postId.startsWith("mock-")) {
+      const mockComment = {
+        id: `mock-comment-${Date.now()}`,
+        post_id: postId,
+        user_id: user.id,
+        content: content?.trim() || "",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        parent_id: null,
+        profile: {
+          id: user.id,
+          username: user.email?.split("@")[0] || "user",
+          display_name: user.email?.split("@")[0] || "user",
+          avatar_url: null,
+        },
+      };
+      return NextResponse.json({ success: true, comment: mockComment });
     }
 
     // 创建评论

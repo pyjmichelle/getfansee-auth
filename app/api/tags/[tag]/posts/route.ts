@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { createClient } from "@/lib/supabase-server";
-import { getMockPostsByTag, MOCK_TAGS, shouldUseMockData } from "@/lib/mock-data";
+import { getPublicCreatorLabels } from "@/lib/public-profiles";
 
 /**
  * GET /api/tags/[tag]/posts
@@ -15,7 +15,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const { tag } = await params;
-    const decodedTag = decodeURIComponent(tag);
+    let decodedTag: string;
+    try {
+      decodedTag = decodeURIComponent(tag);
+    } catch {
+      return NextResponse.json({ success: false, error: "Invalid tag" }, { status: 400 });
+    }
+    if (!decodedTag || decodedTag.length > 100) {
+      return NextResponse.json({ success: false, error: "Invalid tag" }, { status: 400 });
+    }
 
     const supabase = await createClient();
 
@@ -24,19 +32,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .from("tags")
       .select("id, name, category")
       .ilike("name", decodedTag)
-      .single();
+      .maybeSingle();
 
-    if (tagError || !tagData) {
-      // If mock data enabled, return mock posts for this tag
-      if (shouldUseMockData()) {
-        const mockTag = MOCK_TAGS.find((t) => t.name.toLowerCase() === decodedTag.toLowerCase());
-        const mockPosts = getMockPostsByTag(decodedTag);
-        return NextResponse.json({
-          success: true,
-          tag: mockTag || { name: decodedTag, category: "content" },
-          posts: mockPosts,
-        });
-      }
+    if (tagError) {
+      return NextResponse.json(
+        { success: false, error: "Tags temporarily unavailable" },
+        { status: 503 }
+      );
+    }
+    if (!tagData) {
       return NextResponse.json({
         success: true,
         tag: { name: decodedTag, category: "content" },
@@ -56,38 +60,20 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     if (!postTags || postTags.length === 0) {
-      // If mock data enabled, return mock posts for this tag
-      if (shouldUseMockData()) {
-        const mockPosts = getMockPostsByTag(decodedTag);
-        return NextResponse.json({
-          success: true,
-          tag: tagData,
-          posts: mockPosts,
-        });
-      }
-      return NextResponse.json({
-        success: true,
-        tag: tagData,
-        posts: [],
-      });
+      return NextResponse.json({ success: true, tag: tagData, posts: [] });
     }
 
     const postIds = postTags.map((pt) => pt.post_id);
 
-    // Get posts with creator info
+    // The session client preserves viewer RLS; public labels never query private profiles.
     const { data: posts, error: postsError } = await supabase
       .from("posts")
       .select(
-        `
-        *,
-        creator:profiles!posts_creator_id_fkey (
-          id,
-          display_name,
-          avatar_url
-        )
-      `
+        "id, creator_id, title, content, media_url, is_locked, visibility, price_cents, preview_enabled, watermark_enabled, likes_count, created_at"
       )
       .in("id", postIds)
+      .is("deleted_at", null)
+      .eq("review_status", "approved")
       .order("created_at", { ascending: false });
 
     if (postsError) {
@@ -95,14 +81,36 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ success: false, error: "Failed to fetch posts" }, { status: 500 });
     }
 
+    const labels = await getPublicCreatorLabels(
+      supabase,
+      (posts ?? []).map((post) => post.creator_id)
+    );
     return NextResponse.json({
       success: true,
       tag: tagData,
-      posts: posts || [],
+      posts: (posts ?? [])
+        .filter((post) => labels.has(post.creator_id))
+        .map((post) => ({
+          id: post.id,
+          creator_id: post.creator_id,
+          title: post.title,
+          content: post.content,
+          media_url: post.media_url,
+          is_locked: post.is_locked,
+          visibility: post.visibility,
+          price_cents: post.price_cents,
+          preview_enabled: post.preview_enabled,
+          watermark_enabled: post.watermark_enabled,
+          likes_count: post.likes_count,
+          created_at: post.created_at,
+          creator: labels.get(post.creator_id),
+        })),
     });
   } catch (err: unknown) {
     console.error("[api/tags/[tag]/posts] Exception:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: "Posts temporarily unavailable" },
+      { status: 503 }
+    );
   }
 }
