@@ -1,0 +1,106 @@
+{
+  "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed",
+  "purpose": "Source recovery only. No hosted or production database applied.",
+  "files": [
+    {
+      "path": "migrations/059_financial_security_lockdown.sql",
+      "sha256": "de35cce8ef50cb075ff31b13326661e48af28100fa88499b2bd557928403e17e",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/060_preserve_financial_history.sql",
+      "sha256": "7ba30a6bfafbdca04e9bc4cdb1511cba0b74b90b2e8caa6a9114b2cbcda46f52",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/061_payment_intent_integrity.sql",
+      "sha256": "de1befe87260722d40e7c5a6eed6a5ce8ec335ef5b3da8940e78e3e6369988c6",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/062_kyc_and_profile_authorization.sql",
+      "sha256": "b3320148f9b1010d260c500c305e8c32063cc1e6f1c34e7498541a67805e6bb7",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/063_atomic_mock_recharge.sql",
+      "sha256": "f121ce556334a0c84c9cfcf49b6c86e7847f0293f98d42889b7bdbd70c72c7df",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/064_withdrawal_earned_balance.sql",
+      "sha256": "f0bfe7628ea59c9046173248f77c302293578c1e4292d6d165d3f7f4a03c145b",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/065_separate_funded_and_earned_balances.sql",
+      "sha256": "b9992451c3b3a03425934d8bf0ed2feb4797087d1d750d5e844284daa00d58fb",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/066_complete_profile_schema.sql",
+      "sha256": "b348d6e079352237c0de27a3e16762a96365330d50793ee071253eb958585ab2",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/067_harden_function_owner_defaults.sql",
+      "sha256": "bbd9d63db1433a2e1d7d32b634e8f12bd46f7fd39d595cc19e51c185b69d4df6",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/068_restrict_maintenance_functions.sql",
+      "sha256": "8ba0947c9ac359164003cefc444d6bf96afa62b2d0f8d13ac3227c5135bf0a08",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "migrations/069_protect_private_profile_reads.sql",
+      "sha256": "d2d84a9f87b23ddb1bd0672f12731331a8bbbe2aba8480e2ba43363cbaf82b1e",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "scripts/ops/build-empty-schema-bootstrap.mjs",
+      "sha256": "ecbbef5e98bee613517e087249f3624c9bf2e03226f21c6e1cf62a1c1055f028",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "scripts/ops/empty-schema-bootstrap.json",
+      "sha256": "c9c4c75aca06d091de23ca0f680aa5ebd31d7599f3bce69f52fa482101eccdf7",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/full-schema.mjs",
+      "sha256": "e38d88d7a22f7e3d207e2b2473893373d4265121b19f2338e9da3e6f62558e8d",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/hosted-stage-smoke.sql",
+      "sha256": "59b403a65c32d9042491fb465c1339214358ad3b7abf51bdffd835253f35209e",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/payment-integrity.mjs",
+      "sha256": "73bb49f34f23428404d20791512778e4f0f9f98975a4fad8055447625774592c",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/security-migrations.mjs",
+      "sha256": "f26346455c28c88a93c160e899dba035eb511b01942e30dc088a7ec5e7089fef",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/sql-runtime.mjs",
+      "sha256": "105e9a67d19c00adf0566105425479b197651b7948828be51b849cd564c9167e",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "tests/sql/wallet-split.mjs",
+      "sha256": "effc3f870eb94da25e401bd16b520a575f6a9dc15b8e17e1bae134f77e8e1856",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    },
+    {
+      "path": "scripts/ops/verify-financial-security.sql",
+      "sha256": "13a95f35ea4f537f2201954cbd405f3595ac1e44f17c5a39a8ea88cd0ee582d3",
+      "sourceCommit": "3caea48978813ddc706e58adfd919e8157d367ed"
+    }
+  ]
+}
