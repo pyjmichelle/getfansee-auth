@@ -13,7 +13,6 @@ import { listFeed } from "@/lib/posts";
 import { type Post } from "@/lib/types";
 import { canViewPost } from "@/lib/paywall";
 import { HomeFeedClient } from "./components/HomeFeedClient";
-import { MOCK_POSTS, MOCK_CREATORS } from "@/lib/mock-data";
 
 // listFeed 本地去重（非共享调用点，getCurrentUser/getProfile 已在各自模块内
 // 用 React.cache() 包装，跨 layout/page 共享同一份请求内缓存，此处无需再包一层）。
@@ -36,74 +35,31 @@ export default async function HomePage() {
   }
 
   // 4. 获取 feed 数据（使用缓存版本）
-  // Always call listFeed in E2E mode so test-created posts appear in the feed.
-  // The old guard (skip listFeed when isTestMode) caused E2E tests to see mock posts
-  // instead of real posts they just created.
+  // Empty, unavailable, or filtered feeds stay empty; fixtures belong in explicit tests.
   let posts: Post[] = [];
-  const isE2EMode =
-    process.env.E2E === "1" ||
-    process.env.PLAYWRIGHT_TEST_MODE === "true" ||
-    process.env.NEXT_PUBLIC_TEST_MODE === "true";
   try {
     posts = await getCachedFeed(20);
   } catch (err) {
     console.error("[home] listFeed error", err);
   }
 
-  // Use mock posts as fallback only when:
-  // 1. The database returned no posts, AND
-  // 2. We are NOT in an E2E test run (to avoid hiding freshly created test posts)
-  const usingMockPosts = !isE2EMode && posts.length === 0;
-  if (usingMockPosts) {
-    const creatorMap = new Map(MOCK_CREATORS.map((c) => [c.id, c]));
-    posts = MOCK_POSTS.map((mp) => ({
-      id: mp.id,
-      creator_id: mp.creator_id,
-      title: mp.title,
-      content: mp.content,
-      media_url: mp.media_url,
-      visibility: mp.visibility,
-      price_cents: mp.price_cents,
-      is_locked: mp.visibility !== "free",
-      likes_count: mp.likes_count,
-      comments_count: mp.comments_count,
-      created_at: mp.created_at,
-      preview_enabled: true,
-      tags: mp.tags ?? [],
-      creator: {
-        display_name: creatorMap.get(mp.creator_id)?.display_name,
-        avatar_url: creatorMap.get(mp.creator_id)?.avatar_url,
-        subscription_price_cents: creatorMap.get(mp.creator_id)?.subscription_price_cents,
-      },
-    })) as Post[];
-  }
-
   // 5. 在服务端检查每个 post 的可见性状态（并行执行，避免异步瀑布流）
   const unlockedStates = new Map<string, boolean>();
 
-  // Mock 帖子直接预设解锁状态（ID 非真实 DB ID，跳过 canViewPost 查询）
-  if (usingMockPosts) {
-    posts.forEach((post) => {
-      unlockedStates.set(post.id, post.visibility === "free");
-    });
-  }
-
   // 先处理不需要异步检查的 posts（creator 本人和免费内容）
   const postsToCheck: Array<{ post: Post; index: number }> = [];
-  if (!usingMockPosts) {
-    posts.forEach((post, index) => {
-      // Creator 本人永远可见
-      if (post.creator_id === user.id) {
-        unlockedStates.set(post.id, true);
-      } else if (post.visibility === "free") {
-        // 免费内容永远可见
-        unlockedStates.set(post.id, true);
-      } else {
-        // 需要异步检查的 posts
-        postsToCheck.push({ post, index });
-      }
-    });
-  }
+  posts.forEach((post, index) => {
+    // Creator 本人永远可见
+    if (post.creator_id === user.id) {
+      unlockedStates.set(post.id, true);
+    } else if (post.visibility === "free") {
+      // 免费内容永远可见
+      unlockedStates.set(post.id, true);
+    } else {
+      // 需要异步检查的 posts
+      postsToCheck.push({ post, index });
+    }
+  });
 
   // 并行执行所有 canViewPost 检查（使用 Promise.all 避免瀑布流）
   if (postsToCheck.length > 0) {

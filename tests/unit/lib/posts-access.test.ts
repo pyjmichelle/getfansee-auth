@@ -322,3 +322,31 @@ describe("listing geographic lookup failures", () => {
     expect(await listFeed(20, 0, "JP")).toEqual([]);
   });
 });
+
+describe("unknown visibility is never normalized to public access", () => {
+  it.each([undefined, null, "", "unknown-tier"])(
+    "creator listing keeps visibility %s locked for a non-owner",
+    async (visibility) => {
+      state.rows = [{ ...paidPost(), visibility }];
+      state.subscriptions.set("creator", true);
+      state.purchases.set("paid", true);
+      const posts = await listCreatorPosts("creator", null);
+      expect(posts).toHaveLength(1);
+      expectLocked(posts[0]);
+      expect(posts[0].visibility).not.toBe("free");
+    }
+  );
+
+  it.each([undefined, null, "", "unknown-tier"])(
+    "feed keeps visibility %s locked and does not label it free",
+    async (visibility) => {
+      state.rows = [{ ...paidPost(), visibility }];
+      state.subscriptions.set("creator", true);
+      state.purchases.set("paid", true);
+      const posts = await listFeed(20, 0, null);
+      expect(posts).toHaveLength(1);
+      expectLocked(posts[0]);
+      expect(posts[0].visibility).not.toBe("free");
+    }
+  );
+});
