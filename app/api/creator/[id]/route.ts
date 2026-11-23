@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCreator } from "@/lib/creators";
+import { getCreator, CreatorLookupError } from "@/lib/creators";
 import { getCurrentUser } from "@/lib/auth-server";
 
 /**
@@ -20,8 +20,13 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json({ creator });
   } catch (err: unknown) {
-    console.error("[api] creator GET error:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (err instanceof CreatorLookupError) {
+      return NextResponse.json(
+        { error: "Creator profile service is unavailable" },
+        { status: 503 }
+      );
+    }
+    console.error("[api] creator GET failed");
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

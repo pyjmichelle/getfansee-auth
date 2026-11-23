@@ -38,7 +38,7 @@ vi.mock("@/lib/supabase-universal", () => ({
     },
   }),
 }));
-import { getCreator, listCreators } from "@/lib/creators";
+import { getCreator, listCreators, CreatorLookupError } from "@/lib/creators";
 const creator = {
   id: "creator",
   display_name: "Public",
@@ -95,7 +95,7 @@ describe("public creator reads", () => {
   it("returns a real failure when the public projection is unavailable", async () => {
     state.rows = [creator];
     state.fail = true;
-    expect(await getCreator("creator")).toBe(null);
+    await expect(getCreator("creator")).rejects.toBeInstanceOf(CreatorLookupError);
     expect(await listCreators()).toBe(null);
     expect(state.calls.every((x) => x === "public_creator_profiles")).toBe(true);
   });

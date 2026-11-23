@@ -99,6 +99,13 @@ export async function listCreators(): Promise<Creator[] | null> {
   }
 }
 
+export class CreatorLookupError extends Error {
+  constructor() {
+    super("Creator profile service is unavailable");
+    this.name = "CreatorLookupError";
+  }
+}
+
 /** Missing/banned creators never fall back to stale creators or private profiles. */
 export async function getCreator(creatorId: string): Promise<Creator | null> {
   try {
@@ -108,11 +115,24 @@ export async function getCreator(creatorId: string): Promise<Creator | null> {
       .select(PUBLIC_CREATOR_FIELDS)
       .eq("id", creatorId)
       .maybeSingle();
-    if (error || !data) return null;
-    const extras = await getCreatorPublicExtras(creatorId);
+    if (error) {
+      if (error.code === "22P02") return null;
+      throw new CreatorLookupError();
+    }
+    if (!data) return null;
+    let extras: { external_links: PublicExternalLink[]; tags: string[] } = {
+      external_links: [],
+      tags: [],
+    };
+    try {
+      extras = await getCreatorPublicExtras(creatorId);
+    } catch {
+      // Optional decorations must not make an existing public creator disappear.
+      console.error("[creators] optional creator decorations unavailable");
+    }
     return { ...publicCreator(data as PublicCreatorRow), ...extras };
   } catch (error) {
-    console.error("[creators] getCreator exception:", error);
-    return null;
+    console.error("[creators] getCreator lookup unavailable");
+    throw error instanceof CreatorLookupError ? error : new CreatorLookupError();
   }
 }
