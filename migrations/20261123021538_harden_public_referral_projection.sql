@@ -2,6 +2,12 @@
 -- This file is not a deployment command. Apply only after target review.
 BEGIN;
 
+-- Profile retention/privacy actions belong to controlled server workflows.
+-- Client DELETE is not an application feature and bypasses INSERT/UPDATE-only
+-- field guards. Preserve existing service-role grants without granting new ones.
+REVOKE DELETE ON public.profiles FROM PUBLIC, anon, authenticated;
+DROP POLICY IF EXISTS profiles_delete_own ON public.profiles;
+
 -- Keep an owner-backed, column-limited projection so private profiles remain
 -- private under 069. Scope attribution rows inside the view, not only in APIs.
 -- current_user is the invoking database role for a view expression; it is not

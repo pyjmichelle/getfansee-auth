@@ -28,6 +28,9 @@ CREATE TABLE public.profiles(id uuid PRIMARY KEY,role text,display_name text,ava
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY profiles_private ON public.profiles FOR SELECT TO authenticated USING (id=auth.uid());
 GRANT SELECT ON public.profiles TO authenticated,service_role;
+-- Synthetic privilege metadata only: no client deletion runs before hardening.
+GRANT DELETE ON public.profiles TO PUBLIC,anon,authenticated,service_role;
+CREATE POLICY profiles_delete_own ON public.profiles FOR DELETE USING (id=auth.uid());
 CREATE TABLE public.creator_referral_attributions(id int PRIMARY KEY,referrer_user_id uuid,referred_user_id uuid,status text,qualified_at timestamptz,created_at timestamptz DEFAULT now(),is_fraud boolean DEFAULT false);
 ALTER TABLE public.creator_referral_attributions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY attributions_private ON public.creator_referral_attributions FOR SELECT TO authenticated USING (referrer_user_id=auth.uid());
@@ -66,6 +69,14 @@ INSERT INTO posts VALUES ('${a}','approved',NULL),('${a}','pending',NULL),('${a}
   );
   await db.exec("RESET ROLE");
 
+  equal(
+    (
+      await db.query(
+        "SELECT has_table_privilege('authenticated','public.profiles','DELETE') AS allowed"
+      )
+    ).rows[0].allowed,
+    true
+  );
   const patch = readFileSync(
     "migrations/20261123021538_harden_public_referral_projection.sql",
     "utf8"
@@ -73,6 +84,32 @@ INSERT INTO posts VALUES ('${a}','approved',NULL),('${a}','pending',NULL),('${a}
   await db.exec(patch);
   // Reapplying the reviewed grant/view changes is safe and does not remove data.
   await db.exec(patch);
+  for (const role of ["anon", "authenticated"]) {
+    equal(
+      (
+        await db.query(
+          `SELECT has_table_privilege('${role}','public.profiles','DELETE') AS allowed`
+        )
+      ).rows[0].allowed,
+      false
+    );
+  }
+  equal(
+    (
+      await db.query(
+        "SELECT has_table_privilege('service_role','public.profiles','DELETE') AS allowed"
+      )
+    ).rows[0].allowed,
+    true
+  );
+  equal(
+    (
+      await db.query(
+        "SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='profiles' AND policyname='profiles_delete_own'"
+      )
+    ).rows,
+    []
+  );
   for (const role of ["anon", "authenticated"]) {
     equal(
       (
@@ -115,6 +152,7 @@ INSERT INTO posts VALUES ('${a}','approved',NULL),('${a}','pending',NULL),('${a}
   );
 
   await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub='${a}';`);
+  await denied(`DELETE FROM public.profiles WHERE id='${a}'`);
   equal(
     (await db.query("SELECT id FROM ambassador_referrals_safe ORDER BY id")).rows.map((r) => r.id),
     [1, 3, 4]
@@ -141,6 +179,7 @@ INSERT INTO posts VALUES ('${a}','approved',NULL),('${a}','pending',NULL),('${a}
   await db.exec("SET request.jwt.claim.sub='';");
   equal((await db.query("SELECT id FROM ambassador_referrals_safe")).rows, []);
   await db.exec("RESET ROLE; SET ROLE service_role;");
+  equal((await db.query("SELECT count(*) AS n FROM public.profiles")).rows[0].n, 4);
   equal(
     (await db.query("SELECT id FROM ambassador_referrals_safe ORDER BY id")).rows.map((r) => r.id),
     [1, 2, 3, 4]
@@ -170,7 +209,7 @@ INSERT INTO posts VALUES ('${a}','approved',NULL),('${a}','pending',NULL),('${a}
   equal((await db.query("SELECT count(*) AS n FROM creator_referral_attributions")).rows[0].n, 6);
   equal((await db.query("SELECT count(*) AS n FROM posts")).rows[0].n, 7);
   console.log(
-    `PASS ${checks} public-projection checks: reproduced legacy exposure, anon/RPC denial, two-actor isolation, service-role compatibility, private labels, public-only counts and idempotent patch. Engine=PGlite; no remote database.`
+    `PASS ${checks} public-projection checks: reproduced legacy exposure, anon/RPC denial, two-actor isolation, service-role compatibility, private labels, client profile deletion denied, public-only counts and idempotent patch. Engine=PGlite; no remote database.`
   );
 } finally {
   await db.close();
