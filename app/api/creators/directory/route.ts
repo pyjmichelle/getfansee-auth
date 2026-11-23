@@ -193,11 +193,11 @@ export async function GET(request: NextRequest) {
         const PAGE_SIZE = 1000;
         const MAX_ROWS = 50_000;
         for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-          const { data, error } = await admin
-            .from(table)
-            .select("creator_id")
-            .in("creator_id", creatorIds)
-            .range(from, from + PAGE_SIZE - 1);
+          let countQuery = admin.from(table).select("creator_id").in("creator_id", creatorIds);
+          if (table === "posts") {
+            countQuery = countQuery.eq("review_status", "approved").is("deleted_at", null);
+          }
+          const { data, error } = await countQuery.range(from, from + PAGE_SIZE - 1);
           if (error) {
             console.warn(`[creators/directory] ${table} count fallback page error:`, error.message);
             break;
