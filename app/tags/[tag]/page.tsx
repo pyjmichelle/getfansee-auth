@@ -21,6 +21,8 @@ export default function TagPage() {
   const tagName = decodeURIComponent((params?.tag as string) || "");
 
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [posts, setPosts] = useState<Post[]>([]);
   const [tagInfo, setTagInfo] = useState<{ name: string; category: string } | null>(null);
   const [currentUser, setCurrentUser] = useState<{
@@ -30,38 +32,48 @@ export default function TagPage() {
   } | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    setPosts([]);
+    setTagInfo(null);
     const loadData = async () => {
       try {
-        setIsLoading(true);
-
-        // Public tag listing: guests can browse — no /auth redirect.
-        if (auth.profile) {
-          setCurrentUser({
-            username: auth.profile.display_name || "user",
-            role: (auth.profile.role || "fan") as "fan" | "creator",
-            avatar: auth.profile.avatar_url || undefined,
-          });
+        const response = await fetch(`/api/tags/${encodeURIComponent(tagName)}/posts`, {
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok || data?.success !== true || !Array.isArray(data.posts))
+          throw new Error("Tag unavailable");
+        if (!controller.signal.aborted) {
+          setPosts(data.posts);
+          setTagInfo(data.tag);
         }
-
-        const response = await fetch(`/api/tags/${encodeURIComponent(tagName)}/posts`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success) {
-            setPosts(data.posts || []);
-            setTagInfo(data.tag);
-          }
-        }
-      } catch (err) {
-        console.error("[TagPage] loadData error:", err);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not load this tag. Please try again.");
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
-
-    if (tagName) {
-      loadData();
+    if (tagName) void loadData();
+    else {
+      setError("Tag not found.");
+      setIsLoading(false);
     }
-  }, [tagName, router, auth.profile]);
+    return () => controller.abort();
+  }, [tagName, retryKey]);
+
+  useEffect(() => {
+    setCurrentUser(
+      auth.profile
+        ? {
+            username: auth.profile.display_name || "user",
+            role: auth.profile.role === "creator" ? "creator" : "fan",
+            avatar: auth.profile.avatar_url || undefined,
+          }
+        : null
+    );
+  }, [auth.profile]);
 
   const animatedPostCount = useCountUp(posts.length, { duration: 700, decimals: 0 });
 
@@ -79,6 +91,18 @@ export default function TagPage() {
       </PageShell>
     );
   }
+
+  if (error)
+    return (
+      <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
+        <div role="alert" className="card-block text-center my-8 p-6">
+          <p>{error}</p>
+          <Button className="mt-4" onClick={() => setRetryKey((value) => value + 1)}>
+            Retry tag
+          </Button>
+        </div>
+      </PageShell>
+    );
 
   return (
     <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">

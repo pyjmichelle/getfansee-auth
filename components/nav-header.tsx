@@ -74,6 +74,10 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
     Array<{ id: string; name: string; username: string; avatar?: string }>
   >([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetryKey, setSearchRetryKey] = useState(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,18 +126,35 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
   }, []);
 
   const handleSearchInput = (value: string) => {
+    searchAbortRef.current?.abort();
+    setSearchResults([]);
+    setSearchError(null);
+    setHasSearched(false);
+    setIsSearching(value.trim().length >= 2);
     setSearchInput(value);
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    if (!value.trim() || value.trim().length < 2) {
-      setSearchResults([]);
-      return;
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    setSearchResults([]);
+    setSearchError(null);
+    setHasSearched(false);
+    if (!searchActive || searchInput.trim().length < 2) {
+      setIsSearching(false);
+      return () => controller.abort();
     }
+    setIsSearching(true);
     searchTimerRef.current = setTimeout(async () => {
-      setIsSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(value)}&type=creators`);
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(searchInput.trim())}&type=creators`,
+          { signal: controller.signal }
+        );
         const data = await res.json();
-        if (data?.success && Array.isArray(data.creators)) {
+        if (!res.ok || data?.success !== true || !Array.isArray(data.creators))
+          throw new Error("Search unavailable");
+        if (!controller.signal.aborted)
           setSearchResults(
             data.creators
               .slice(0, 5)
@@ -146,25 +167,29 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
                 }) => ({
                   id: c.id,
                   name: c.display_name || "Creator",
-                  username:
-                    c.username || (c.display_name || "creator").replace(/\s+/g, "").toLowerCase(),
+                  username: c.username || "",
                   avatar: c.avatar_url,
                 })
               )
           );
-        } else {
-          setSearchResults([]);
-        }
+        if (!controller.signal.aborted) setHasSearched(true);
       } catch {
-        setSearchResults([]);
+        if (!controller.signal.aborted) setSearchError("Search is unavailable. Please try again.");
       } finally {
-        setIsSearching(false);
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 300);
-  };
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      controller.abort();
+    };
+  }, [searchInput, searchActive, searchRetryKey]);
 
   const closeSearch = () => {
+    searchAbortRef.current?.abort();
     setSearchActive(false);
+    setIsSearching(false);
+    setSearchError(null);
     setSearchInput("");
     setSearchResults([]);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
@@ -270,10 +295,22 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
                   {isSearching && (
                     <p className="px-4 py-3 text-small text-text-muted">Searching…</p>
                   )}
-                  {!isSearching && searchResults.length === 0 && (
+                  {!isSearching && hasSearched && !searchError && searchResults.length === 0 && (
                     <p className="px-4 py-3 text-small text-text-muted">No creators found</p>
                   )}
+                  {searchError && (
+                    <div role="alert" className="px-4 py-3">
+                      <p>{searchError}</p>
+                      <button
+                        className="min-h-11 underline"
+                        onClick={() => setSearchRetryKey((value) => value + 1)}
+                      >
+                        Retry search
+                      </button>
+                    </div>
+                  )}
                   {!isSearching &&
+                    !searchError &&
                     searchResults.map((result) => (
                       <Link
                         key={result.id}
@@ -289,7 +326,9 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
                         </Avatar>
                         <div>
                           <p className="text-small text-white font-medium">{result.name}</p>
-                          <p className="text-tiny text-text-muted">@{result.username}</p>
+                          {result.username && (
+                            <p className="text-tiny text-text-muted">@{result.username}</p>
+                          )}
                         </div>
                       </Link>
                     ))}

@@ -7,7 +7,6 @@ import {
   CommandDialog,
   CommandInput,
   CommandList,
-  CommandEmpty,
   CommandGroup,
   CommandItem,
 } from "@/components/ui/command";
@@ -50,52 +49,60 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
   const [creators, setCreators] = React.useState<Creator[]>([]);
   const [posts, setPosts] = React.useState<Post[]>([]);
   const [tags, setTags] = React.useState<TagResult[]>([]);
+  const [hasSearched, setHasSearched] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [retryKey, setRetryKey] = React.useState(0);
+  const abortRef = React.useRef<AbortController | null>(null);
 
   const isTagSearch = query.startsWith("#");
 
   React.useEffect(() => {
-    if (!query || query.trim().length < 2) {
-      setCreators([]);
-      setPosts([]);
-      setTags([]);
-      return;
-    }
-
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setCreators([]);
+    setPosts([]);
+    setTags([]);
+    setError(null);
+    setHasSearched(false);
+    const valid = open && query.trim().length >= 2;
+    setIsSearching(valid);
+    if (!valid) return () => controller.abort();
     const timer = setTimeout(async () => {
-      setIsSearching(true);
       try {
+        const response = await fetch(
+          isTagSearch ? "/api/tags" : `/api/search?q=${encodeURIComponent(query.trim())}&type=all`,
+          { signal: controller.signal }
+        );
+        const data = await response.json();
+        if (!response.ok || data?.success !== true) throw new Error("Search unavailable");
         if (isTagSearch) {
-          const tagQuery = query.slice(1).trim();
-          if (tagQuery.length > 0) {
-            const response = await fetch(`/api/tags`);
-            const data = await response.json();
-            if (data.success && data.tags) {
-              const matchingTags = data.tags.filter((tag: TagResult) =>
-                tag.name.toLowerCase().includes(tagQuery.toLowerCase())
-              );
-              setTags(matchingTags);
-            }
-          }
-          setCreators([]);
-          setPosts([]);
+          if (!Array.isArray(data.tags)) throw new Error("Invalid results");
+          if (!controller.signal.aborted)
+            setTags(
+              data.tags.filter((tag: TagResult) =>
+                tag.name.toLowerCase().includes(query.slice(1).trim().toLowerCase())
+              )
+            );
         } else {
-          const response = await fetch(`/api/search?q=${encodeURIComponent(query)}&type=all`);
-          const data = await response.json();
-          if (data.success) {
-            setCreators(data.creators || []);
-            setPosts(data.posts || []);
+          if (!Array.isArray(data.creators) || !Array.isArray(data.posts))
+            throw new Error("Invalid results");
+          if (!controller.signal.aborted) {
+            setCreators(data.creators);
+            setPosts(data.posts);
           }
-          setTags([]);
         }
-      } catch (err) {
-        console.error("[search-modal] Search error:", err);
+        if (!controller.signal.aborted) setHasSearched(true);
+      } catch {
+        if (!controller.signal.aborted) setError("Search is unavailable. Please try again.");
       } finally {
-        setIsSearching(false);
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 300);
-
-    return () => clearTimeout(timer);
-  }, [query, isTagSearch]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, isTagSearch, open, retryKey]);
 
   const handleSelectCreator = (creatorId: string) => {
     onOpenChange(false);
@@ -131,7 +138,16 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
         <CommandInput
           placeholder="Search creators, posts… or #tag"
           value={query}
-          onValueChange={setQuery}
+          onValueChange={(value) => {
+            abortRef.current?.abort();
+            setCreators([]);
+            setPosts([]);
+            setTags([]);
+            setError(null);
+            setHasSearched(false);
+            setIsSearching(value.trim().length >= 2);
+            setQuery(value);
+          }}
           data-testid="search-input"
           aria-label="Search GetFanSee"
         />
@@ -145,9 +161,20 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
             </div>
           )}
 
+          {error && (
+            <div role="alert" className="p-5 col-span-2 text-center">
+              <p>{error}</p>
+              <button
+                className="min-h-11 px-4 underline"
+                onClick={() => setRetryKey((value) => value + 1)}
+              >
+                Retry search
+              </button>
+            </div>
+          )}
           {/* Empty — no results */}
-          {!isSearching && query.length >= 2 && !hasResults && (
-            <CommandEmpty className="py-12 col-span-2">
+          {!isSearching && hasSearched && !error && query.trim().length >= 2 && !hasResults && (
+            <div className="py-12 col-span-2">
               <div className="flex flex-col items-center gap-3">
                 <Search className="h-10 w-10 text-text-tertiary" aria-hidden="true" />
                 <p className="text-small font-medium text-text-primary">No results found</p>
@@ -155,12 +182,12 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
                   No results for &quot;{query}&quot;. Try a different term or browse creators.
                 </p>
               </div>
-            </CommandEmpty>
+            </div>
           )}
 
           {/* Initial prompt */}
           {!isSearching && query.length < 2 && (
-            <CommandEmpty className="py-12 col-span-2">
+            <div className="py-12 col-span-2">
               <div className="flex flex-col items-center gap-3">
                 <Search className="h-10 w-10 text-text-tertiary" aria-hidden="true" />
                 <p className="text-small font-medium text-text-primary">Start searching</p>
@@ -172,7 +199,7 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
                   to search tags.
                 </p>
               </div>
-            </CommandEmpty>
+            </div>
           )}
 
           {/* Tags */}
@@ -182,6 +209,7 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
                 <CommandItem
                   key={tag.id}
                   value={`tag-${tag.id}`}
+                  keywords={[query, tag.name]}
                   onSelect={() => handleSelectTag(tag.name)}
                   className="cursor-pointer hover:bg-brand-primary/5 active:scale-[0.98] transition-all rounded-lg"
                   data-testid="search-result-tag"
@@ -209,6 +237,7 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
                 <CommandItem
                   key={creator.id}
                   value={`creator-${creator.id}`}
+                  keywords={[query, creator.display_name]}
                   onSelect={() => handleSelectCreator(creator.id)}
                   className="cursor-pointer hover:bg-brand-primary/5 active:scale-[0.98] transition-all rounded-lg"
                   data-testid="search-result-creator"
@@ -254,6 +283,7 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
                 <CommandItem
                   key={post.id}
                   value={`post-${post.id}`}
+                  keywords={[query, post.title || ""]}
                   onSelect={() => handleSelectPost(post.id)}
                   className="cursor-pointer hover:bg-brand-primary/5 active:scale-[0.98] transition-all rounded-lg"
                   aria-label={`View post: ${post.title || post.content.substring(0, 40)}`}
@@ -280,6 +310,7 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
             <CommandGroup className={showDualColumn ? "col-span-2" : undefined}>
               <CommandItem
                 value="view-all"
+                keywords={[query]}
                 onSelect={handleViewAll}
                 className="cursor-pointer justify-center text-wine-text hover:bg-brand-primary/5 active:scale-[0.98] transition-all rounded-lg"
                 aria-label={`View all results for ${query}`}

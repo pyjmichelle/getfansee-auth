@@ -42,7 +42,6 @@ import { Analytics } from "@/lib/analytics";
 import { ErrorState } from "@/components/error-state";
 import { DEFAULT_AVATAR_CREATOR } from "@/lib/image-fallbacks";
 import { useCountUp } from "@/hooks/use-count-up";
-import { MOCK_CREATORS, MOCK_POSTS } from "@/lib/mock-data";
 import { formatUsd, formatCountCompact } from "@/lib/format";
 
 /* -------------------------------------------------------------------------- */
@@ -106,6 +105,8 @@ export default function CreatorProfilePage() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [postsError, setPostsError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [creatorProfile, setCreatorProfile] = useState<{
     id: string;
     display_name?: string;
@@ -133,15 +134,15 @@ export default function CreatorProfilePage() {
     price: number;
     title?: string;
   } | null>(null);
-  const [subscriptionPrice, setSubscriptionPrice] = useState(9.99);
+  const [subscriptionPrice, setSubscriptionPrice] = useState<number | null>(null);
   const [postViewStates, setPostViewStates] = useState<Map<string, boolean>>(new Map());
   const [activeTab, setActiveTab] = useState<"posts" | "about">("posts");
   const [selectedFilter, setSelectedFilter] = useState("All");
-  const [subscribersCount, setSubscribersCount] = useState(0);
+  const [subscribersCount, setSubscribersCount] = useState<number | null>(null);
   const [showTipModal, setShowTipModal] = useState(false);
   const [tipRefreshKey, setTipRefreshKey] = useState(0);
   const [isFollowing, setIsFollowing] = useState(false);
-  const [followersCount, setFollowersCount] = useState(0);
+  const [followersCount, setFollowersCount] = useState<number | null>(null);
   const [isFollowPending, setIsFollowPending] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSavePending, setIsSavePending] = useState(false);
@@ -177,134 +178,128 @@ export default function CreatorProfilePage() {
   }, [posts, selectedFilter]);
 
   useEffect(() => {
+    setCurrentUserId(viewerId);
+    setCurrentUser(
+      auth.profile
+        ? {
+            username: auth.profile.display_name || "user",
+            role: auth.profile.role === "creator" ? "creator" : "fan",
+            avatar: auth.profile.avatar_url || undefined,
+          }
+        : null
+    );
+  }, [viewerId, auth.profile]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    setPostsError(null);
+    setCreatorProfile(null);
+    setPosts([]);
+    setPostViewStates(new Map());
+    setSubscribersCount(null);
+    setFollowersCount(null);
+    setSubscriptionPrice(null);
+    setIsSubscribed(false);
+    setIsFollowing(false);
+    setIsSaved(false);
     const loadData = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
-
-        // Public profile: guests can view (paywalled posts show the paywall).
-        // Do NOT redirect to /auth — only set viewer identity when logged in.
-        setCurrentUserId(viewerId);
-
-        if (auth.profile) {
-          setCurrentUser({
-            username: auth.profile.display_name || "user",
-            role: (auth.profile.role || "fan") as "fan" | "creator",
-            avatar: auth.profile.avatar_url || undefined,
-          });
-        }
-
-        // Fetch subscription status + creator profile + follow/save state +
-        // posts all in parallel. Posts only need `creatorId` (a route param we
-        // already have) — the previous code awaited creatorResponse first and
-        // only then fetched posts, adding a full extra network round trip to
-        // every profile page load for no reason (see 2026-07-26 audit).
+        const get = (url: string) => fetch(url, { signal: controller.signal });
         const [statusResponse, creatorResponse, followResponse, savedResponse, postsResponse] =
           await Promise.all([
             viewerId && viewerId !== creatorId
-              ? fetch(`/api/subscription/status?creatorId=${creatorId}`)
+              ? get(`/api/subscription/status?creatorId=${encodeURIComponent(creatorId)}`)
               : Promise.resolve(null),
-            fetch(`/api/creator/${creatorId}`),
-            fetch(`/api/follow?creatorId=${creatorId}`),
+            get(`/api/creator/${encodeURIComponent(creatorId)}`),
+            get(`/api/follow?creatorId=${encodeURIComponent(creatorId)}`),
             viewerId && viewerId !== creatorId
-              ? fetch(`/api/save/creator?creatorId=${creatorId}`)
+              ? get(`/api/save/creator?creatorId=${encodeURIComponent(creatorId)}`)
               : Promise.resolve(null),
-            fetch(`/api/creator/${creatorId}/posts`),
+            get(`/api/creator/${encodeURIComponent(creatorId)}/posts`),
           ]);
-
-        if (statusResponse) {
-          const statusData = await statusResponse.json();
-          setIsSubscribed(statusData.isSubscribed || false);
+        if (!creatorResponse.ok) {
+          if (!controller.signal.aborted)
+            setError(
+              creatorResponse.status === 404
+                ? "Creator not found"
+                : "Could not load this creator. Please try again."
+            );
+          return;
         }
-
-        if (followResponse && followResponse.ok) {
-          const followData = await followResponse.json();
-          setFollowersCount(followData.count || 0);
-          setIsFollowing(followData.following || false);
-        }
-
-        if (savedResponse && savedResponse.ok) {
-          const savedData = await savedResponse.json();
-          setIsSaved(savedData.saved || false);
-        }
-
-        let creator = null;
-        if (creatorResponse.ok) {
-          const creatorData = await creatorResponse.json();
-          creator = creatorData.creator;
-        }
-
-        // Fallback to mock data when creator not found in DB (demo mode)
-        if (!creator) {
-          const mockCreator = MOCK_CREATORS.find(
-            (c) => c.id === creatorId || c.username === creatorId
+        const creatorData = await creatorResponse.json();
+        const creator = creatorData?.creator;
+        if (!creator || creator.id !== creatorId) throw new Error("Invalid creator response");
+        const optionalJson = (response: Response | null) =>
+          response?.ok ? response.json().catch(() => null) : Promise.resolve(null);
+        const [statusData, followData, savedData, postsData] = await Promise.all([
+          optionalJson(statusResponse),
+          optionalJson(followResponse),
+          optionalJson(savedResponse),
+          optionalJson(postsResponse),
+        ]);
+        if (controller.signal.aborted) return;
+        setIsSubscribed(statusData?.isSubscribed === true);
+        setIsFollowing(followData?.following === true);
+        setFollowersCount(typeof followData?.count === "number" ? followData.count : null);
+        setIsSaved(savedData?.saved === true);
+        if (postsResponse.ok && Array.isArray(postsData?.posts)) {
+          setPosts(postsData.posts);
+          setPostViewStates(
+            new Map(
+              postsData.posts.map((post: Post) => [
+                post.id,
+                postsData.unlockedStates?.[post.id] === true,
+              ])
+            )
           );
-          if (mockCreator) {
-            creator = {
-              id: mockCreator.id,
-              display_name: mockCreator.display_name,
-              bio: mockCreator.bio,
-              avatar_url: mockCreator.avatar_url,
-              subscription_price_cents: 999,
-            };
-            const mockPostsForCreator = MOCK_POSTS.filter(
-              (p) => p.creator_id === mockCreator.id || p.creator_id === creatorId
-            ).map((p) => ({
-              ...p,
-              creator: mockCreator,
-            }));
-            setPosts(mockPostsForCreator);
-            setSubscribersCount(mockCreator.subscriber_count || 0);
-            const states = new Map<string, boolean>();
-            for (const post of mockPostsForCreator) {
-              states.set(post.id, post.visibility === "free");
-            }
-            setPostViewStates(states);
-          } else {
-            setError("Creator not found");
-            return;
-          }
         } else {
-          if (postsResponse.ok) {
-            const postsData = await postsResponse.json();
-            setPosts(postsData.posts || []);
-            const states = new Map<string, boolean>();
-            for (const post of postsData.posts || []) {
-              states.set(post.id, postsData.unlockedStates?.[post.id] || false);
-            }
-            setPostViewStates(states);
-          }
+          setPostsError(
+            postsResponse.status === 401 || postsResponse.status === 403
+              ? "Sign in to view this creator's posts."
+              : "Could not load posts. Please try again."
+          );
         }
-
-        Analytics.creatorProfileViewed(creatorId);
-        // Server-side aggregate view counter (best-effort, fire and forget).
-        fetch(`/api/creators/${creatorId}/view`, { method: "POST" }).catch(() => {});
         setCreatorProfile({
           id: creator.id,
           display_name: creator.display_name,
           bio: creator.bio,
           avatar_url: creator.avatar_url,
-          is_verified: creator.is_verified ?? false,
-          is_founding_creator: creator.is_founding_creator ?? false,
+          is_verified: creator.is_verified === true,
+          is_founding_creator: creator.is_founding_creator === true,
           category: creator.category ?? null,
           external_links: creator.external_links ?? [],
           tags: creator.tags ?? [],
         });
-        // Subscription price (cents → dollars); default 9.99 if not set
-        if (creator.subscription_price_cents && creator.subscription_price_cents > 0) {
+        if (
+          typeof creator.subscription_price_cents === "number" &&
+          Number.isFinite(creator.subscription_price_cents) &&
+          creator.subscription_price_cents >= 0
+        )
           setSubscriptionPrice(creator.subscription_price_cents / 100);
-        }
-        setSubscribersCount(creator.subscribers_count || creator.subscriber_count || 0);
-      } catch (err) {
-        console.error("[creator] loadData error", err);
-        setError("Failed to load, please try again");
+        const count = creator.subscribers_count ?? creator.subscriber_count;
+        setSubscribersCount(
+          typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : null
+        );
+        Analytics.creatorProfileViewed(creatorId);
+        void fetch(`/api/creators/${encodeURIComponent(creatorId)}/view`, {
+          method: "POST",
+          signal: controller.signal,
+        }).catch(() => {});
+      } catch {
+        if (!controller.signal.aborted) setError("Could not load this creator. Please try again.");
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
-
-    loadData();
-  }, [creatorId, router, viewerId, auth.profile]);
+    if (creatorId) void loadData();
+    else {
+      setError("Creator not found");
+      setIsLoading(false);
+    }
+    return () => controller.abort();
+  }, [creatorId, viewerId, retryKey]);
 
   const reloadPosts = async () => {
     const postsResponse = await fetch(`/api/creator/${creatorId}/posts`);
@@ -409,7 +404,13 @@ export default function CreatorProfilePage() {
       const data = await res.json();
       if (data.success) {
         setIsFollowing(data.following);
-        setFollowersCount((prev) => Math.max(0, prev + (data.following ? 1 : -1)));
+        setFollowersCount((prev) =>
+          typeof data.count === "number"
+            ? data.count
+            : prev === null
+              ? null
+              : Math.max(0, prev + (data.following ? 1 : -1))
+        );
         if (data.following) {
           Analytics.track("creator_followed", { creator_id: creatorId });
           toast.success(`Following ${creatorProfile?.display_name || "creator"}`);
@@ -470,11 +471,10 @@ export default function CreatorProfilePage() {
       <PageShell user={currentUser} notificationCount={0} maxWidth="2xl">
         <div className="py-8">
           <ErrorState
-            title="Creator Not Found"
+            title={error === "Creator not found" ? "Creator Not Found" : "Unable to load creator"}
             message={error || "This creator does not exist"}
             retry={() => {
-              setError(null);
-              setIsLoading(true);
+              setRetryKey((value) => value + 1);
             }}
             variant="centered"
           />
@@ -620,13 +620,13 @@ export default function CreatorProfilePage() {
               ) : (
                 <Button
                   onClick={handleSubscribe}
-                  disabled={isSubscribing}
+                  disabled={isSubscribing || subscriptionPrice === null}
                   className="rounded-full px-5 gap-1.5 active:scale-[0.98]"
                   data-testid="subscribe-button"
                   aria-label="Subscribe to this creator"
                 >
                   <Plus size={14} />
-                  {WALLET_PATH_ACTIVE
+                  {WALLET_PATH_ACTIVE && subscriptionPrice !== null
                     ? `Subscribe for ${formatUsd(Math.round(subscriptionPrice * 100))}/month`
                     : "View Options"}
                 </Button>
@@ -666,24 +666,26 @@ export default function CreatorProfilePage() {
           {/* Inline Stats */}
           <div className="flex items-center gap-4 text-small mb-3 flex-wrap">
             <span>
-              <strong className="text-text-primary font-bold">{totalPosts}</strong>{" "}
+              <strong className="text-text-primary font-bold">
+                {postsError ? "—" : totalPosts}
+              </strong>{" "}
               <span className="text-text-muted">posts</span>
             </span>
             <span data-testid="followers-count">
               <strong className="text-text-primary font-bold">
-                {formatCountCompact(followersCount)}
+                {followersCount === null ? "—" : formatCountCompact(followersCount)}
               </strong>{" "}
               <span className="text-text-muted">followers</span>
             </span>
-            <span>
+            <span data-testid="subscribers-count">
               <strong className="text-text-primary font-bold">
-                {formatCountCompact(subscribersCount)}
+                {subscribersCount === null ? "—" : formatCountCompact(subscribersCount)}
               </strong>{" "}
               <span className="text-text-muted">subscribers</span>
             </span>
             <span>
               <strong className="text-text-primary font-bold">
-                {formatCountCompact(Math.round(animatedLikes))}
+                {postsError ? "—" : formatCountCompact(Math.round(animatedLikes))}
               </strong>{" "}
               <span className="text-text-muted">likes</span>
             </span>
@@ -868,7 +870,20 @@ export default function CreatorProfilePage() {
             </div>
 
             {/* 3-Col Post Grid */}
-            {filteredPosts.length === 0 ? (
+            {postsError ? (
+              <div role="alert" className="glass-card p-5 text-center">
+                <p>{postsError}</p>
+                {postsError.startsWith("Sign in") ? (
+                  <Button onClick={() => router.push("/auth")} className="mt-3">
+                    Sign in
+                  </Button>
+                ) : (
+                  <Button onClick={() => setRetryKey((value) => value + 1)} className="mt-3">
+                    Retry posts
+                  </Button>
+                )}
+              </div>
+            ) : filteredPosts.length === 0 ? (
               <div className="py-16 text-center">
                 <FileText className="w-10 h-10 mx-auto mb-3 text-text-quaternary" />
                 <p className="text-small text-text-muted">No posts yet</p>
@@ -921,7 +936,7 @@ export default function CreatorProfilePage() {
                 <Users size={16} className="text-wine-text" />
                 <p className="text-small text-text-secondary">
                   <strong className="text-text-primary">
-                    {formatCountCompact(subscribersCount)}
+                    {subscribersCount === null ? "—" : formatCountCompact(subscribersCount)}
                   </strong>{" "}
                   subscribers supporting this creator
                 </p>
@@ -949,14 +964,14 @@ export default function CreatorProfilePage() {
           ) : (
             <Button
               onClick={handleSubscribe}
-              disabled={isSubscribing}
+              disabled={isSubscribing || subscriptionPrice === null}
               className="w-full rounded-xl min-h-[52px] font-bold active:scale-[0.98]"
               data-testid="subscribe-button"
               aria-label="Subscribe to this creator"
             >
               {isSubscribing
                 ? "Processing…"
-                : WALLET_PATH_ACTIVE
+                : WALLET_PATH_ACTIVE && subscriptionPrice !== null
                   ? `Subscribe for ${formatUsd(Math.round(subscriptionPrice * 100))}/mo`
                   : "View Options"}
             </Button>
@@ -965,7 +980,7 @@ export default function CreatorProfilePage() {
       )}
 
       {/* Subscribe PaywallModal */}
-      {!isOwnProfile && creatorProfile && (
+      {!isOwnProfile && creatorProfile && subscriptionPrice !== null && (
         <PaywallModal
           open={showSubscribeModal}
           onOpenChange={setShowSubscribeModal}
