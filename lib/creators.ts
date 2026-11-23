@@ -47,7 +47,7 @@ function publicCreator(row: PublicCreatorRow): Creator {
     is_verified: row.is_verified ?? false,
     is_founding_creator: row.is_founding_creator ?? false,
     category: row.category ?? null,
-    subscription_price_cents: row.subscription_price_cents ?? 0,
+    subscription_price_cents: row.subscription_price_cents,
   };
 }
 

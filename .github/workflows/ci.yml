@@ -72,6 +72,7 @@ jobs:
           node tests/sql/payment-integrity.mjs
           node tests/sql/wallet-split.mjs
           node tests/sql/full-schema.mjs
+          node tests/sql/public-projection-hardening.mjs
 
   # ============================================
   # Stage 2: Build Verification (must pass before QA gate / E2E)

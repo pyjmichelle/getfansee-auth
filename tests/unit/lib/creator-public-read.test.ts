@@ -99,4 +99,12 @@ describe("public creator reads", () => {
     expect(await listCreators()).toBe(null);
     expect(state.calls.every((x) => x === "public_creator_profiles")).toBe(true);
   });
+  it.each([0, null])(
+    "preserves explicit zero and unknown price %s without inventing a price",
+    async (price) => {
+      state.rows = [{ ...creator, subscription_price_cents: price }];
+      expect((await listCreators())?.[0].subscription_price_cents).toBe(price);
+      expect((await getCreator("creator"))?.subscription_price_cents).toBe(price);
+    }
+  );
 });
