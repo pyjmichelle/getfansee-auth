@@ -620,5 +620,8 @@ export function searchMockTags(query: string): MockTag[] {
 
 // Check if mock data should be used
 export function shouldUseMockData(): boolean {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
+    return false;
+  }
   return process.env.NEXT_PUBLIC_USE_MOCK_DATA === "true";
 }

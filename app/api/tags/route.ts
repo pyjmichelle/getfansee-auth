@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { createClient } from "@/lib/supabase-server";
-import { MOCK_TAGS, shouldUseMockData } from "@/lib/mock-data";
 
 /**
  * GET /api/tags?category=content|creator
@@ -28,24 +27,18 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       console.error("[api/tags] GET error:", error);
-      // If error and mock data enabled, return mock tags
-      if (shouldUseMockData()) {
-        const mockTags = category ? MOCK_TAGS.filter((t) => t.category === category) : MOCK_TAGS;
-        return NextResponse.json({ success: true, tags: mockTags });
-      }
-      return NextResponse.json({ success: false, error: "Failed to fetch tags" }, { status: 500 });
+      return NextResponse.json({ success: false, error: "Failed to fetch tags" }, { status: 503 });
     }
 
-    // If no tags and mock data enabled, return mock tags
-    if ((!tags || tags.length === 0) && shouldUseMockData()) {
-      const mockTags = category ? MOCK_TAGS.filter((t) => t.category === category) : MOCK_TAGS;
-      return NextResponse.json({ success: true, tags: mockTags });
+    if (!Array.isArray(tags)) {
+      return NextResponse.json(
+        { success: false, error: "Tags are temporarily unavailable" },
+        { status: 503 }
+      );
     }
-
     return NextResponse.json({ success: true, tags });
   } catch (err: unknown) {
-    console.error("[api/tags] Exception:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    console.error("[api/tags] GET failed");
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }
 }
