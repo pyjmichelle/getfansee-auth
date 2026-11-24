@@ -148,12 +148,14 @@ test.describe("real search and creator consumer recovery", () => {
       })
     );
     await page.goto("/tags/recovery");
-    await expect(page.getByRole("alert")).toContainText("Could not load this tag");
+    await expect(page.getByRole("alert", { name: "Tag loading error" })).toContainText(
+      "Could not load this tag"
+    );
     await expect(page.getByText("No posts found", { exact: true })).toHaveCount(0);
     failed = false;
     await page.getByRole("button", { name: "Retry tag" }).click();
     await expect(page.getByRole("heading", { name: "No posts found", exact: true })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("alert", { name: "Tag loading error" })).toHaveCount(0);
   });
 
   test("a missing known demo creator remains a real not-found response", async ({ page }) => {
@@ -169,11 +171,15 @@ test.describe("real search and creator consumer recovery", () => {
       route.fulfill({ json: { success: true, count: 0, following: false } })
     );
     await page.goto("/creator/mock-creator-1");
-    await expect(page.getByRole("alert")).toContainText("Creator Not Found");
+    await expect(page.getByRole("alert", { name: "Creator Not Found" })).toContainText(
+      "Creator Not Found"
+    );
     await expect(page.getByText("Sophia Creative", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Try Again", exact: true }).click();
     await expect.poll(() => requests).toBe(2);
-    await expect(page.getByRole("alert")).toContainText("Creator Not Found");
+    await expect(page.getByRole("alert", { name: "Creator Not Found" })).toContainText(
+      "Creator Not Found"
+    );
   });
 
   test("creator retry uses the API and unknown counts and price remain unknown", async ({
@@ -184,12 +190,15 @@ test.describe("real search and creator consumer recovery", () => {
       failed ? { status: 503, body: { error: "Unavailable" } } : { status: 200, body: { creator } }
     );
     await page.goto(`/creator/${creatorId}`);
-    await expect(page.getByRole("alert")).toContainText("Unable to load creator");
+    await expect(page.getByRole("alert", { name: "Unable to load creator" })).toContainText(
+      "Unable to load creator"
+    );
     failed = false;
     await page.getByRole("button", { name: "Try Again", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: creator.display_name, exact: true })
     ).toBeVisible();
+    await expect(page.getByTestId("creator-handle")).toHaveText("@real_creator");
     await expect(page.getByTestId("subscribers-count")).toContainText("—");
     await expect(page.getByTestId("followers-count")).toContainText("0");
     await expect(page.getByTestId("subscribe-button").first()).toBeDisabled();
@@ -199,10 +208,13 @@ test.describe("real search and creator consumer recovery", () => {
   test("an explicitly provided zero subscriber count is preserved", async ({ page }) => {
     await profileFixtures(page, () => ({
       status: 200,
-      body: { creator: { ...creator, subscriber_count: 0, subscription_price_cents: 0 } },
+      body: {
+        creator: { ...creator, username: null, subscriber_count: 0, subscription_price_cents: 0 },
+      },
     }));
     await page.goto(`/creator/${creatorId}`);
     await expect(page.getByTestId("subscribers-count")).toContainText("0");
     await expect(page.getByTestId("subscribers-count")).not.toContainText("—");
+    await expect(page.getByTestId("creator-handle")).toHaveCount(0);
   });
 });

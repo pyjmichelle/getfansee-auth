@@ -65,6 +65,7 @@ describe("public creator reads", () => {
       {
         id: "creator",
         display_name: "Public",
+        username: null,
         avatar_url: undefined,
         bio: undefined,
         created_at: "2026-01-01",
@@ -107,4 +108,10 @@ describe("public creator reads", () => {
       expect((await getCreator("creator"))?.subscription_price_cents).toBe(price);
     }
   );
+  it("returns the stored public handle and never derives one from the display name", async () => {
+    state.rows = [{ ...creator, username: "real_creator" }];
+    expect((await getCreator("creator"))?.username).toBe("real_creator");
+    state.rows = [creator];
+    expect((await getCreator("creator"))?.username).toBe(null);
+  });
 });

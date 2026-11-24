@@ -9,6 +9,7 @@ import type { PublicExternalLink } from "./external-links";
 export type Creator = {
   id: string;
   display_name: string;
+  username?: string | null;
   avatar_url?: string;
   bio?: string;
   created_at: string;
@@ -23,11 +24,12 @@ export type Creator = {
 };
 
 const PUBLIC_CREATOR_FIELDS =
-  "id, display_name, avatar_url, bio, created_at, is_verified, is_founding_creator, category, subscription_price_cents";
+  "id, display_name, username, avatar_url, bio, created_at, is_verified, is_founding_creator, category, subscription_price_cents";
 
 type PublicCreatorRow = {
   id: string;
   display_name: string | null;
+  username: string | null;
   avatar_url: string | null;
   bio: string | null;
   created_at: string;
@@ -41,6 +43,7 @@ function publicCreator(row: PublicCreatorRow): Creator {
   return {
     id: row.id,
     display_name: row.display_name ?? "",
+    username: row.username ?? null,
     avatar_url: row.avatar_url ?? undefined,
     bio: row.bio ?? undefined,
     created_at: row.created_at,

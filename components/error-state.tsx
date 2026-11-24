@@ -43,6 +43,7 @@ export function ErrorState({
           className
         )}
         role="alert"
+        aria-label={title}
       >
         <div className="size-12 rounded-full bg-red-500/10 flex items-center justify-center mb-3">
           <AlertCircle className="size-5 text-red-400" aria-hidden="true" />
@@ -60,7 +61,7 @@ export function ErrorState({
   }
 
   return (
-    <Alert variant="destructive" className={cn(className)} role="alert">
+    <Alert variant="destructive" className={cn(className)} role="alert" aria-label={title}>
       <AlertCircle className="h-4 w-4" aria-hidden="true" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="flex items-center justify-between flex-wrap gap-2">

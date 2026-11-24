@@ -108,6 +108,7 @@ export default function CreatorProfilePage() {
   const [postsError, setPostsError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [creatorProfile, setCreatorProfile] = useState<{
+    username?: string | null;
     id: string;
     display_name?: string;
     bio?: string;
@@ -264,6 +265,7 @@ export default function CreatorProfilePage() {
         setCreatorProfile({
           id: creator.id,
           display_name: creator.display_name,
+          username: typeof creator.username === "string" ? creator.username : null,
           bio: creator.bio,
           avatar_url: creator.avatar_url,
           is_verified: creator.is_verified === true,
@@ -655,7 +657,9 @@ export default function CreatorProfilePage() {
             {creatorProfile.is_founding_creator && <FoundingCreatorBadge size={12} withLabel />}
           </div>
           <p className="text-small text-text-muted mb-3">
-            @{(creatorProfile.display_name || "creator").replace(/\s+/g, "").toLowerCase()}
+            {creatorProfile.username && (
+              <span data-testid="creator-handle">@{creatorProfile.username}</span>
+            )}
             {creatorProfile.category && (
               <span className="ml-2 px-2 py-0.5 rounded-full bg-surface-raised border border-border-subtle text-tiny text-text-secondary">
                 {creatorProfile.category}

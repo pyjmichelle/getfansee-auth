@@ -95,7 +95,11 @@ export default function TagPage() {
   if (error)
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
-        <div role="alert" className="card-block text-center my-8 p-6">
+        <div
+          role="alert"
+          aria-label="Tag loading error"
+          className="card-block text-center my-8 p-6"
+        >
           <p>{error}</p>
           <Button className="mt-4" onClick={() => setRetryKey((value) => value + 1)}>
             Retry tag
