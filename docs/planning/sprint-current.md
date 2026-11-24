@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Current checkpoint 2026-11-24
+
+M0 is integrated at `ec6e3736f9ab92622b8d9af076409bd1800813da`. M1 product candidate `81394d3078e968026692c7be5759e0e55d3162e9` passes 499 unit tests (14 skipped), check-all, build and 13 fixture-based browser regressions. The user-approved isolated staging permission patch is applied and catalog-verified as `20261124065052`. Real dual-account Auth/Storage remains BLOCKED pending secure account bindings; full non-payment launch is not accepted. See [M1 evidence and next tasks](../reports/m1-public-profiles-2026-11-24.md). Next code focus: media URL lifetime/revocation, age/geo and complete Creator verification boundaries, then the publishing/moderation/Fan access path. Payment remains deferred.
+
 ## Active delivery plan updated 2026-11-20
 
 The active scope is the [non-payment MVP launch plan](non-payment-mvp-plan-2026-11-20.md): recover and review the existing security branch first, establish isolated API/database verification, then deliver and independently audit complete Fan and Creator paths. Payment implementation is deferred; media access, identity, moderation, privacy and non-payment safety remain release gates.

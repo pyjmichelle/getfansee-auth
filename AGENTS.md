@@ -32,6 +32,8 @@ All agent definitions live in [`.cursor/agents/`](.cursor/agents/). Mirror docs 
 
 ## Project Context (2026-07-26)
 
+Historical context below is superseded by the recovery and M1 updates at the end of this file. Current source includes recovered 059–069 and a separately reviewed timestamped permission patch; source inventory does not prove production deployment.
+
 **Stack**: Next.js 16 + React 19 + Supabase + Stripe + NowPayments (crypto) + Didit KYC + Playwright + Vitest
 
 **Active business domains**:
@@ -135,3 +137,7 @@ The November HTML and PRD have now been imported byte-for-byte from the user han
 ## Security source recovery update 2026-11-20
 
 Migrations 059–069 are now recovered byte-for-byte from GitHub security branch commit `3caea48978813ddc706e58adfd919e8157d367ed`; see `docs/reports/m0-restored-sources-2026-11-20.json`. Earlier recovery notes describe the historical 058-only checkout, not the current source inventory. The four separately reported local commit SHAs have not thereby been recovered. Recovered SQL is not proof of deployment or application compatibility: hosted schema remains unverified, the application payment implementation is not replaced, and no production migration is authorized. Use the reviewed empty-schema bootstrap only against an explicitly isolated empty test database; never infer a production upgrade sequence from filename sorting.
+
+## M1 source and isolated staging update 2026-11-24
+
+Product SHA `81394d3078e968026692c7be5759e0e55d3162e9` adds public-field boundaries, production mock/geo guards, Creator role checks and real search/tag/Creator recovery. The user explicitly authorized the isolated `getfansee-staging` (`cwrvrqstueecsssqwdys`) permission patch: `migrations/20261123021538_harden_public_referral_projection.sql`, applied as remote version `20261124065052`; history and grants were rechecked. This supersedes the earlier hosted-schema-unverified statement only for the recorded metadata and patch, not all runtime policies or production. Real dual-account Auth/Storage remains BLOCKED pending secure bindings. See `docs/reports/m1-public-profiles-2026-11-24.md`. No production changes, payment activation, GitHub merge or deployment is authorized.
