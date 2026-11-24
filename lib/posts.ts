@@ -16,6 +16,42 @@ import { getVisitorCountry, isCountryBlocked } from "./geo-utils";
 import { batchCheckSubscriptions, batchCheckPurchases } from "./paywall";
 import type { Post, PostVisibility } from "./types";
 
+/** A missing public creator is unavailable content; a failed lookup is an outage. */
+export class CreatorEligibilityLookupError extends Error {
+  constructor() {
+    super("Creator eligibility lookup unavailable");
+    this.name = "CreatorEligibilityLookupError";
+  }
+}
+
+interface PublicCreatorProfile {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  blocked_countries: string[] | null;
+  is_verified: boolean | null;
+}
+
+/** The projection excludes banned, deleted and non-creator profiles, regardless of geo. */
+export async function getEligibleCreatorProfiles(
+  creatorIds: string[]
+): Promise<Map<string, PublicCreatorProfile>> {
+  if (creatorIds.length === 0) return new Map();
+  try {
+    const { data, error } = await getSupabaseAdminClient()
+      .from("public_creator_profiles")
+      .select("id, display_name, avatar_url, blocked_countries, is_verified")
+      .in("id", creatorIds);
+    if (error) throw error;
+    return new Map(
+      ((data || []) as PublicCreatorProfile[]).map((profile) => [profile.id, profile])
+    );
+  } catch (error) {
+    console.error("[posts] Cannot verify creator eligibility", error);
+    throw new CreatorEligibilityLookupError();
+  }
+}
+
 /** Only safe metadata may cross a server/client boundary for locked content. */
 export function sanitizePostForViewer<
   T extends {
@@ -232,42 +268,11 @@ export async function listCreatorPosts(
       visitorCountry = await getVisitorCountry();
     }
 
-    // 地理屏蔽检查：从 public_creator_profiles 视图查询 creator 的 blocked_countries
-    // 先检查地理屏蔽，避免不必要的 posts 查询
-    if (visitorCountry) {
-      // 使用 .single() 而不是 .maybeSingle()，以便在查询失败时得到明确的错误
-      const { data: profileData, error: profileError } = await supabase
-        .from("public_creator_profiles")
-        .select("blocked_countries, role")
-        .eq("id", creatorId)
-        .single();
-
-      // Removed debug console.log - vercel-react-best-practices
-
-      if (profileError) {
-        console.error("[posts] Cannot verify creator geographic restrictions", profileError);
-        return [];
-      } else if (profileData) {
-        const blockedCountries = profileData.blocked_countries;
-        if (blockedCountries && Array.isArray(blockedCountries) && blockedCountries.length > 0) {
-          const isBlocked = isCountryBlocked(blockedCountries, visitorCountry);
-          // Removed debug console.log - vercel-react-best-practices
-          if (isBlocked) {
-            console.warn(
-              `[posts] listCreatorPosts: Creator ${creatorId} blocked for country ${visitorCountry}`
-            );
-            return []; // 被屏蔽，返回空数组
-          }
-        } else {
-          // Removed debug console.log - vercel-react-best-practices
-        }
-      } else {
-        console.warn(
-          `[posts] listCreatorPosts: profileData is null for creator ${creatorId}. This may indicate an RLS issue.`
-        );
-        return [];
-      }
-    }
+    // Eligibility is required even when no visitor country is available.
+    const creators = await getEligibleCreatorProfiles([creatorId]);
+    const creator = creators.get(creatorId);
+    if (!creator) return [];
+    if (visitorCountry && isCountryBlocked(creator.blocked_countries, visitorCountry)) return [];
 
     // 查询 posts（过滤已删除的，不再需要 JOIN profiles，因为我们已经单独查询了）
     let postsQuery = supabase
@@ -338,6 +343,7 @@ export async function listCreatorPosts(
     const access = await getPostAccessMap(posts, user?.id ?? null);
     return posts.map((post) => sanitizePostForViewer(post, access.get(post.id) === true));
   } catch (err) {
+    if (err instanceof CreatorEligibilityLookupError) throw err;
     console.error("[posts] listCreatorPosts exception:", err);
     return [];
   }
@@ -474,35 +480,13 @@ export async function listFeed(
     }
     const rawPosts = (data || []) as PostWithProfile[];
     const creatorIds = Array.from(new Set(rawPosts.map((item) => item.creator_id)));
-    interface CreatorProfileRow {
-      id: string;
-      display_name: string | null;
-      avatar_url: string | null;
-      blocked_countries: string[] | null;
-      is_verified: boolean | null;
-    }
-    const { data: creatorProfiles, error: creatorProfilesError } =
-      creatorIds.length > 0
-        ? await adminSupabase
-            .from("public_creator_profiles")
-            .select("id, display_name, avatar_url, blocked_countries, is_verified")
-            .in("id", creatorIds)
-        : { data: [] as CreatorProfileRow[], error: null };
-    if (visitorCountry && creatorProfilesError) {
-      console.error("[posts] Cannot verify feed geographic restrictions", creatorProfilesError);
-      return [];
-    }
-    const creatorProfileMap = new Map(
-      ((creatorProfiles || []) as CreatorProfileRow[]).map((profile) => [profile.id, profile])
-    );
+    const creatorProfileMap = await getEligibleCreatorProfiles(creatorIds);
 
     let filteredData = rawPosts.filter((item: PostWithProfile) => {
-      if (!visitorCountry) {
-        return true; // 无法确定国家，不过滤
-      }
-
       const creatorProfile = creatorProfileMap.get(item.creator_id);
       if (!creatorProfile) return false;
+      if (!visitorCountry) return true;
+
       const blockedCountries = creatorProfile.blocked_countries;
       if (!blockedCountries || blockedCountries.length === 0) {
         return true; // 没有屏蔽任何国家
@@ -618,6 +602,7 @@ export async function listFeed(
 
     return posts.map((post) => sanitizePostForViewer(post, canViewMap.get(post.id) === true));
   } catch (err) {
+    if (err instanceof CreatorEligibilityLookupError) throw err;
     console.error("[posts] listFeed exception:", err);
     return [];
   }

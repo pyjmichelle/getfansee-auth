@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getCurrentUser } from "@/lib/auth-server";
 import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
-import { getPostAccessMap, sanitizePostForViewer } from "@/lib/posts";
+import {
+  CreatorEligibilityLookupError,
+  getEligibleCreatorProfiles,
+  getPostAccessMap,
+  sanitizePostForViewer,
+} from "@/lib/posts";
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const resolvedParams = await params;
@@ -65,21 +70,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
     if (post.creator_id !== user.id) {
       const country = await getVisitorCountry();
-      if (country) {
-        const { data: creator, error: creatorError } = await getSupabaseAdminClient()
-          .from("public_creator_profiles")
-          .select("blocked_countries")
-          .eq("id", post.creator_id as string)
-          .single();
-        if (creatorError || !creator) {
-          return NextResponse.json(
-            { success: false, error: "Service temporarily unavailable" },
-            { status: 503 }
-          );
-        }
-        if (isCountryBlocked(creator.blocked_countries, country)) {
-          return NextResponse.json({ success: false, error: "Post not found" }, { status: 404 });
-        }
+      const creators = await getEligibleCreatorProfiles([post.creator_id as string]);
+      const creator = creators.get(post.creator_id as string);
+      if (!creator || (country && isCountryBlocked(creator.blocked_countries, country))) {
+        return NextResponse.json({ success: false, error: "Post not found" }, { status: 404 });
       }
     }
     const access = await getPostAccessMap(
@@ -101,6 +95,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       canView: canView,
     });
   } catch (error: unknown) {
+    if (error instanceof CreatorEligibilityLookupError) {
+      return NextResponse.json(
+        { success: false, error: "Service temporarily unavailable" },
+        { status: 503 }
+      );
+    }
     console.error("[GET /api/posts/[id]] Error:", error);
     const msg = error instanceof Error ? error.message : "";
     const isSensitive =

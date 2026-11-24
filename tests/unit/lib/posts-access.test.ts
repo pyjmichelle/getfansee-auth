@@ -12,9 +12,21 @@ const state = vi.hoisted(() => ({
   postError: false,
   adminThrows: false,
   creatorMissing: false,
+  creatorThrows: false,
+  creatorProfiles: [] as Record<string, unknown>[],
+  creatorLookups: 0,
 }));
 
 function query(table: string) {
+  if (table === "public_creator_profiles") {
+    state.creatorLookups++;
+    if (state.creatorThrows) throw new Error("connection failed");
+  }
+  const eligibleCreators = () =>
+    state.creatorMissing
+      ? []
+      : state.creatorProfiles.filter((profile) => profile.role === "creator" && !profile.is_banned);
+
   const builder = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn((key: string, value: unknown) => {
@@ -50,7 +62,7 @@ function query(table: string) {
           table === "posts"
             ? state.rows
             : table === "public_creator_profiles" && !state.creatorMissing
-              ? [{ id: "creator", blocked_countries: ["JP"] }]
+              ? eligibleCreators()
               : [],
         error:
           table === "public_creator_profiles" && state.creatorError
@@ -129,6 +141,9 @@ beforeEach(() => {
   state.postError = false;
   state.adminThrows = false;
   state.creatorMissing = false;
+  state.creatorThrows = false;
+  state.creatorLookups = 0;
+  state.creatorProfiles = [{ id: "creator", role: "creator", blocked_countries: ["JP"] }];
 });
 
 function expectLocked(post: unknown) {
@@ -307,19 +322,112 @@ describe("detail failure and production fallback boundaries", () => {
   });
 });
 
-describe("listing geographic lookup failures", () => {
-  it.each(["error", "missing"])(
-    "creator listing fails closed on %s restriction lookup",
-    async (failure) => {
-      state.creatorError = failure === "error";
-      state.creatorMissing = failure === "missing";
-      expect(await listCreatorPosts("creator", "JP")).toEqual([]);
+describe("country-independent public creator eligibility", () => {
+  const detail = () =>
+    GET(new NextRequest("http://localhost/api/posts/paid"), {
+      params: Promise.resolve({ id: "paid" }),
+    });
+
+  // Fixtures model the existing public_creator_profiles view's role/ban predicate.
+  it.each([null, "US"])(
+    "excludes banned, noncreator and deleted creators with country %s",
+    async (country) => {
+      state.country = country;
+      state.rows = [paidPost("free")];
+      for (const profiles of [
+        [{ id: "creator", role: "creator", is_banned: true }],
+        [{ id: "creator", role: "fan", is_banned: false }],
+        [],
+      ]) {
+        state.creatorProfiles = profiles;
+        expect(await listCreatorPosts("creator", country)).toEqual([]);
+        expect(await listFeed(20, 0, country)).toEqual([]);
+        const response = await detail();
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ success: false, error: "Post not found" });
+      }
+      expect(state.creatorLookups).toBe(9);
     }
   );
-  it.each(["error", "missing"])("feed fails closed on %s restriction lookup", async (failure) => {
-    state.creatorError = failure === "error";
-    state.creatorMissing = failure === "missing";
+
+  it.each([null, "US"])(
+    "fails explicitly on query error or thrown lookup with country %s",
+    async (country) => {
+      state.country = country;
+      for (const failure of ["result", "throw"]) {
+        state.creatorError = failure === "result";
+        state.creatorThrows = failure === "throw";
+        await expect(listCreatorPosts("creator", country)).rejects.toThrow(
+          "Creator eligibility lookup unavailable"
+        );
+        await expect(listFeed(20, 0, country)).rejects.toThrow(
+          "Creator eligibility lookup unavailable"
+        );
+        const response = await detail();
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({
+          success: false,
+          error: "Service temporarily unavailable",
+        });
+      }
+    }
+  );
+
+  it.each([null, "US"])("preserves eligible free content with country %s", async (country) => {
+    state.country = country;
+    state.rows = [paidPost("free")];
+    for (const posts of [
+      await listCreatorPosts("creator", country),
+      await listFeed(20, 0, country),
+    ]) {
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({
+        content: "paid secret body",
+        media_url: "https://private/original",
+        is_locked: false,
+      });
+    }
+    const response = await detail();
+    expect(response.status).toBe(200);
+    expect((await response.json()).post.content).toBe("paid secret body");
+  });
+
+  it("filters missing creators per post without hiding other eligible feed posts", async () => {
+    state.rows = [
+      paidPost("free"),
+      { ...paidPost("free"), id: "other", creator_id: "unavailable" },
+    ];
+    expect((await listFeed(20, 0, null)).map((post) => post.id)).toEqual(["paid"]);
+  });
+
+  it("still denies geo-blocked public listings while unknown country preserves existing geo policy", async () => {
+    state.blocked = true;
+    expect(await listCreatorPosts("creator", "JP")).toEqual([]);
     expect(await listFeed(20, 0, "JP")).toEqual([]);
+    expect(await listCreatorPosts("creator", null)).toHaveLength(1);
+    expect(await listFeed(20, 0, null)).toHaveLength(1);
+  });
+
+  it.each(["draft", "pending", "rejected"])(
+    "preserves owner detail access to %s without public/geo gate",
+    async (review_status) => {
+      state.user = { id: "creator", email: "creator@example.com" };
+      state.rows = [{ ...paidPost(), review_status }];
+      state.country = "JP";
+      state.blocked = true;
+      state.creatorMissing = true;
+      const response = await detail();
+      expect(response.status).toBe(200);
+      expect((await response.json()).post.content).toBe("paid secret body");
+      expect(state.creatorLookups).toBe(0);
+    }
+  );
+
+  it("requires public eligibility for owner listings as before with a known country", async () => {
+    state.user = { id: "creator", email: "creator@example.com" };
+    state.creatorMissing = true;
+    expect(await listCreatorPosts("creator", "US")).toEqual([]);
+    expect(await listCreatorPosts("creator", null)).toEqual([]);
   });
 });
 

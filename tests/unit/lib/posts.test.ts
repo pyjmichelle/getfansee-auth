@@ -10,7 +10,17 @@ const queryBuilder = {
 };
 
 const mockSupabase = {
-  from: vi.fn(() => queryBuilder),
+  from: vi.fn((table: string) =>
+    table === "public_creator_profiles"
+      ? {
+          select: vi.fn().mockReturnThis(),
+          in: vi.fn().mockResolvedValue({
+            data: [{ id: "creator-1", blocked_countries: null }],
+            error: null,
+          }),
+        }
+      : queryBuilder
+  ),
 };
 
 vi.mock("@/lib/supabase-server", () => ({
