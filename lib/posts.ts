@@ -32,7 +32,7 @@ interface PublicCreatorProfile {
   is_verified: boolean | null;
 }
 
-/** The projection excludes banned, deleted and non-creator profiles, regardless of geo. */
+/** Projection membership excludes banned/non-creator profiles; missing profiles are unavailable. */
 export async function getEligibleCreatorProfiles(
   creatorIds: string[]
 ): Promise<Map<string, PublicCreatorProfile>> {

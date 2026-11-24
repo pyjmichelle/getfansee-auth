@@ -31,6 +31,7 @@ import { Analytics } from "@/lib/analytics";
 import { toast } from "sonner";
 import { PageShell } from "@/components/page-shell";
 import { EmptyState } from "@/components/empty-state";
+import { HomeFeedUnavailable } from "./HomeFeedUnavailable";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,6 +49,7 @@ const WALLET_PATH_ACTIVE =
 
 interface HomeFeedClientProps {
   initialPosts: Post[];
+  feedUnavailable?: boolean;
   initialUnlockedStates: Map<string, boolean>;
   currentUser: {
     id: string;
@@ -379,12 +381,14 @@ function PostCard({
 
 export function HomeFeedClient({
   initialPosts,
+  feedUnavailable = false,
   initialUnlockedStates,
   currentUser,
 }: HomeFeedClientProps) {
   const { addUnlockedPost, isUnlocked: isUnlockedGlobal } = useUnlock();
   const [activeFeedTab, setActiveFeedTab] = useState<"for-you" | "following">("for-you");
-  const [posts] = useState<Post[]>(initialPosts);
+  // Server refreshes must replace a failed/empty feed with the recovered data.
+  const posts = initialPosts;
   const [paywallPost, setPaywallPost] = useState<Post | null>(null);
   const [sharePost, setSharePost] = useState<Post | null>(null);
   const [tipTarget, setTipTarget] = useState<{
@@ -392,7 +396,7 @@ export function HomeFeedClient({
     creatorId: string;
     creatorName: string;
   } | null>(null);
-  const [postViewStates] = useState<Map<string, boolean>>(initialUnlockedStates);
+  const postViewStates = initialUnlockedStates;
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   // Free follow state (Pre-Payment Alpha): set of creator IDs the current user follows.
@@ -643,7 +647,9 @@ export function HomeFeedClient({
           )}
 
           {/* Posts */}
-          {displayedPosts.length > 0 ? (
+          {feedUnavailable ? (
+            <HomeFeedUnavailable />
+          ) : displayedPosts.length > 0 ? (
             <>
               {displayedPosts.map((post) => (
                 <PostCard

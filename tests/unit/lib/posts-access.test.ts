@@ -330,7 +330,7 @@ describe("country-independent public creator eligibility", () => {
 
   // Fixtures model the existing public_creator_profiles view's role/ban predicate.
   it.each([null, "US"])(
-    "excludes banned, noncreator and deleted creators with country %s",
+    "excludes banned, noncreator and missing creators with country %s",
     async (country) => {
       state.country = country;
       state.rows = [paidPost("free")];

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 import { ensureProfile, getCurrentUser } from "@/lib/auth-server";
 import { getProfile } from "@/lib/profile-server";
-import { listFeed } from "@/lib/posts";
+import { CreatorEligibilityLookupError, listFeed } from "@/lib/posts";
 import { type Post } from "@/lib/types";
 import { canViewPost } from "@/lib/paywall";
 import { HomeFeedClient } from "./components/HomeFeedClient";
@@ -35,12 +35,14 @@ export default async function HomePage() {
   }
 
   // 4. 获取 feed 数据（使用缓存版本）
-  // Empty, unavailable, or filtered feeds stay empty; fixtures belong in explicit tests.
+  // A real empty feed stays empty; an eligibility outage must remain visible.
   let posts: Post[] = [];
+  let feedUnavailable = false;
   try {
     posts = await getCachedFeed(20);
   } catch (err) {
     console.error("[home] listFeed error", err);
+    feedUnavailable = err instanceof CreatorEligibilityLookupError;
   }
 
   // 5. 在服务端检查每个 post 的可见性状态（并行执行，避免异步瀑布流）
@@ -83,6 +85,7 @@ export default async function HomePage() {
   return (
     <HomeFeedClient
       initialPosts={posts}
+      feedUnavailable={feedUnavailable}
       initialUnlockedStates={unlockedStates}
       currentUser={{
         id: user.id,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listCreatorPosts } from "@/lib/posts";
+import { CreatorEligibilityLookupError, listCreatorPosts } from "@/lib/posts";
 import { batchCheckSubscriptions, batchCheckPurchases } from "@/lib/paywall";
 import { getCurrentUser } from "@/lib/auth-server";
 
@@ -61,6 +61,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       unlockedStates,
     });
   } catch (err: unknown) {
+    if (err instanceof CreatorEligibilityLookupError) {
+      return NextResponse.json(
+        { success: false, error: "Service temporarily unavailable" },
+        { status: 503 }
+      );
+    }
     console.error("[api] creator posts error:", err);
     const message = err instanceof Error ? err.message : "Internal server error";
     return NextResponse.json({ error: message }, { status: 500 });

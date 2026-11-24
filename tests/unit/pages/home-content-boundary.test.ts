@@ -12,11 +12,15 @@ vi.mock("@/lib/auth-server", () => ({
   ensureProfile: mocks.ensureProfile,
 }));
 vi.mock("@/lib/profile-server", () => ({ getProfile: mocks.getProfile }));
-vi.mock("@/lib/posts", () => ({ listFeed: mocks.listFeed }));
+vi.mock("@/lib/posts", () => ({
+  listFeed: mocks.listFeed,
+  CreatorEligibilityLookupError: class extends Error {},
+}));
 vi.mock("@/lib/paywall", () => ({ canViewPost: mocks.canViewPost }));
 vi.mock("@/app/home/components/HomeFeedClient", () => ({ HomeFeedClient: () => null }));
 
 import HomePage from "@/app/home/page";
+import { CreatorEligibilityLookupError } from "@/lib/posts";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -42,6 +46,7 @@ describe("HomePage uses only the actual feed", () => {
     vi.stubEnv("VERCEL_ENV", vercel);
     const view = await HomePage();
     expect(view.props.initialPosts).toEqual([]);
+    expect(view.props.feedUnavailable).toBe(false);
     expect(view.props.initialUnlockedStates.size).toBe(0);
     expect(mocks.canViewPost).not.toHaveBeenCalled();
     expect(mocks.listFeed).toHaveBeenCalledWith(20);
@@ -52,6 +57,24 @@ describe("HomePage uses only the actual feed", () => {
     const view = await HomePage();
     expect(view.props.initialPosts).toEqual([]);
     expect(view.props.initialUnlockedStates.size).toBe(0);
+  });
+
+  it("exposes eligibility outages for a visible retry instead of a successful empty feed", async () => {
+    mocks.listFeed.mockRejectedValue(new CreatorEligibilityLookupError());
+    const view = await HomePage();
+    expect(view.props.feedUnavailable).toBe(true);
+    expect(view.props.initialPosts).toEqual([]);
+    expect(view.props.initialUnlockedStates.size).toBe(0);
+    expect(mocks.canViewPost).not.toHaveBeenCalled();
+  });
+
+  it("clears the outage after a fresh successful feed request", async () => {
+    mocks.listFeed.mockRejectedValueOnce(new CreatorEligibilityLookupError());
+    expect((await HomePage()).props.feedUnavailable).toBe(true);
+    mocks.listFeed.mockResolvedValueOnce([]);
+    const recovered = await HomePage();
+    expect(recovered.props.feedUnavailable).toBe(false);
+    expect(recovered.props.initialPosts).toEqual([]);
   });
 
   it("passes real free and locked posts through without adding fixtures", async () => {

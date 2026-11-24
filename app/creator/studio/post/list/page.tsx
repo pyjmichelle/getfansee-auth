@@ -49,6 +49,8 @@ export default function CreatorPostListPage() {
   } | null>(null);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [filterStatus, setFilterStatus] = useState<"all" | "published" | "locked" | "draft">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -58,6 +60,7 @@ export default function CreatorPostListPage() {
       try {
         setIsLoading(true);
         setError(null);
+        setLoadError(null);
 
         if (!auth.authenticated || !auth.user) {
           router.push("/auth");
@@ -80,21 +83,25 @@ export default function CreatorPostListPage() {
           const response = await fetch("/api/posts/creator");
           if (response.ok) {
             const data = await response.json();
-            setPosts(data.posts || []);
+            if (data?.success !== true || !Array.isArray(data.posts)) {
+              throw new Error("Invalid post list response");
+            }
+            setPosts(data.posts);
           } else {
-            console.error("[post-list] Failed to fetch posts");
+            throw new Error("Post list request failed");
           }
         }
       } catch (err) {
         console.error("[post-list] loadData error:", err);
-        setError("Failed to load. Please try again");
+        setPosts([]);
+        setLoadError("Content library temporarily unavailable. Please try again.");
       } finally {
         setIsLoading(false);
       }
     };
 
     loadData();
-  }, [router, auth.authenticated, auth.user, auth.profile]);
+  }, [router, auth.authenticated, auth.user, auth.profile, loadAttempt]);
 
   const handleDelete = async (postId: string) => {
     try {
@@ -166,7 +173,8 @@ export default function CreatorPostListPage() {
   if (isLoading) {
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="6xl">
-        <div className="pb-24 animate-pulse space-y-6">
+        <div role="status" aria-live="polite" className="pb-24 animate-pulse space-y-6">
+          <span className="sr-only">Loading content library…</span>
           <div className="h-10 w-64 bg-surface-raised rounded" />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[1, 2, 3, 4].map((i) => (
@@ -256,6 +264,28 @@ export default function CreatorPostListPage() {
               <div className="text-3xl font-bold text-text-primary">{animatedLikes.toFixed(0)}</div>
             </div>
           </div>
+
+          {loadError && (
+            <div
+              role="alert"
+              aria-label="Content library temporarily unavailable"
+              aria-live="polite"
+              className="mb-6 p-4 bg-error/10 border border-error/20 rounded-xl text-error"
+            >
+              <p>{loadError}</p>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                disabled={isLoading}
+                onClick={() => {
+                  setIsLoading(true);
+                  setLoadAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
 
           {/* Error Message */}
           {error && (
@@ -547,7 +577,7 @@ export default function CreatorPostListPage() {
           )}
 
           {/* Empty State */}
-          {filteredPosts.length === 0 && (
+          {!loadError && filteredPosts.length === 0 && (
             <div className="py-20 text-center">
               <div className="w-20 h-20 bg-surface-raised rounded-full flex items-center justify-center mx-auto mb-6">
                 <Grid3X3 size={32} className="text-text-quaternary" />

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listFeed } from "@/lib/posts";
+import { CreatorEligibilityLookupError, listFeed } from "@/lib/posts";
 import { canViewPost } from "@/lib/paywall";
 import { getMockPostsWithCreators, shouldUseMockData } from "@/lib/mock-data";
 import { type Post } from "@/lib/types";
@@ -64,6 +64,12 @@ export const GET = withAuth(async (request: NextRequest, { user }) => {
       },
     });
   } catch (err: unknown) {
+    if (err instanceof CreatorEligibilityLookupError) {
+      return NextResponse.json(
+        { success: false, error: "Service temporarily unavailable" },
+        { status: 503 }
+      );
+    }
     console.error("[api] feed error:", err);
     const message = err instanceof Error ? err.message : "Internal server error";
     return serverError(message);
