@@ -35,7 +35,7 @@
 - SHA256：`270827a3ecb2ea6ce0e8e51c58e23609e6f52c2381eaefa0f3dcc9838af878d8`。
 - 远端版本：`20261124065052`；返回 success=true，随后重读 history/catalog 核实。
 - 推荐视图 anon SELECT=false；authenticated 有 actor 谓词，保留 service_role 合法处理。
-- 两个计数 RPC anon/authenticated EXECUTE=false、service_role=true；只计公开 Creator 的 approved、未删除内容。
+- 计数 RPC `get_creator_directory_counts(uuid[])` 对 anon/authenticated 的 EXECUTE=false、service_role=true；只计公开 Creator 的 approved、未删除内容。
 - profiles authenticated DELETE=false，旧 `profiles_delete_own` policy 移除。隐私删除仍需受控服务流程。
 
 未修改业务记录或资金余额。脱敏证据位于工作区 `getfansee-m1-evidence/`，含哈希、应用结果、history/catalog/advisor，无凭证或用户行。
