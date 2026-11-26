@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { HttpError } from "@/lib/http-errors";
+import { HttpError, jsonError } from "@/lib/http-errors";
 const state = vi.hoisted(() => ({
   user: true,
   authError: null as unknown,
@@ -63,6 +63,7 @@ function client() {
           call.pattern = pattern;
           return q;
         },
+        range: () => q,
         limit: () => q,
         order: () => q,
         maybeSingle: async () => {
@@ -81,6 +82,36 @@ vi.mock("@/lib/authz", () => ({
     if (!state.user) throw state.authError;
     return { user: { id: "fan" } };
   },
+}));
+vi.mock("@/lib/media-server", () => ({
+  mediaError: (error: unknown) => jsonError(error),
+  requireMediaViewer: async () => {
+    if (!state.user) throw state.authError;
+    return { user: { id: "fan" }, profile: { age_verified: true } };
+  },
+}));
+vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: () => client() }));
+vi.mock("@/lib/geo-utils", () => ({
+  getVisitorCountry: async () => null,
+  isCountryBlocked: () => false,
+}));
+vi.mock("@/lib/post-media", () => ({ getPostsMedia: async () => new Map() }));
+vi.mock("@/lib/posts", () => ({
+  getEligibleCreatorProfiles: async () => {
+    if (state.fail === "public_creator_profiles") throw new Error("Unavailable");
+    return new Map(
+      (state.rows.public_creator_profiles ?? []).map((row) => [
+        row.id,
+        {
+          id: row.id,
+          display_name: row.display_name,
+          avatar_url: row.avatar_url,
+        },
+      ])
+    );
+  },
+  getPostAccessMap: async (rows: { id: string }[]) => new Map(rows.map((row) => [row.id, true])),
+  sanitizePostForViewer: (post: unknown) => post,
 }));
 vi.mock("@/lib/auth-server", () => ({
   getCurrentUser: async () => (state.user ? { id: "fan" } : null),
@@ -133,7 +164,7 @@ describe("public content routes after private profiles are locked", () => {
       })),
     };
   });
-  it("search uses viewer RLS, public creator labels, and explicit moderation/delete filters", async () => {
+  it("search uses server projection, public creator labels, and explicit moderation/delete filters", async () => {
     const r = await search(request("/api/search?q=portrait"));
     expect(r.status).toBe(200);
     const body = await r.json();
@@ -157,7 +188,7 @@ describe("public content routes after private profiles are locked", () => {
       display_name: "Public",
       avatar_url: null,
     });
-    expect(body.posts[0].media_url).toBe("https://public/image");
+    expect(body.posts[0].media_url).toBeNull();
     expect(JSON.stringify(body)).not.toContain("private");
     expect(state.calls.find((x) => x.table === "posts")?.filters).toContainEqual([
       "eq",

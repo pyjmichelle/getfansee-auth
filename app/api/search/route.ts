@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/authz";
+import { requireMediaViewer } from "@/lib/media-server";
+import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { getEligibleCreatorProfiles, getPostAccessMap } from "@/lib/posts";
+import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
 import { getSupabaseRouteHandlerClient } from "@/lib/supabase-route";
-import { getPublicCreatorLabels } from "@/lib/public-profiles";
 import { HttpError, jsonError } from "@/lib/http-errors";
 
 /**
@@ -9,8 +11,15 @@ import { HttpError, jsonError } from "@/lib/http-errors";
  * Search Creators and Posts
  */
 export async function GET(request: NextRequest) {
+  const response = await handleGET(request);
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Vary", "Cookie");
+  return response;
+}
+
+async function handleGET(request: NextRequest) {
   try {
-    await requireUser();
+    const { user, profile } = await requireMediaViewer(request);
 
     const { searchParams } = new URL(request.url);
     const query = (searchParams.get("q") || "").trim();
@@ -83,29 +92,11 @@ export async function GET(request: NextRequest) {
             .limit(10)
         : Promise.resolve(null),
       wantsPosts
-        ? supabase
-            .from("posts")
-            .select(
-              `
-          id,
-          creator_id,
-          title,
-          content,
-          visibility,
-          price_cents,
-          likes_count,
-          created_at
-        `
-            )
-            .is("deleted_at", null)
-            .eq("review_status", "approved")
-            .or(`title.ilike.${pattern},content.ilike.${pattern}`)
-            .order("created_at", { ascending: false })
-            .limit(20)
+        ? searchPosts(query, pattern, user.id, !!profile.age_verified)
         : Promise.resolve(null),
     ]);
 
-    if (creatorsResult?.error || postsResult?.error) {
+    if (creatorsResult?.error) {
       console.error("[api/search] Search query failed");
       return NextResponse.json(
         { success: false, error: "Search temporarily unavailable" },
@@ -122,27 +113,7 @@ export async function GET(request: NextRequest) {
         role: creator.role,
       }));
     if (wantsPosts) {
-      const rows = postsResult?.data ?? [];
-      const labels = await getPublicCreatorLabels(
-        supabase,
-        rows.map((post) => post.creator_id)
-      );
-      results.posts = rows
-        .filter((post) => labels.has(post.creator_id))
-        .map((post) => ({
-          id: post.id,
-          creator_id: post.creator_id,
-          title: post.title,
-          content: post.content,
-          visibility: post.visibility,
-          price_cents: post.price_cents,
-          likes_count: post.likes_count,
-          created_at: post.created_at,
-          profiles: {
-            display_name: labels.get(post.creator_id)?.display_name ?? undefined,
-            avatar_url: labels.get(post.creator_id)?.avatar_url ?? undefined,
-          },
-        }));
+      results.posts = postsResult ?? [];
     }
 
     return NextResponse.json(results);
@@ -153,5 +124,63 @@ export async function GET(request: NextRequest) {
       { success: false, error: "Search temporarily unavailable" },
       { status: 503 }
     );
+  }
+}
+
+/** Candidate pagination happens before the result limit: inaccessible body hits cannot
+ * consume result slots or contribute to a returned total. No source count is exposed. */
+async function searchPosts(query: string, pattern: string, userId: string, ageVerified: boolean) {
+  const admin = getSupabaseAdminClient();
+  const country = await getVisitorCountry();
+  const result = [];
+  const needle = query.toLocaleLowerCase();
+  const pageSize = 100;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await admin
+      .from("posts")
+      .select("id, creator_id, title, content, visibility, price_cents, likes_count, created_at")
+      .is("deleted_at", null)
+      .eq("review_status", "approved")
+      .or(`title.ilike.${pattern},content.ilike.${pattern}`)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error("Search unavailable");
+    const rows = data ?? [];
+    const creators = await getEligibleCreatorProfiles(rows.map((post) => post.creator_id));
+    const eligible = rows.filter((post) => {
+      const creator = creators.get(post.creator_id);
+      return creator && !isCountryBlocked(creator.blocked_countries, country);
+    });
+    const access = await getPostAccessMap(eligible, userId);
+    for (const post of eligible) {
+      const canView = access.get(post.id) === true && (post.visibility === "free" || ageVerified);
+      const titleMatch = String(post.title ?? "")
+        .toLocaleLowerCase()
+        .includes(needle);
+      const bodyMatch =
+        canView &&
+        String(post.content ?? "")
+          .toLocaleLowerCase()
+          .includes(needle);
+      if (!titleMatch && !bodyMatch) continue;
+      const creator = creators.get(post.creator_id);
+      result.push({
+        id: post.id,
+        creator_id: post.creator_id,
+        title: post.title,
+        content: canView ? post.content : "",
+        visibility: post.visibility,
+        price_cents: post.price_cents,
+        likes_count: post.likes_count,
+        created_at: post.created_at,
+        profiles: {
+          display_name: creator?.display_name ?? undefined,
+          avatar_url: creator?.avatar_url ?? undefined,
+        },
+      });
+      if (result.length === 20) return result;
+    }
+    if (rows.length < pageSize) return result;
   }
 }
