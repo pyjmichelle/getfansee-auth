@@ -9,7 +9,7 @@
 - `ebaf07b51f6fb763754b45c92f25140aa838c16e`：Feed、Creator 列表及非本人帖子详情，在 country 缺失时同样核验 `public_creator_profiles` 成员资格。不存在、非 Creator 或 is_banned 的作者不再因缺少地域信息而被放行；查询失败显式抛出资格服务异常。详情保留原有 owner 豁免及其他既有 geo 规则。
 - `54a381ee481e3f64ec465e37982a95e3402a3374`：修复独立审计发现的 Home / Creator Studio 吞错伪空态；显示命名 alert、可重试错误、至少 44px 的重试按钮。Home refresh 直接消费新帖子和权限 Map，不再冻结初始 props；Studio 区分失败、加载、成功空及恢复数据。三个列表 API 对资格服务失败统一通用 503。
 
-作者资格依赖现有投影 `role='creator' AND NOT is_banned`。missing 表示投影缺失或资料物理缺失，不宣称另行修复 profile 软删除、ban_until、全部封禁生命周期或既有 owner 权限。没有变更支付、金额、账本、KYC 九状态或待决业务政策。
+作者资格依赖现有投影 `role='creator' AND NOT COALESCE(is_banned,false)`。missing 表示投影缺失或资料物理缺失，不宣称另行修复 profile 软删除、ban_until、全部封禁生命周期或既有 owner 权限。没有变更支付、金额、账本、KYC 九状态或待决业务政策。
 
 ### 接口与状态增量
 
@@ -39,7 +39,7 @@
 
 三项审计使用新的独立上下文。上轮额度中断只留下初审报告；本次根据同一最终 SHA 重新完成 QA、UI、安全续审，保留历史原文并明确自身执行与引用 root 的证据。报告位于工作区 `getfansee-m2-audits/{qa-fan,qa-creator,ui,security}.md`。
 
-根节点构建和浏览器日志：`/tmp/getfansee-m2-build-20261126.log`、`/tmp/getfansee-m2-browser-20261126.log`；独立日志位于相应审计目录。没有删除测试、放宽断言、提高 warning 阈值或跳 hooks。
+根节点构建和浏览器日志：`/tmp/getfansee-m2-build-20261126.log`、`/tmp/getfansee-m2-browser-20261126.log`；QA/UI 日志位于相应审计目录，安全日志为 `/tmp/getfansee-security-54a381e-vitest.log`、`/tmp/getfansee-security-54a381e-tsc.log`，交付时另行归档。没有删除测试、放宽断言、提高 warning 阈值或跳 hooks。
 
 ## 已证实但尚未关闭
 
