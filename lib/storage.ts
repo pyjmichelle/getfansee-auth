@@ -94,7 +94,7 @@ export async function uploadAvatar(
   _onProgress?: (progress: UploadProgress) => void
 ): Promise<string> {
   try {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
       throw new Error(`Unsupported file type: ${file.type}. Supported formats: jpg, png, webp`);
     }
 
