@@ -1,3 +1,5 @@
+import { HttpError } from "@/lib/http-errors";
+import { mediaError } from "@/lib/media-server";
 import { NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listCreatorPosts } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/auth-server";
@@ -13,6 +15,7 @@ export async function GET() {
 
     return NextResponse.json({ success: true, posts });
   } catch (err: unknown) {
+    if (err instanceof HttpError) return mediaError(err);
     if (err instanceof CreatorEligibilityLookupError) {
       return NextResponse.json(
         { success: false, error: "Service temporarily unavailable" },

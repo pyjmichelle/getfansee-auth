@@ -8,13 +8,14 @@ import "server-only";
  * 客户端应通过 API 路由访问数据
  */
 
-import { getSupabaseServerClient } from "./supabase-server";
 import { getSupabaseAdminClient } from "./supabase-admin";
 import { getCurrentUser } from "./auth-server";
-import { getProfile } from "./profile-server";
 import { getVisitorCountry, isCountryBlocked } from "./geo-utils";
 import { batchCheckSubscriptions, batchCheckPurchases } from "./paywall";
 import type { Post, PostVisibility } from "./types";
+import { HttpError } from "./http-errors";
+import { MAX_MEDIA_FILES, type MediaFile } from "./media-contract";
+import { getOwnerUpload, requireMediaViewer, verifyStoredUpload } from "./media-server";
 
 /** A missing public creator is unavailable content; a failed lookup is an outage. */
 export class CreatorEligibilityLookupError extends Error {
@@ -61,7 +62,14 @@ export function sanitizePostForViewer<
     is_locked?: unknown;
   },
 >(post: T, canView: boolean): T {
-  if (canView) return { ...post, is_locked: false };
+  if (canView)
+    return {
+      ...post,
+      media_url: null,
+      preview_url: undefined,
+      watermarked_path: null,
+      is_locked: false,
+    };
   return {
     ...post,
     content: "",
@@ -93,19 +101,26 @@ export async function getPostAccessMap(
 ): Promise<Map<string, boolean>> {
   const gated = posts.filter((post) => post.creator_id !== userId && post.visibility !== "free");
   const [subscriptions, purchases] = await Promise.all([
-    batchCheckSubscriptions(userId, [
-      ...new Set(
-        gated
-          .filter((post) => post.visibility === "subscribers")
-          .map((post) => post.creator_id)
-          .filter((id): id is string => !!id)
-      ),
-    ]),
+    batchCheckSubscriptions(
+      userId,
+      [
+        ...new Set(
+          gated
+            .filter((post) => post.visibility === "subscribers")
+            .map((post) => post.creator_id)
+            .filter((id): id is string => !!id)
+        ),
+      ],
+      true
+    ),
     batchCheckPurchases(
       userId,
-      gated.filter((post) => post.visibility === "ppv").map((post) => post.id)
+      gated.filter((post) => post.visibility === "ppv").map((post) => post.id),
+      true
     ),
-  ]);
+  ]).catch(() => {
+    throw new HttpError(503, "ACCESS_UNAVAILABLE", "Content access temporarily unavailable");
+  });
   return new Map(
     posts.map((post) => [
       post.id,
@@ -129,13 +144,7 @@ export async function createPost(params: {
   title?: string;
   content: string;
   media_url?: string; // 向后兼容（单个媒体）
-  mediaFiles?: Array<{
-    // Phase 2: 多文件支持
-    url: string;
-    type: "image" | "video";
-    fileName: string;
-    fileSize: number;
-  }>;
+  mediaFiles?: MediaFile[];
   visibility: PostVisibility;
   price_cents?: number | null;
   preview_enabled?: boolean;
@@ -149,7 +158,6 @@ export async function createPost(params: {
     }
 > {
   try {
-    const supabase = await getSupabaseServerClient();
     // 检查当前用户是否为 creator
     const user = await getCurrentUser();
     if (!user) {
@@ -157,7 +165,7 @@ export async function createPost(params: {
       return { success: false, error: "User not authenticated" };
     }
 
-    const profile = await getProfile(user.id);
+    const { profile } = await requireMediaViewer(undefined, true);
     if (!profile) {
       console.error("[posts] createPost: profile not found for user", user.id);
       return { success: false, error: "Profile not found" };
@@ -171,22 +179,8 @@ export async function createPost(params: {
       return { success: false, error: "User is not a creator", details: { role: profile.role } };
     }
 
-    // KYC 拦截：检查 age_verified 状态
-    // 如果用户未完成身份验证，禁止发布 PPV 或订阅内容
-    // Production takes precedence over test flags, including a production Vercel deployment.
-    const isProduction =
-      process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
-    const isE2ETestMode =
-      !isProduction && (process.env.E2E === "1" || process.env.PLAYWRIGHT_TEST_MODE === "true");
-    if (
-      (params.visibility === "ppv" || params.visibility === "subscribers") &&
-      !profile.age_verified &&
-      !isE2ETestMode
-    ) {
-      console.error(
-        "[posts] createPost: KYC not verified, cannot create PPV or subscriber content",
-        { userId: user.id, visibility: params.visibility }
-      );
+    // Same paid predicate as getCreatorEligibility; test flags never grant media access.
+    if (params.visibility !== "free" && !profile.age_verified) {
       return { success: false, error: "KYC verification required for paid content" };
     }
 
@@ -198,47 +192,22 @@ export async function createPost(params: {
       return { success: false, error: "PPV posts must have a price greater than $0" };
     }
 
-    const insertData = {
-      creator_id: user.id,
-      title: params.title || null,
-      content: params.content,
-      media_url: params.media_url || null, // 向后兼容
-      visibility: params.visibility,
-      price_cents: params.visibility === "ppv" ? params.price_cents! : 0, // 非 PPV 帖子价格为 0
-      preview_enabled: params.preview_enabled || false,
-      watermark_enabled: params.watermark_enabled !== undefined ? params.watermark_enabled : true, // 默认开启
-      is_locked: params.visibility !== "free", // 向后兼容
-    };
-
-    // Removed debug console.log - vercel-react-best-practices
-
-    // 创建 post
-    const { data, error } = await supabase.from("posts").insert(insertData).select("id").single();
-
-    if (error) {
-      console.error("[posts] createPost error:");
-      console.error("  Code:", error.code);
-      console.error("  Message:", error.message);
-      console.error("  Details:", error.details);
-      console.error("  Hint:", error.hint);
-      return {
-        success: false,
-        error: error.message || "Database error",
-        details: {
-          code: error.code,
-          details: error.details,
-          hint: error.hint,
-        },
-      };
-    }
-
-    const postId = data.id;
-
-    // Phase 2: 如果有多个媒体文件，添加到 post_media 表
-    if (params.mediaFiles && params.mediaFiles.length > 0) {
-      const { addPostMedia } = await import("./post-media");
-      await addPostMedia(postId, params.mediaFiles);
-    }
+    if (params.media_url) return { success: false, error: "Legacy media URLs are not accepted" };
+    await validatePostUploads(user.id, params.mediaFiles ?? []);
+    const { data: postId, error } = await getSupabaseAdminClient().rpc("commit_media_post", {
+      p_owner: user.id,
+      p_post: null,
+      p_fields: {
+        title: params.title || null,
+        content: params.content,
+        visibility: params.visibility,
+        price_cents: params.price_cents ?? 0,
+        preview_enabled: params.preview_enabled ?? false,
+        watermark_enabled: params.watermark_enabled ?? true,
+      },
+      p_uploads: (params.mediaFiles ?? []).map((file) => file.uploadId),
+    });
+    if (error || !postId) return { success: false, error: "Post could not be saved" };
 
     return { success: true, postId };
   } catch (err) {
@@ -307,7 +276,7 @@ export async function listCreatorPosts(
       creator_id: post.creator_id,
       title: post.title,
       content: post.content,
-      media_url: post.media_url,
+      media_url: null,
       is_locked: post.is_locked || post.visibility !== "free",
       visibility: post.visibility ?? "",
       price_cents: post.price_cents || null,
@@ -343,7 +312,7 @@ export async function listCreatorPosts(
     const access = await getPostAccessMap(posts, user?.id ?? null);
     return posts.map((post) => sanitizePostForViewer(post, access.get(post.id) === true));
   } catch (err) {
-    if (err instanceof CreatorEligibilityLookupError) throw err;
+    if (err instanceof CreatorEligibilityLookupError || err instanceof HttpError) throw err;
     console.error("[posts] listCreatorPosts exception:", err);
     return [];
   }
@@ -356,11 +325,13 @@ export async function listCreatorPosts(
  */
 export async function getPost(postId: string): Promise<Post | null> {
   try {
-    const supabase = await getSupabaseServerClient();
+    const { user } = await requireMediaViewer(undefined, true);
+    const supabase = getSupabaseAdminClient();
     const { data, error } = await supabase
       .from("posts")
       .select("*")
       .eq("id", postId)
+      .eq("creator_id", user.id)
       .is("deleted_at", null)
       .single();
 
@@ -374,7 +345,7 @@ export async function getPost(postId: string): Promise<Post | null> {
       creator_id: data.creator_id,
       title: data.title,
       content: data.content,
-      media_url: data.media_url,
+      media_url: null,
       is_locked: data.is_locked || data.visibility !== "free",
       visibility: data.visibility || "free",
       price_cents: data.price_cents || null,
@@ -552,7 +523,7 @@ export async function listFeed(
         creator_id: item.creator_id,
         title: item.title,
         content: item.content,
-        media_url: item.media_url,
+        media_url: null,
         is_locked: !canView && item.visibility !== "free",
         visibility: item.visibility ?? "",
         price_cents: item.price_cents || null,
@@ -602,7 +573,7 @@ export async function listFeed(
 
     return posts.map((post) => sanitizePostForViewer(post, canViewMap.get(post.id) === true));
   } catch (err) {
-    if (err instanceof CreatorEligibilityLookupError) throw err;
+    if (err instanceof CreatorEligibilityLookupError || err instanceof HttpError) throw err;
     console.error("[posts] listFeed exception:", err);
     return [];
   }
@@ -616,70 +587,40 @@ export async function listFeed(
  */
 export async function updatePost(
   postId: string,
-  updates: {
-    title?: string;
-    content?: string;
-    mediaFiles?: Array<{
-      url: string;
-      type: "image" | "video";
-      fileName: string;
-      fileSize: number;
-    }>;
-  }
+  updates: { title?: string; content?: string; mediaFiles?: MediaFile[] }
 ): Promise<boolean> {
-  try {
-    const supabase = await getSupabaseServerClient();
-    const user = await getCurrentUser();
-    if (!user) {
-      console.error("[posts] updatePost: no user");
-      return false;
-    }
+  const { user } = await requireMediaViewer(undefined, true);
+  await validatePostUploads(user.id, updates.mediaFiles ?? []);
+  const fields: Record<string, unknown> = {};
+  if (updates.title !== undefined) fields.title = updates.title;
+  if (updates.content !== undefined) fields.content = updates.content;
+  const { data, error } = await getSupabaseAdminClient().rpc("commit_media_post", {
+    p_owner: user.id,
+    p_post: postId,
+    p_fields: fields,
+    p_uploads: (updates.mediaFiles ?? []).map((file) => file.uploadId),
+  });
+  if (error) throw new Error("Post could not be saved");
+  return !!data;
+}
 
-    // 验证是否为 post 的 creator
-    const { data: post, error: postError } = await supabase
-      .from("posts")
-      .select("creator_id, visibility, price_cents")
-      .eq("id", postId)
-      .single();
-
-    if (postError || !post) {
-      console.error("[posts] updatePost: post not found", postError);
-      return false;
-    }
-
-    if (post.creator_id !== user.id) {
-      console.error("[posts] updatePost: not authorized");
-      return false;
-    }
-
-    // 更新 post 基础字段（不包括 price_cents 和 visibility）
-    const updateData: { title?: string; content?: string } = {};
-    if (updates.title !== undefined) updateData.title = updates.title;
-    if (updates.content !== undefined) updateData.content = updates.content;
-
-    if (Object.keys(updateData).length > 0) {
-      const { error } = await supabase.from("posts").update(updateData).eq("id", postId);
-
-      if (error) {
-        console.error("[posts] updatePost error:", error);
-        return false;
-      }
-    }
-
-    // 更新媒体文件（如果提供）
-    if (updates.mediaFiles) {
-      const { updatePostMedia } = await import("./post-media");
-      const success = await updatePostMedia(postId, updates.mediaFiles);
-      if (!success) {
-        console.error("[posts] updatePost: failed to update media");
-        return false;
-      }
-    }
-
-    return true;
-  } catch (err) {
-    console.error("[posts] updatePost exception:", err);
-    return false;
+async function validatePostUploads(ownerId: string, files: MediaFile[]): Promise<void> {
+  if (!Array.isArray(files) || files.length > MAX_MEDIA_FILES)
+    throw new Error("Invalid media attachments");
+  const ids = new Set<string>();
+  for (const file of files) {
+    if (!file || ids.has(file.uploadId)) throw new Error("Invalid media attachment");
+    ids.add(file.uploadId);
+    const row = await getOwnerUpload(file.uploadId, ownerId);
+    if (
+      row.state !== "ready" ||
+      file.fileName !== row.file_name ||
+      file.fileSize !== row.file_size ||
+      file.mimeType !== row.mime_type ||
+      file.type !== (row.mime_type.startsWith("image/") ? "image" : "video")
+    )
+      throw new Error("Invalid media attachment");
+    await verifyStoredUpload(row);
   }
 }
 
@@ -690,7 +631,8 @@ export async function updatePost(
  */
 export async function deletePost(postId: string): Promise<boolean> {
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = getSupabaseAdminClient();
+    await requireMediaViewer(undefined, true);
     const user = await getCurrentUser();
     if (!user) {
       console.error("[posts] deletePost: no user");
@@ -715,12 +657,14 @@ export async function deletePost(postId: string): Promise<boolean> {
     }
 
     // 软删除：设置 deleted_at（保留购买记录）
-    const { error } = await supabase
+    const { data: deletedRows, error } = await supabase
       .from("posts")
       .update({ deleted_at: new Date().toISOString() })
-      .eq("id", postId);
+      .eq("id", postId)
+      .eq("creator_id", user.id)
+      .select("id");
 
-    if (error) {
+    if (error || deletedRows?.length !== 1) {
       console.error("[posts] deletePost error:", error);
       return false;
     }

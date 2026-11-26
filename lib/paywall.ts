@@ -1,3 +1,4 @@
+import { EntitlementLookupError } from "./access-errors";
 /**
  * Paywall 数据访问层
  * Money & Access MVP: 订阅和 PPV 解锁
@@ -589,7 +590,8 @@ export async function getMyPaywallState(userId: string): Promise<PaywallState | 
  */
 export async function batchCheckSubscriptions(
   fanId: string | null,
-  creatorIds: string[]
+  creatorIds: string[],
+  strict = false
 ): Promise<Map<string, boolean>> {
   const result = new Map<string, boolean>();
 
@@ -613,6 +615,7 @@ export async function batchCheckSubscriptions(
       .in("creator_id", creatorIds);
 
     if (error) {
+      if (strict) throw new EntitlementLookupError();
       console.error("[paywall] batchCheckSubscriptions error:", error);
       creatorIds.forEach((id) => result.set(id, false));
       return result;
@@ -628,6 +631,7 @@ export async function batchCheckSubscriptions(
 
     return result;
   } catch (err) {
+    if (strict) throw new EntitlementLookupError();
     console.error("[paywall] batchCheckSubscriptions exception:", err);
     creatorIds.forEach((id) => result.set(id, false));
     return result;
@@ -642,7 +646,8 @@ export async function batchCheckSubscriptions(
  */
 export async function batchCheckPurchases(
   fanId: string | null,
-  postIds: string[]
+  postIds: string[],
+  strict = false
 ): Promise<Map<string, boolean>> {
   const result = new Map<string, boolean>();
 
@@ -662,6 +667,7 @@ export async function batchCheckPurchases(
       .in("post_id", postIds);
 
     if (error) {
+      if (strict) throw new EntitlementLookupError();
       console.error("[paywall] batchCheckPurchases error:", error);
       postIds.forEach((id) => result.set(id, false));
       return result;
@@ -677,6 +683,7 @@ export async function batchCheckPurchases(
 
     return result;
   } catch (err) {
+    if (strict) throw new EntitlementLookupError();
     console.error("[paywall] batchCheckPurchases exception:", err);
     postIds.forEach((id) => result.set(id, false));
     return result;

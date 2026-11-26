@@ -43,11 +43,18 @@ function query(table: string) {
     single: vi.fn(() =>
       Promise.resolve({
         data:
-          table === "public_creator_profiles"
-            ? state.creatorMissing
-              ? null
-              : { blocked_countries: ["JP"] }
-            : state.rows.find((row) => !row.deleted_at),
+          table === "profiles"
+            ? {
+                id: state.user?.id,
+                role: state.user?.id === "creator" ? "creator" : "fan",
+                is_banned: false,
+                age_verified: true,
+              }
+            : table === "public_creator_profiles"
+              ? state.creatorMissing
+                ? null
+                : { blocked_countries: ["JP"] }
+              : state.rows.find((row) => !row.deleted_at),
         error:
           table === "public_creator_profiles" && state.creatorError
             ? { message: "unavailable" }
@@ -90,6 +97,17 @@ vi.mock("@/lib/paywall", () => ({
   batchCheckPurchases: () => Promise.resolve(state.purchases),
 }));
 vi.mock("@/lib/post-media", () => ({
+  getPostMedia: async () => [
+    {
+      id: "video",
+      media_url: "/api/media/video",
+      media_type: "video",
+      file_name: "video.mp4",
+      file_size: 100,
+      sort_order: 0,
+      watermarked_path: null,
+    },
+  ],
   getPostsMedia: (ids: string[]) =>
     Promise.resolve(
       new Map(
@@ -98,7 +116,7 @@ vi.mock("@/lib/post-media", () => ({
           [
             {
               id: "video",
-              media_url: "https://private/full-video",
+              media_url: "/api/media/video",
               preview_url: "https://private/full-preview",
               watermarked_path: "https://private/watermark",
               media_type: "video",
@@ -204,10 +222,10 @@ describe("server-enforced content boundaries", () => {
       const posts = await listFeed(20, 0, null);
       expect(posts[0]).toMatchObject({
         content: "paid secret body",
-        media_url: "https://private/original",
+        media_url: null,
         is_locked: false,
       });
-      expect(posts[0].media?.[0].media_url).toBe("https://private/full-video");
+      expect(posts[0].media?.[0].media_url).toBe("/api/media/video");
     }
   );
   it("does not treat an invalid zero-price PPV as subscription content", async () => {
@@ -309,7 +327,8 @@ describe("detail failure and production fallback boundaries", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
       success: false,
-      error: "Service temporarily unavailable",
+      error: "Media temporarily unavailable",
+      code: "MEDIA_UNAVAILABLE",
     });
   });
 
@@ -383,7 +402,7 @@ describe("country-independent public creator eligibility", () => {
       expect(posts).toHaveLength(1);
       expect(posts[0]).toMatchObject({
         content: "paid secret body",
-        media_url: "https://private/original",
+        media_url: null,
         is_locked: false,
       });
     }
@@ -409,7 +428,7 @@ describe("country-independent public creator eligibility", () => {
   });
 
   it.each(["draft", "pending", "rejected"])(
-    "preserves owner detail access to %s without public/geo gate",
+    "rejects owner detail access to %s when creator eligibility is unavailable",
     async (review_status) => {
       state.user = { id: "creator", email: "creator@example.com" };
       state.rows = [{ ...paidPost(), review_status }];
@@ -417,9 +436,9 @@ describe("country-independent public creator eligibility", () => {
       state.blocked = true;
       state.creatorMissing = true;
       const response = await detail();
-      expect(response.status).toBe(200);
-      expect((await response.json()).post.content).toBe("paid secret body");
-      expect(state.creatorLookups).toBe(0);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain("paid secret body");
+      expect(state.creatorLookups).toBe(1);
     }
   );
 

@@ -1,3 +1,5 @@
+import { HttpError } from "@/lib/http-errors";
+import { mediaError } from "@/lib/media-server";
 import { NextRequest, NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listCreatorPosts } from "@/lib/posts";
 import { batchCheckSubscriptions, batchCheckPurchases } from "@/lib/paywall";
@@ -61,6 +63,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       unlockedStates,
     });
   } catch (err: unknown) {
+    if (err instanceof HttpError) return mediaError(err);
     if (err instanceof CreatorEligibilityLookupError) {
       return NextResponse.json(
         { success: false, error: "Service temporarily unavailable" },
