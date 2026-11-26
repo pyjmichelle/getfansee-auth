@@ -206,6 +206,7 @@ export default function CreatorStudioPage() {
             </div>
           ) : statsError ? (
             <ErrorState
+              className="[&_button]:min-h-11 [&_button]:min-w-11"
               title="Studio data unavailable"
               message={statsError}
               retry={() => setRetryKey((value) => value + 1)}

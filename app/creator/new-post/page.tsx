@@ -589,15 +589,15 @@ export default function NewPostPage() {
                         <Label htmlFor="preview_enabled" className="text-small font-semibold">
                           Enable Preview
                         </Label>
-                        <p className="text-tiny text-text-tertiary">First 10 seconds teaser</p>
+                        <p id="preview-unavailable" className="text-tiny text-text-tertiary">
+                          Private media previews are unavailable in this version.
+                        </p>
                       </div>
                       <Switch
                         id="preview_enabled"
-                        checked={formData.preview_enabled}
-                        onCheckedChange={(checked) =>
-                          setFormData({ ...formData, preview_enabled: checked })
-                        }
-                        disabled={isSaving || isMediaUploading}
+                        checked={false}
+                        disabled
+                        aria-describedby="preview-unavailable"
                       />
                     </div>
                   )}
@@ -609,7 +609,9 @@ export default function NewPostPage() {
                         <Label htmlFor="watermark_enabled" className="text-small font-semibold">
                           Enable Watermark
                         </Label>
-                        <p className="text-tiny text-text-tertiary">Protect your images</p>
+                        <p className="text-tiny text-text-tertiary">
+                          Visual watermark in the viewer
+                        </p>
                       </div>
                       <Switch
                         id="watermark_enabled"
