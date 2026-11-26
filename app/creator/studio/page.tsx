@@ -43,18 +43,20 @@ const dashboardSchema = z.object({
     z.object({ date: z.string(), revenue: z.number().finite(), subscribers: z.number().finite() })
   ),
   recentPosts: z.array(
-    z.object({
-      id: z.string(),
-      type: z.enum(["free", "subscribers", "ppv"]),
-      price: z.number().finite().optional(),
-      content: z.string(),
-      mediaUrl: z.string(),
-      mediaType: z.enum(["image", "video"]).nullable(),
-      createdAt: z.string().refine((value) => Number.isFinite(Date.parse(value))),
-      likes: z.number().finite(),
-      views: z.number().finite().nullable(),
-      revenue: z.number().finite(),
-    })
+    z
+      .object({
+        id: z.string(),
+        type: z.enum(["free", "subscribers", "ppv"]),
+        price: z.number().finite().optional(),
+        content: z.string(),
+        mediaUrl: z.string(),
+        mediaType: z.enum(["image", "video"]).nullable(),
+        createdAt: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+        likes: z.number().finite(),
+        views: z.null(),
+        revenue: z.number().finite(),
+      })
+      .transform((post) => ({ ...post, price: post.price }))
   ),
 });
 type Dashboard = {
