@@ -1,114 +1,89 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => {
-  const query = {
-    insert: vi.fn().mockReturnThis(),
-    select: vi.fn().mockReturnThis(),
-    single: vi.fn(),
-  };
-  return { query, from: vi.fn(() => query), getCurrentUser: vi.fn(), getProfile: vi.fn() };
-});
-vi.mock("@/lib/supabase-server", () => ({
-  getSupabaseServerClient: vi.fn(() => ({ from: mocks.from })),
+const mocks = vi.hoisted(() => ({
+  user: { id: "creator" } as { id: string } | null,
+  profile: { role: "creator", age_verified: false, is_banned: false } as {
+    role: string;
+    age_verified: boolean;
+    is_banned: boolean;
+  } | null,
+  rpc: vi.fn(),
 }));
-vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: vi.fn() }));
-vi.mock("@/lib/auth-server", () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock("@/lib/profile-server", () => ({ getProfile: mocks.getProfile }));
+vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/auth-server", () => ({ getCurrentUser: async () => mocks.user }));
+vi.mock("@/lib/media-server", () => ({
+  requireMediaViewer: async () => {
+    if (
+      !mocks.user ||
+      !mocks.profile ||
+      mocks.profile.role !== "creator" ||
+      mocks.profile.is_banned
+    )
+      throw new Error("Creator unavailable");
+    return { user: mocks.user, profile: mocks.profile };
+  },
+  getOwnerUpload: vi.fn(),
+  verifyStoredUpload: vi.fn(),
+}));
 vi.mock("@/lib/geo-utils", () => ({ getVisitorCountry: vi.fn(), isCountryBlocked: vi.fn() }));
 vi.mock("@/lib/paywall", () => ({
   batchCheckSubscriptions: vi.fn(),
   batchCheckPurchases: vi.fn(),
 }));
 import { createPost } from "@/lib/posts";
-
 const paidPost = { content: "test", visibility: "ppv" as const, price_cents: 100 };
-
-describe("createPost production KYC boundary", () => {
+describe("createPost live KYC boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("VERCEL_ENV", "preview");
-    vi.stubEnv("E2E", "");
-    vi.stubEnv("PLAYWRIGHT_TEST_MODE", "");
-    mocks.getCurrentUser.mockResolvedValue({ id: "creator" });
-    mocks.getProfile.mockResolvedValue({ role: "creator", age_verified: false });
-    mocks.query.single.mockResolvedValue({ data: { id: "new-post" }, error: null });
+    mocks.user = { id: "creator" };
+    mocks.profile = { role: "creator", age_verified: false, is_banned: false };
+    mocks.rpc.mockResolvedValue({ data: "new-post", error: null });
   });
   afterEach(() => vi.unstubAllEnvs());
-
   it.each([
     ["production", "preview", "1", ""],
-    ["production", "preview", "", "true"],
     ["production", "production", "1", "true"],
     ["test", "production", "1", ""],
-    ["development", "production", "", "true"],
-  ])("production wins over flags (%s/%s/%s/%s)", async (node, vercel, e2e, playwright) => {
-    vi.stubEnv("NODE_ENV", node);
-    vi.stubEnv("VERCEL_ENV", vercel);
-    vi.stubEnv("E2E", e2e);
-    vi.stubEnv("PLAYWRIGHT_TEST_MODE", playwright);
-    for (const visibility of ["ppv", "subscribers"] as const) {
-      expect(await createPost({ ...paidPost, visibility })).toEqual({
-        success: false,
-        error: "KYC verification required for paid content",
-      });
+    ["test", "preview", "1", "true"],
+    ["development", "preview", "", "true"],
+    ["test", "preview", "", ""],
+  ])(
+    "neither production nor test flags bypass paid KYC (%s/%s/%s/%s)",
+    async (node, vercel, e2e, playwright) => {
+      vi.stubEnv("NODE_ENV", node);
+      vi.stubEnv("VERCEL_ENV", vercel);
+      vi.stubEnv("E2E", e2e);
+      vi.stubEnv("PLAYWRIGHT_TEST_MODE", playwright);
+      for (const visibility of ["ppv", "subscribers"] as const)
+        expect(await createPost({ ...paidPost, visibility })).toEqual({
+          success: false,
+          error: "KYC verification required for paid content",
+        });
+      expect(mocks.rpc).not.toHaveBeenCalled();
     }
-    expect(mocks.query.insert).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["1", ""],
-    ["", "true"],
-    ["1", "true"],
-  ])("retains explicit nonproduction test bypass (%s/%s)", async (e2e, playwright) => {
-    vi.stubEnv("E2E", e2e);
-    vi.stubEnv("PLAYWRIGHT_TEST_MODE", playwright);
-    expect(await createPost(paidPost)).toEqual({ success: true, postId: "new-post" });
-    expect(mocks.query.insert).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["", ""],
-    ["true", "1"],
-    ["0", "false"],
-  ])("does not bypass without exact test flags (%s/%s)", async (e2e, playwright) => {
-    vi.stubEnv("E2E", e2e);
-    vi.stubEnv("PLAYWRIGHT_TEST_MODE", playwright);
-    expect((await createPost(paidPost)).success).toBe(false);
-    expect(mocks.query.insert).not.toHaveBeenCalled();
-  });
-
-  it("permits verified creator paid content in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    mocks.getProfile.mockResolvedValue({ role: "creator", age_verified: true });
+  );
+  it("permits verified creator paid content", async () => {
+    mocks.profile!.age_verified = true;
     expect(await createPost(paidPost)).toEqual({ success: true, postId: "new-post" });
   });
-
-  it("permits free content without age verification", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it("preserves free creation without paid KYC", async () => {
     expect(await createPost({ content: "free", visibility: "free" })).toEqual({
       success: true,
       postId: "new-post",
     });
   });
-
-  it("does not bypass authentication", async () => {
-    vi.stubEnv("E2E", "1");
-    mocks.getCurrentUser.mockResolvedValue(null);
-    expect((await createPost(paidPost)).success).toBe(false);
-    expect(mocks.query.insert).not.toHaveBeenCalled();
-  });
-
-  it("does not bypass creator role", async () => {
-    vi.stubEnv("PLAYWRIGHT_TEST_MODE", "true");
-    mocks.getProfile.mockResolvedValue({ role: "fan", age_verified: true });
-    expect((await createPost(paidPost)).success).toBe(false);
-    expect(mocks.query.insert).not.toHaveBeenCalled();
-  });
-
-  it("fails closed for missing profile", async () => {
-    mocks.getProfile.mockResolvedValue(null);
-    expect((await createPost(paidPost)).success).toBe(false);
-    expect(mocks.query.insert).not.toHaveBeenCalled();
+  it.each(["unauthenticated", "fan", "missing", "banned"])(
+    "fails closed for %s",
+    async (scenario) => {
+      if (scenario === "unauthenticated") mocks.user = null;
+      if (scenario === "fan") mocks.profile!.role = "fan";
+      if (scenario === "missing") mocks.profile = null;
+      if (scenario === "banned") mocks.profile!.is_banned = true;
+      expect((await createPost(paidPost)).success).toBe(false);
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    }
+  );
+  it("reports failed atomic commit as failure", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "attachment write failed" } });
+    expect((await createPost({ content: "free", visibility: "free" })).success).toBe(false);
   });
 });

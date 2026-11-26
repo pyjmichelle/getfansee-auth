@@ -26,6 +26,7 @@ CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_s
 CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON ALL TABLES IN SCHEMA public,storage TO authenticated,service_role;
+GRANT SELECT(content), UPDATE(title) ON posts TO authenticated;
 INSERT INTO profiles VALUES('${a}','creator',false,true),('${b}','creator',false,true);
 `);
   await db.exec(readFileSync("migrations/009_phase3_storage.sql", "utf8"));

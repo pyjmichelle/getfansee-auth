@@ -13,17 +13,29 @@ export type MediaFile = {
   fileSize: number;
   mimeType: string;
 };
-export function validateFile(file: { type: string; size: number }): { valid: boolean; error?: string } {
+export function validateFile(file: { type: string; size: number }): {
+  valid: boolean;
+  error?: string;
+} {
   const image = (ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type);
   const video = (ALLOWED_VIDEO_TYPES as readonly string[]).includes(file.type);
   if (!image && !video) return { valid: false, error: "Unsupported file type" };
-  if (!Number.isSafeInteger(file.size) || file.size <= 0) return { valid: false, error: "Invalid file size" };
+  if (!Number.isSafeInteger(file.size) || file.size <= 0)
+    return { valid: false, error: "Invalid file size" };
   const max = image ? MAX_IMAGE_SIZE : MAX_VIDEO_SIZE;
-  return file.size <= max ? { valid: true } : { valid: false, error: `File too large (max ${max / 1024 / 1024} MiB)` };
+  return file.size <= max
+    ? { valid: true }
+    : { valid: false, error: `File too large (max ${max / 1024 / 1024} MiB)` };
 }
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const pendingMediaUrl = (id: string) => `/api/media/uploads/${id}`;
 export const attachedMediaUrl = (id: string) => `/api/media/${id}`;
 export function isCanonicalMediaPath(path: string, ownerId: string): boolean {
-  return UUID_RE.test(ownerId) && new RegExp(`^${ownerId}/pending/[0-9a-f-]{36}/source\\.(jpg|png|webp|mp4|mov)$`, "i").test(path) && UUID_RE.test(path.split("/")[2] ?? "");
+  return (
+    UUID_RE.test(ownerId) &&
+    new RegExp(`^${ownerId}/pending/[0-9a-f-]{36}/source\\.(jpg|png|webp|mp4|mov)$`, "i").test(
+      path
+    ) &&
+    UUID_RE.test(path.split("/")[2] ?? "")
+  );
 }

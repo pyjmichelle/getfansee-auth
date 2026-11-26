@@ -1,5 +1,5 @@
 import "server-only";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getCurrentUser } from "./auth-server";
 import { getSupabaseAdminClient } from "./supabase-admin";
 import { HttpError } from "./http-errors";
@@ -22,21 +22,8 @@ import {
   type MediaFile,
 } from "./media-contract";
 
-export const PRIVATE_MEDIA_HEADERS = {
-  "Cache-Control": "private, no-store, max-age=0",
-  Vary: "Cookie",
-  "X-Content-Type-Options": "nosniff",
-};
-export const unavailable = () =>
-  new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
-export const denied = () => new HttpError(404, "MEDIA_NOT_FOUND", "Media unavailable");
-export function mediaError(error: unknown): NextResponse {
-  const safe = error instanceof HttpError ? error : unavailable();
-  return NextResponse.json(
-    { success: false, error: safe.message, code: safe.code },
-    { status: safe.status, headers: PRIVATE_MEDIA_HEADERS }
-  );
-}
+import { PRIVATE_MEDIA_HEADERS, unavailable, denied } from "./media-response";
+export { PRIVATE_MEDIA_HEADERS, unavailable, denied, mediaError } from "./media-response";
 export async function enforceMediaCompliance(request: NextRequest): Promise<void> {
   const jurisdiction = getRequestJurisdiction(request.headers);
   if (jurisdiction.tier === "blocked")

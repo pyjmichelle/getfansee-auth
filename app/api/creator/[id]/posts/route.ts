@@ -1,5 +1,6 @@
+import { privateMediaJson } from "@/lib/media-response";
 import { HttpError } from "@/lib/http-errors";
-import { mediaError } from "@/lib/media-server";
+import { mediaError } from "@/lib/media-response";
 import { NextRequest, NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listCreatorPosts } from "@/lib/posts";
 import { batchCheckSubscriptions, batchCheckPurchases } from "@/lib/paywall";
@@ -9,7 +10,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return privateMediaJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { id } = await params;
@@ -58,20 +59,20 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       unlockedStates[post.id] ? post : { ...post, content: null, media_url: null }
     );
 
-    return NextResponse.json({
+    return privateMediaJson({
       posts: safePosts,
       unlockedStates,
     });
   } catch (err: unknown) {
     if (err instanceof HttpError) return mediaError(err);
     if (err instanceof CreatorEligibilityLookupError) {
-      return NextResponse.json(
+      return privateMediaJson(
         { success: false, error: "Service temporarily unavailable" },
         { status: 503 }
       );
     }
     console.error("[api] creator posts error:", err);
     const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return privateMediaJson({ error: message }, { status: 500 });
   }
 }

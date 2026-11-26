@@ -28,6 +28,14 @@ ALTER TABLE public.post_media ADD CONSTRAINT post_media_locator_complete CHECK (
   OR (storage_bucket = 'media' AND object_path IS NOT NULL AND mime_type IS NOT NULL AND upload_id IS NOT NULL AND media_url = '')
 );
 CREATE UNIQUE INDEX post_media_locator_idx ON public.post_media(storage_bucket, object_path) WHERE object_path IS NOT NULL;
+-- Remove inherited column grants too: revoking table grants alone does not revoke them.
+DO $$ DECLARE v_table text; v_columns text; BEGIN
+  FOREACH v_table IN ARRAY ARRAY['posts','post_media','media_uploads'] LOOP
+    SELECT string_agg(quote_ident(attname), ',') INTO v_columns FROM pg_attribute
+      WHERE attrelid = ('public.' || v_table)::regclass AND attnum > 0 AND NOT attisdropped;
+    EXECUTE format('REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) ON public.%I FROM PUBLIC, anon, authenticated', v_columns,v_columns,v_columns,v_columns,v_table);
+  END LOOP;
+END $$;
 -- Old direct clients must not read legacy URLs, insert unvalidated media, or edit approved posts.
 REVOKE ALL ON public.post_media FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.post_media TO service_role;

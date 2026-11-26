@@ -1,3 +1,4 @@
+import { privateMediaJson } from "@/lib/media-response";
 import { NextRequest, NextResponse } from "next/server";
 import { mediaError, requireMediaViewer, PRIVATE_MEDIA_HEADERS } from "@/lib/media-server";
 import { createPost } from "@/lib/posts";
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (result.success) {
-      return NextResponse.json(
+      return privateMediaJson(
         { success: true, postId: result.postId },
         { headers: PRIVATE_MEDIA_HEADERS }
       );
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
         console.error("[api/posts] Error details:", JSON.stringify(result.details, null, 2));
       }
       // Do not forward internal details (may contain DB role / schema info) to client
-      return NextResponse.json(
+      return privateMediaJson(
         { success: false, error: "Post could not be saved" },
         { status: 503, headers: PRIVATE_MEDIA_HEADERS }
       );
