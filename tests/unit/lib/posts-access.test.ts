@@ -15,6 +15,9 @@ const state = vi.hoisted(() => ({
   creatorThrows: false,
   creatorProfiles: [] as Record<string, unknown>[],
   creatorLookups: 0,
+  viewerBanned: false,
+  viewerMissing: false,
+  viewerError: false,
 }));
 
 function query(table: string) {
@@ -44,23 +47,27 @@ function query(table: string) {
       Promise.resolve({
         data:
           table === "profiles"
-            ? {
-                id: state.user?.id,
-                role: state.user?.id === "creator" ? "creator" : "fan",
-                is_banned: false,
-                age_verified: true,
-              }
+            ? state.viewerMissing
+              ? null
+              : {
+                  id: state.user?.id,
+                  role: state.user?.id === "creator" ? "creator" : "fan",
+                  is_banned: state.viewerBanned,
+                  age_verified: true,
+                }
             : table === "public_creator_profiles"
               ? state.creatorMissing
                 ? null
                 : { blocked_countries: ["JP"] }
               : state.rows.find((row) => !row.deleted_at),
         error:
-          table === "public_creator_profiles" && state.creatorError
-            ? { message: "unavailable" }
-            : table === "posts" && state.postError
-              ? { message: "query failed" }
-              : null,
+          table === "profiles" && state.viewerError
+            ? { message: "private source failure" }
+            : table === "public_creator_profiles" && state.creatorError
+              ? { message: "unavailable" }
+              : table === "posts" && state.postError
+                ? { message: "query failed" }
+                : null,
       })
     ),
     then: (resolve: (value: unknown) => unknown) =>
@@ -161,6 +168,9 @@ beforeEach(() => {
   state.creatorMissing = false;
   state.creatorThrows = false;
   state.creatorLookups = 0;
+  state.viewerBanned = false;
+  state.viewerMissing = false;
+  state.viewerError = false;
   state.creatorProfiles = [{ id: "creator", role: "creator", blocked_countries: ["JP"] }];
 });
 
@@ -474,6 +484,23 @@ describe("unknown visibility is never normalized to public access", () => {
       expect(posts).toHaveLength(1);
       expectLocked(posts[0]);
       expect(posts[0].visibility).not.toBe("free");
+    }
+  );
+});
+
+describe("live viewer gates protect server body projections", () => {
+  it.each(["banned", "missing", "source failure", "admin throws"])(
+    "closes %s for Feed and Creator listings",
+    async (scenario) => {
+      if (scenario === "banned") state.viewerBanned = true;
+      if (scenario === "missing") state.viewerMissing = true;
+      if (scenario === "source failure") state.viewerError = true;
+      if (scenario === "admin throws") state.adminThrows = true;
+      for (const read of [() => listFeed(20, 0, null), () => listCreatorPosts("creator", null)]) {
+        await expect(read()).rejects.toMatchObject({
+          status: scenario === "banned" || scenario === "missing" ? 404 : 503,
+        });
+      }
     }
   );
 });

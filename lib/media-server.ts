@@ -41,18 +41,23 @@ export async function enforceMediaCompliance(request: NextRequest): Promise<void
   }
 }
 export async function requireMediaViewer(request?: NextRequest, creatorOnly = false) {
-  if (request) await enforceMediaCompliance(request);
-  const user = await getCurrentUser();
-  if (!user) throw new HttpError(401, "UNAUTHORIZED", "Authentication required");
-  const { data: profile, error } = await getSupabaseAdminClient()
-    .from("profiles")
-    .select("id, role, is_banned, age_verified")
-    .eq("id", user.id)
-    .single();
-  if (error) throw unavailable();
-  if (!profile || profile.is_banned !== false || (creatorOnly && profile.role !== "creator"))
-    throw denied();
-  return { user, profile };
+  try {
+    if (request) await enforceMediaCompliance(request);
+    const user = await getCurrentUser();
+    if (!user) throw new HttpError(401, "UNAUTHORIZED", "Authentication required");
+    const { data: profile, error } = await getSupabaseAdminClient()
+      .from("profiles")
+      .select("id, role, is_banned, age_verified")
+      .eq("id", user.id)
+      .single();
+    if (error) throw unavailable();
+    if (!profile || profile.is_banned !== false || (creatorOnly && profile.role !== "creator"))
+      throw denied();
+    return { user, profile };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw unavailable();
+  }
 }
 export type UploadRow = {
   id: string;

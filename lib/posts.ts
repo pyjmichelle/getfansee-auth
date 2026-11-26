@@ -230,8 +230,8 @@ export async function listCreatorPosts(
   try {
     // Use admin client to bypass RLS — creator profile pages must show all
     // posts (with lock overlays) even to fans who haven't subscribed/purchased.
+    const { user } = await requireMediaViewer();
     const supabase = getSupabaseAdminClient();
-    const user = await getCurrentUser();
     // 如果没有提供访客国家，尝试从 headers 获取
     if (visitorCountry === undefined) {
       visitorCountry = await getVisitorCountry();
@@ -396,8 +396,8 @@ export async function listFeed(
     // policy (migration 013/033) would otherwise hide any subscribers/PPV post
     // from fans who haven't yet subscribed or purchased, making the feed empty.
     // Application-level access control (canViewPost) is applied separately.
+    const { user } = await requireMediaViewer();
     const adminSupabase = getSupabaseAdminClient();
-    const user = await getCurrentUser();
     const userId = user?.id || null;
 
     // 如果没有提供访客国家，尝试从 headers 获取

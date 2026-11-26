@@ -3,7 +3,6 @@ import { HttpError } from "@/lib/http-errors";
 import { mediaError } from "@/lib/media-response";
 import { NextRequest, NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listFeed } from "@/lib/posts";
-import { canViewPost } from "@/lib/paywall";
 import { getMockPostsWithCreators, shouldUseMockData } from "@/lib/mock-data";
 import { type Post } from "@/lib/types";
 import { withAuth, serverError } from "@/lib/route-handler";
@@ -24,38 +23,10 @@ export const GET = withAuth(async (request: NextRequest, { user }) => {
       posts = mockPosts.slice(offset, offset + limit) as Post[];
     }
 
-    // 在服务端检查每个 post 的可见性状态（并行执行，避免异步瀑布流）
-    const unlockedStates: Record<string, boolean> = {};
-
-    // 先处理不需要异步检查的 posts
-    const postsToCheck: Post[] = [];
-    posts.forEach((post) => {
-      if (post.creator_id === user.id) {
-        unlockedStates[post.id] = true;
-      } else if (post.visibility === "free") {
-        unlockedStates[post.id] = true;
-      } else {
-        postsToCheck.push(post);
-      }
-    });
-
-    // 并行执行所有 canViewPost 检查（使用 Promise.all 避免瀑布流）
-    if (postsToCheck.length > 0) {
-      const checkPromises = postsToCheck.map(async (post) => {
-        try {
-          const canView = await canViewPost(post.id, post.creator_id);
-          return { postId: post.id, canView };
-        } catch (err) {
-          console.error("[api] feed canViewPost error", err);
-          return { postId: post.id, canView: false };
-        }
-      });
-
-      const results = await Promise.all(checkPromises);
-      results.forEach(({ postId, canView }) => {
-        unlockedStates[postId] = canView;
-      });
-    }
+    // The shared reader already computed current entitlement and sanitized its DTO.
+    const unlockedStates = Object.fromEntries(
+      posts.map((post) => [post.id, post.is_locked !== true])
+    );
 
     return privateMediaJson({
       posts,
