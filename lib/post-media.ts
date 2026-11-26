@@ -3,7 +3,9 @@
  * Phase 2: 多媒体资源管理
  */
 
-import { getSupabaseServerClient } from "./supabase-server";
+import { getSupabaseAdminClient } from "./supabase-admin";
+import { HttpError } from "./http-errors";
+import { attachedMediaUrl } from "./media-contract";
 
 export type PostMedia = {
   id: string;
@@ -20,129 +22,30 @@ export type PostMedia = {
 };
 
 /**
- * 为 post 添加媒体资源
- * @param postId Post ID
- * @param mediaFiles 媒体文件数组
- * @returns 成功添加的数量
- */
-export async function addPostMedia(
-  postId: string,
-  mediaFiles: Array<{
-    url: string;
-    type: "image" | "video";
-    fileName: string;
-    fileSize: number;
-  }>
-): Promise<number> {
-  try {
-    const supabase = await getSupabaseServerClient();
-    const mediaRecords = mediaFiles.map((file, index) => ({
-      post_id: postId,
-      media_url: file.url,
-      watermarked_path: null, // 水印版本将在需要时生成并更新
-      media_type: file.type,
-      file_name: file.fileName,
-      file_size: file.fileSize,
-      sort_order: index,
-    }));
-
-    const { data, error } = await supabase.from("post_media").insert(mediaRecords).select("id");
-
-    if (error) {
-      console.error("[post-media] addPostMedia error:", error);
-      return 0;
-    }
-
-    return data?.length || 0;
-  } catch (err) {
-    console.error("[post-media] addPostMedia exception:", err);
-    return 0;
-  }
-}
-
-/**
- * 更新 post 的媒体资源（删除旧的，添加新的）
- * @param postId Post ID
- * @param mediaFiles 新的媒体文件数组
- * @returns true 成功，false 失败
- */
-export async function updatePostMedia(
-  postId: string,
-  mediaFiles: Array<{
-    url: string;
-    type: "image" | "video";
-    fileName: string;
-    fileSize: number;
-  }>
-): Promise<boolean> {
-  try {
-    const supabase = await getSupabaseServerClient();
-    // 删除旧的媒体资源
-    const { error: deleteError } = await supabase.from("post_media").delete().eq("post_id", postId);
-
-    if (deleteError) {
-      console.error("[post-media] updatePostMedia delete error:", deleteError);
-      return false;
-    }
-
-    // 添加新的媒体资源
-    if (mediaFiles.length > 0) {
-      const count = await addPostMedia(postId, mediaFiles);
-      return count > 0;
-    }
-
-    return true;
-  } catch (err) {
-    console.error("[post-media] updatePostMedia exception:", err);
-    return false;
-  }
-}
-
-/**
  * 获取 post 的所有媒体资源
  * @param postId Post ID
  * @returns PostMedia 数组
  */
 export async function getPostMedia(postId: string): Promise<PostMedia[]> {
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = getSupabaseAdminClient();
     const { data, error } = await supabase
       .from("post_media")
-      .select("*")
+      .select(
+        "id,post_id,media_type,file_name,file_size,sort_order,created_at,storage_bucket,object_path,upload_id"
+      )
       .eq("post_id", postId)
       .order("sort_order", { ascending: true });
 
     if (error) {
       console.error("[post-media] getPostMedia error:", error);
-      return [];
+      throw new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
     }
 
-    return (data || []) as PostMedia[];
+    return (data || []).map(projectMedia);
   } catch (err) {
     console.error("[post-media] getPostMedia exception:", err);
-    return [];
-  }
-}
-
-/**
- * 删除 post 的媒体资源
- * @param mediaId Media ID
- * @returns true 成功，false 失败
- */
-export async function deletePostMedia(mediaId: string): Promise<boolean> {
-  try {
-    const supabase = await getSupabaseServerClient();
-    const { error } = await supabase.from("post_media").delete().eq("id", mediaId);
-
-    if (error) {
-      console.error("[post-media] deletePostMedia error:", error);
-      return false;
-    }
-
-    return true;
-  } catch (err) {
-    console.error("[post-media] deletePostMedia exception:", err);
-    return false;
+    throw new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
   }
 }
 
@@ -153,32 +56,52 @@ export async function deletePostMedia(mediaId: string): Promise<boolean> {
  */
 export async function getPostsMedia(postIds: string[]): Promise<Map<string, PostMedia[]>> {
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = getSupabaseAdminClient();
     if (postIds.length === 0) {
       return new Map();
     }
 
     const { data, error } = await supabase
       .from("post_media")
-      .select("*")
+      .select(
+        "id,post_id,media_type,file_name,file_size,sort_order,created_at,storage_bucket,object_path,upload_id"
+      )
       .in("post_id", postIds)
       .order("post_id, sort_order", { ascending: true });
 
     if (error) {
       console.error("[post-media] getPostsMedia error:", error);
-      return new Map();
+      throw new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
     }
 
     const mediaMap = new Map<string, PostMedia[]>();
     for (const media of data || []) {
       const existing = mediaMap.get(media.post_id) || [];
-      existing.push(media as PostMedia);
+      existing.push(projectMedia(media));
       mediaMap.set(media.post_id, existing);
     }
 
     return mediaMap;
   } catch (err) {
     console.error("[post-media] getPostsMedia exception:", err);
-    return new Map();
+    throw new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
   }
+}
+
+/** Explicit DTO: legacy URLs and private locator fields never cross this boundary. */
+function projectMedia(row: Record<string, unknown>): PostMedia {
+  return {
+    id: row.id as string,
+    post_id: row.post_id as string,
+    media_url:
+      row.storage_bucket === "media" && row.object_path && row.upload_id
+        ? attachedMediaUrl(row.id as string)
+        : "",
+    media_type: row.media_type as "image" | "video",
+    file_name: row.file_name as string | null,
+    file_size: row.file_size as number | null,
+    sort_order: row.sort_order as number,
+    watermarked_path: null,
+    created_at: row.created_at as string,
+  };
 }

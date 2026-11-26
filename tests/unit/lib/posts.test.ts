@@ -5,11 +5,13 @@ const queryBuilder = {
   insert: vi.fn().mockReturnThis(),
   eq: vi.fn().mockReturnThis(),
   is: vi.fn().mockReturnThis(),
+  in: vi.fn().mockReturnThis(),
   order: vi.fn().mockResolvedValue({ data: [], error: null }),
   single: vi.fn(),
 };
 
 const mockSupabase = {
+  rpc: vi.fn(async () => ({ data: "post-1", error: null })),
   from: vi.fn((table: string) =>
     table === "public_creator_profiles"
       ? {
@@ -36,6 +38,14 @@ vi.mock("@/lib/auth-server", () => ({
   getCurrentUser: vi.fn(() => Promise.resolve({ id: "creator-1", email: "creator@example.com" })),
 }));
 
+vi.mock("@/lib/media-server", () => ({
+  requireMediaViewer: async () => ({
+    user: { id: "creator-1" },
+    profile: { role: "creator", is_banned: false, age_verified: true },
+  }),
+  getOwnerUpload: vi.fn(),
+  verifyStoredUpload: vi.fn(),
+}));
 vi.mock("@/lib/profile-server", () => ({
   getProfile: vi.fn(() =>
     Promise.resolve({
@@ -80,7 +90,7 @@ describe("posts.ts", () => {
   });
 
   it("createPost 对 free 返回成功", async () => {
-    queryBuilder.single.mockResolvedValueOnce({ data: { id: "post-1" }, error: null });
+    mockSupabase.rpc.mockResolvedValueOnce({ data: "post-1", error: null });
     const { createPost } = await import("@/lib/posts");
     const result = await createPost({
       title: "free",

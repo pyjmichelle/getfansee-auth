@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth-server";
 import { createClient } from "@/lib/supabase-server";
-import { getPublicCreatorLabels } from "@/lib/public-profiles";
+import { getEligibleCreatorProfiles, getPostAccessMap, sanitizePostForViewer } from "@/lib/posts";
+import { getPostsMedia } from "@/lib/post-media";
+import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
+import { HttpError } from "@/lib/http-errors";
+import { requireMediaViewer, mediaError } from "@/lib/media-server";
 
 /**
  * GET /api/tags/[tag]/posts
@@ -9,7 +13,7 @@ import { getPublicCreatorLabels } from "@/lib/public-profiles";
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ tag: string }> }) {
   try {
-    const user = await getCurrentUser();
+    const { user } = await requireMediaViewer(request);
     if (!user) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
@@ -66,7 +70,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const postIds = postTags.map((pt) => pt.post_id);
 
     // The session client preserves viewer RLS; public labels never query private profiles.
-    const { data: posts, error: postsError } = await supabase
+    const { data: posts, error: postsError } = await getSupabaseAdminClient()
       .from("posts")
       .select(
         "id, creator_id, title, content, media_url, is_locked, visibility, price_cents, preview_enabled, watermark_enabled, likes_count, created_at"
@@ -81,32 +85,41 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ success: false, error: "Failed to fetch posts" }, { status: 500 });
     }
 
-    const labels = await getPublicCreatorLabels(
-      supabase,
-      (posts ?? []).map((post) => post.creator_id)
-    );
-    return NextResponse.json({
-      success: true,
-      tag: tagData,
-      posts: (posts ?? [])
-        .filter((post) => labels.has(post.creator_id))
-        .map((post) => ({
-          id: post.id,
-          creator_id: post.creator_id,
-          title: post.title,
-          content: post.content,
-          media_url: post.media_url,
-          is_locked: post.is_locked,
-          visibility: post.visibility,
-          price_cents: post.price_cents,
-          preview_enabled: post.preview_enabled,
-          watermark_enabled: post.watermark_enabled,
-          likes_count: post.likes_count,
-          created_at: post.created_at,
-          creator: labels.get(post.creator_id),
-        })),
+    const creators = await getEligibleCreatorProfiles((posts ?? []).map((post) => post.creator_id));
+    const country = await getVisitorCountry();
+    const visiblePosts = (posts ?? []).filter((post) => {
+      const creator = creators.get(post.creator_id);
+      return creator && !isCountryBlocked(creator.blocked_countries, country);
     });
+    const access = await getPostAccessMap(visiblePosts, user.id);
+    const media = await getPostsMedia(visiblePosts.map((post) => post.id));
+    return NextResponse.json(
+      {
+        success: true,
+        tag: tagData,
+        posts: visiblePosts.map((post) =>
+          sanitizePostForViewer(
+            {
+              ...post,
+              media_url: null,
+              media: media.get(post.id) ?? [],
+              creator: (() => {
+                const creator = creators.get(post.creator_id)!;
+                return {
+                  id: creator.id,
+                  display_name: creator.display_name,
+                  avatar_url: creator.avatar_url,
+                };
+              })(),
+            },
+            access.get(post.id) === true
+          )
+        ),
+      },
+      { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
+    );
   } catch (err: unknown) {
+    if (err instanceof HttpError) return mediaError(err);
     console.error("[api/tags/[tag]/posts] Exception:", err);
     return NextResponse.json(
       { success: false, error: "Posts temporarily unavailable" },
