@@ -24,7 +24,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { type MediaFile } from "@/lib/storage";
+import { MAX_MEDIA_FILES, type MediaFile } from "@/lib/media-contract";
+import { deleteFile } from "@/lib/storage";
 import { Analytics } from "@/lib/analytics";
 import {
   ArrowLeft,
@@ -58,7 +59,6 @@ export default function NewPostPage() {
   const [formData, setFormData] = useState({
     title: "",
     content: "",
-    media_url: "", // 向后兼容
     visibility: "free" as PostVisibility,
     price: "",
     preview_enabled: false,
@@ -108,6 +108,8 @@ export default function NewPostPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (isSaving || isMediaUploading) return;
+
     if (!currentUserId) {
       setError("User not logged in");
       return;
@@ -140,7 +142,6 @@ export default function NewPostPage() {
         body: JSON.stringify({
           title: formData.title.trim() || undefined,
           content: formData.content.trim(),
-          media_url: formData.media_url.trim() || undefined, // 向后兼容
           mediaFiles: mediaFiles.length > 0 ? mediaFiles : undefined, // Phase 2: 多文件
           visibility: formData.visibility,
           priceCents: priceCents,
@@ -151,7 +152,7 @@ export default function NewPostPage() {
 
       const result = await response.json();
 
-      if (result.success && result.postId) {
+      if (response.ok && result.success && result.postId) {
         Analytics.postCreated(formData.visibility, mediaFiles.length > 0);
         // 如果有标签，保存标签
         if (selectedTags.length > 0) {
@@ -261,7 +262,24 @@ export default function NewPostPage() {
     formData.content.trim().length > 0 &&
     !isMediaUploading &&
     (formData.visibility !== "ppv" || (formData.price && parseFloat(formData.price) > 0));
-  const handleDiscardAndExit = () => router.push("/creator/studio");
+  const handleDiscardAndExit = async () => {
+    if (isSaving || isMediaUploading) return;
+    setIsSaving(true);
+    const cancellations = await Promise.allSettled(
+      mediaFiles.map((file) => deleteFile(file.uploadId))
+    );
+    const remaining = mediaFiles.filter((_, index) => {
+      const result = cancellations[index];
+      return result.status === "rejected" || !result.value;
+    });
+    setMediaFiles(remaining);
+    if (remaining.length > 0) {
+      setError("Some pending uploads could not be cancelled. Retry discarding your draft.");
+      setIsSaving(false);
+      return;
+    }
+    router.push("/creator/studio");
+  };
 
   return (
     <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
@@ -288,7 +306,7 @@ export default function NewPostPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={isSaving}
+                  disabled={isSaving || isMediaUploading}
                   className="px-5 py-2.5 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all flex items-center gap-2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
                 >
                   Discard & Exit
@@ -356,7 +374,7 @@ export default function NewPostPage() {
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   placeholder="Give your post a title..."
                   maxLength={200}
-                  disabled={isSaving}
+                  disabled={isSaving || isMediaUploading}
                   className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all text-text-primary placeholder:text-text-quaternary"
                   data-testid="post-title"
                 />
@@ -380,7 +398,7 @@ export default function NewPostPage() {
                   placeholder="What do you want to share with your fans? Share your thoughts, updates, or exclusive content..."
                   rows={10}
                   maxLength={5000}
-                  disabled={isSaving}
+                  disabled={isSaving || isMediaUploading}
                   className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all resize-none text-text-primary placeholder:text-text-quaternary"
                   data-testid="post-content"
                 />
@@ -398,16 +416,18 @@ export default function NewPostPage() {
                   Media Attachments
                 </label>
                 <MultiMediaUpload
+                  files={mediaFiles}
                   onUploadComplete={(files) => {
                     setMediaFiles(files);
-                    toast.success(`Uploaded ${files.length} file(s)`);
+                    setError(null);
                   }}
                   onUploadError={(uploadError) => {
                     setError(uploadError);
                     toast.error(uploadError);
                   }}
                   onUploadStateChange={setIsMediaUploading}
-                  maxFiles={10}
+                  maxFiles={MAX_MEDIA_FILES}
+                  disabled={isSaving}
                 />
                 {mediaFiles.length > 0 && (
                   <p className="text-small text-text-tertiary mt-3">
@@ -468,7 +488,7 @@ export default function NewPostPage() {
                               price: option.value === "ppv" ? formData.price : "",
                             })
                           }
-                          disabled={isSaving}
+                          disabled={isSaving || isMediaUploading}
                           className="mt-1"
                         />
                         <div className="flex-1">
@@ -514,7 +534,7 @@ export default function NewPostPage() {
                         placeholder="0.00"
                         min="1.00"
                         step="0.01"
-                        disabled={isSaving}
+                        disabled={isSaving || isMediaUploading}
                         className="w-full pl-9 pr-4 py-3 bg-surface-base border border-border-base rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all"
                         data-testid="price-input"
                       />
@@ -577,7 +597,7 @@ export default function NewPostPage() {
                         onCheckedChange={(checked) =>
                           setFormData({ ...formData, preview_enabled: checked })
                         }
-                        disabled={isSaving}
+                        disabled={isSaving || isMediaUploading}
                       />
                     </div>
                   )}
@@ -597,7 +617,7 @@ export default function NewPostPage() {
                         onCheckedChange={(checked) =>
                           setFormData({ ...formData, watermark_enabled: checked })
                         }
-                        disabled={isSaving}
+                        disabled={isSaving || isMediaUploading}
                       />
                     </div>
                   )}
@@ -614,7 +634,7 @@ export default function NewPostPage() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={isSaving}
+                disabled={isSaving || isMediaUploading}
                 className="flex-1 py-3 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
               >
                 Discard & Exit

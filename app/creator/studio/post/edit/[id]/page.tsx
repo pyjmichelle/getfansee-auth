@@ -11,7 +11,9 @@ import { Badge } from "@/components/ui/badge";
 import { type Post } from "@/lib/types";
 import { toast } from "sonner";
 import { MultiMediaUpload } from "@/components/multi-media-upload";
-import { type MediaFile } from "@/lib/storage";
+import { MAX_MEDIA_FILES, type MediaFile } from "@/lib/media-contract";
+import { deleteFile } from "@/lib/storage";
+import { MediaAsset } from "@/components/media-display";
 import { Lock } from "@/lib/icons";
 import { useAuth } from "@/contexts/auth-context";
 
@@ -37,6 +39,7 @@ export default function EditPostPage() {
     content: "",
   });
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
+  const [isMediaUploading, setIsMediaUploading] = useState(false);
 
   useEffect(() => {
     const loadData = async () => {
@@ -83,15 +86,15 @@ export default function EditPostPage() {
           return;
         }
 
+        if (postData.creator_id !== auth.user.id) {
+          setError("Not authorized to edit this post");
+          return;
+        }
         setPost(postData);
         setFormData({
           title: postData.title || "",
           content: postData.content,
         });
-
-        if (postData.media && postData.media.length > 0) {
-          // Existing media preserved on save; new uploads appended
-        }
       } catch (err) {
         console.error("[edit-post] loadData error:", err);
         setError("Failed to load. Please try again");
@@ -107,6 +110,8 @@ export default function EditPostPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isSaving || isMediaUploading) return;
 
     if (!currentUserId || !post) {
       setError("User not logged in or post does not exist");
@@ -126,7 +131,7 @@ export default function EditPostPage() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: formData.title.trim() || undefined,
+          title: formData.title.trim(),
           content: formData.content.trim(),
           mediaFiles: mediaFiles.length > 0 ? mediaFiles : undefined,
         }),
@@ -134,8 +139,8 @@ export default function EditPostPage() {
 
       const result = await response.json();
 
-      if (result.success) {
-        toast.success("Post updated successfully");
+      if (response.ok && result.success) {
+        toast.success("Changes saved and submitted for review.");
         setTimeout(() => {
           router.push("/creator/studio/post/list");
         }, 500);
@@ -148,6 +153,25 @@ export default function EditPostPage() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleCancel = async () => {
+    if (isSaving || isMediaUploading) return;
+    setIsSaving(true);
+    const cancellations = await Promise.allSettled(
+      mediaFiles.map((file) => deleteFile(file.uploadId))
+    );
+    const remaining = mediaFiles.filter((_, index) => {
+      const result = cancellations[index];
+      return result.status === "rejected" || !result.value;
+    });
+    setMediaFiles(remaining);
+    if (remaining.length > 0) {
+      setError("Some pending uploads could not be cancelled. Please retry.");
+      setIsSaving(false);
+      return;
+    }
+    router.push("/creator/studio/post/list");
   };
 
   if (isLoading) {
@@ -188,6 +212,10 @@ export default function EditPostPage() {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-text-primary mb-2">Edit Post</h1>
           <p className="text-text-secondary">Edit your content (price and visibility are locked)</p>
+          <p className="text-small text-text-secondary mt-2" role="note">
+            Saving submits this post for review. Previously approved content will be hidden from
+            fans until approved again.
+          </p>
         </div>
 
         {error && (
@@ -240,7 +268,7 @@ export default function EditPostPage() {
                 placeholder="Post title"
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                disabled={isSaving}
+                disabled={isSaving || isMediaUploading}
               />
             </div>
 
@@ -256,7 +284,7 @@ export default function EditPostPage() {
                 onChange={(e) => setFormData({ ...formData, content: e.target.value })}
                 rows={6}
                 required
-                disabled={isSaving}
+                disabled={isSaving || isMediaUploading}
               />
             </div>
 
@@ -271,25 +299,38 @@ export default function EditPostPage() {
                   <p className="text-tiny text-text-tertiary mb-2">
                     Existing media ({post.media.length} file{post.media.length > 1 ? "s" : ""})
                   </p>
-                  <div className="flex flex-wrap gap-2">
+                  <p className="text-small text-text-secondary mb-3">
+                    Existing attachments are read-only. Removing or reordering attached media is not
+                    supported in this version.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {post.media.map((media) => (
-                      <div key={media.id} className="text-tiny text-text-tertiary">
-                        {media.media_type === "image" ? "🖼️" : "🎥"} {media.file_name || "media"}
+                      <div key={media.id} className="text-tiny text-text-tertiary min-w-0">
+                        <MediaAsset
+                          src={media.media_url}
+                          type={media.media_type}
+                          alt={media.file_name || "Existing media"}
+                          className="w-full h-40 object-contain rounded-lg"
+                        />
+                        <p className="truncate mt-1">{media.file_name || "media"}</p>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
               <MultiMediaUpload
+                files={mediaFiles}
                 onUploadComplete={(files) => {
                   setMediaFiles(files);
-                  toast.success(`${files.length} new file${files.length > 1 ? "s" : ""} uploaded`);
+                  setError(null);
                 }}
                 onUploadError={(uploadError) => {
                   setError(uploadError);
                   toast.error(uploadError);
                 }}
-                maxFiles={10}
+                maxFiles={Math.max(0, MAX_MEDIA_FILES - (post.media?.length || 0))}
+                disabled={isSaving}
+                onUploadStateChange={setIsMediaUploading}
               />
               {mediaFiles.length > 0 && (
                 <p className="text-tiny text-text-tertiary mt-2">
@@ -304,13 +345,18 @@ export default function EditPostPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => router.push("/creator/studio/post/list")}
-                disabled={isSaving}
+                onClick={() => void handleCancel()}
+                disabled={isSaving || isMediaUploading}
                 className="flex-1 border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="default" disabled={isSaving} className="flex-1">
+              <Button
+                type="submit"
+                variant="default"
+                disabled={isSaving || isMediaUploading}
+                className="flex-1"
+              >
                 {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             </div>
