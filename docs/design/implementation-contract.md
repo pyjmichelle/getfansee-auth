@@ -1,12 +1,19 @@
 # GetFanSee November implementation contract
 
-Version: 0.1, 2026-11-14. This is an implementation inventory against checkout `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`. It is not approval of pending business policy, proof of deployed schema, or acceptance of all 35 designs.
+Version: 0.2, 2026-11-26. The page matrix remains the implementation inventory originally assessed against `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`; the recovery and delivery updates below supersede its old source-availability statements. It is not approval of pending business policy or acceptance of all 35 designs.
 
 ## Authority and preserved boundaries
 
 The original [HTML](getfansee_mockup_2026-11-05.html), [PRD](GetFanSee_PRD_v1_2026-11-05.md), original fragments and [handoff manifest](handoff-2026-11-06/manifest.json) are preserved. [Visual reference](DESIGN_V6_REFERENCE.md) and [field mapping](FIELD_AND_ROUTE_MAPPING.md) supplement them; their historical architecture claims must be checked against this checkout. [Browser inspection](browser-walkthrough.md) records source rendering, not product acceptance.
 
-Keep existing routes and safe redirects, Auth, roles, server media entitlement checks, orders, refunds, settlement and admin. Keep USD amounts in integer cents and present dollars. Do not rename them Peeks. Current migration files stop at 058; the reported 059–069 and 065 funded/earned separation are unavailable. Follow [Peeks economic draft](peeks-economy-contract-v0.md) and [ledger recovery gaps](../reports/ledger-recovery-gap.md); neither authorizes money release.
+Keep existing routes and safe redirects, Auth, roles, server media entitlement checks, orders, refunds, settlement and admin. Keep USD amounts in integer cents and present dollars. Do not rename them Peeks. Migrations 059–069, including 065 funded/earned separation, are now recovered byte-for-byte; see [source manifest](../reports/m0-restored-sources-2026-11-20.json). Source recovery is not production deployment or financial acceptance. The separately reviewed permission patch was explicitly authorized and applied only to isolated staging as `20261124065052`; see [M1 report](../reports/m1-public-profiles-2026-11-24.md). [Peeks economic draft](peeks-economy-contract-v0.md) remains unapproved policy; the [ledger recovery gaps](../reports/ledger-recovery-gap.md) describe historical recovery findings, not the current source inventory.
+
+## Verified delivery updates
+
+- M0 source/content recovery: `ec6e3736f9ab92622b8d9af076409bd1800813da`.
+- M1 public-field and consumer boundaries: product `81394d3078e968026692c7be5759e0e55d3162e9`, documented delivery `5ba3b26e305a350ffb42e5470f0b57add4956676`. Local fixture verification is not real Auth/Storage acceptance.
+- M2a Creator eligibility and visible failure recovery: product `54a381ee481e3f64ec465e37982a95e3402a3374`; see [scope and evidence](../reports/m2-eligibility-recovery-2026-11-26.md). This does not complete the media lifecycle, full KYC, design migration or all non-payment modules.
+- Real dual-account Auth/Storage remains BLOCKED pending secure bindings. Owner-backed-view advisor findings, leaked-password protection, old media bearer URLs, legacy client unlock state and later business/operations/legal gates remain explicit work; none is silently approved by this contract.
 
 Status below describes code availability: **Existing** = an entry point is present; **Partial** = related real capability exists but the November design or complete contract is unfinished; **New** = no matching closed-loop module found; **Decision** = policy must be settled before opening the capability. Existing does not mean live-service acceptance has passed.
 
