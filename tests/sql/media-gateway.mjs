@@ -42,6 +42,11 @@ INSERT INTO storage.objects(bucket_id,name) VALUES('media','${a}/old.jpg');`);
     await rejects("SELECT content,media_url FROM posts");
     await rejects("SELECT * FROM post_media");
     await rejects("SELECT * FROM media_uploads");
+    await rejects("SELECT * FROM media_upload_issuances");
+    await rejects("DELETE FROM media_upload_issuances");
+    await rejects(`INSERT INTO media_upload_issuances(owner_id,file_size) VALUES('${a}',1)`);
+    await rejects(`SELECT reserve_media_upload_issuance('${a}',1)`);
+    await rejects("SELECT prune_media_upload_issuances()");
     await rejects("INSERT INTO posts(creator_id,content,visibility) VALUES('"+a+"','bypass','free')");
     await rejects("UPDATE posts SET content='unreviewed'");
     await rejects("DELETE FROM posts");
@@ -81,6 +86,37 @@ SELECT commit_media_post('${a}','${post}','{}',ARRAY['${upload2}']::uuid[])`);
   await db.exec(`UPDATE profiles SET is_banned=true WHERE id='${a}'`);
   await rejects(`SELECT commit_media_post('${a}','${post}','{"content":"banned"}',ARRAY[]::uuid[])`);
   equal((await db.query(`SELECT content FROM posts WHERE id='${post}'`)).rows[0].content,"edited");
+  await db.exec(`UPDATE profiles SET is_banned=false,age_verified=true WHERE id='${a}'`);
+  for (let n=0; n<20; n++) equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',1) AS retry`)).rows[0].retry,0);
+  const limited = (await db.query(`SELECT reserve_media_upload_issuance('${a}',1) AS retry`)).rows[0].retry;
+  equal(limited > 0 && limited <= 3600,true);
+  // Abandonment deletes the ticket but never its independent issuance budget.
+  await db.exec(`INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type) VALUES('55555555-5555-4555-8555-555555555555','${a}','${a}/pending/55555555-5555-4555-8555-555555555555/source.jpg','cancel.jpg',1,'image/jpeg');
+DELETE FROM media_uploads WHERE id='55555555-5555-4555-8555-555555555555'`);
+  equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',1) AS retry`)).rows[0].retry > 0,true);
+  equal((await db.query(`SELECT reserve_media_upload_issuance('${b}',1) AS retry`)).rows[0].retry,0);
+  await rejects(`SELECT reserve_media_upload_issuance('${b}',0)`);
+  // An expired window releases only private technical counters.
+  await db.exec(`UPDATE media_upload_issuances SET issued_at=clock_timestamp()-interval '61 minutes' WHERE owner_id='${a}'`);
+  equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',209715200) AS retry`)).rows[0].retry,0);
+  for (let n=1; n<10; n++) equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',209715200) AS retry`)).rows[0].retry,0);
+  equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',50331648) AS retry`)).rows[0].retry,0);
+  equal((await db.query(`SELECT sum(file_size)::bigint AS n FROM media_upload_issuances WHERE owner_id='${a}'`)).rows[0].n,2147483648);
+  equal((await db.query(`SELECT reserve_media_upload_issuance('${a}',1) AS retry`)).rows[0].retry > 0,true);
+  // Pruning is explicit, bounded and touches no ticket/object/content rows.
+  await db.exec(`UPDATE media_upload_issuances SET issued_at=clock_timestamp()-interval '61 minutes' WHERE owner_id='${a}'`);
+  equal(Number((await db.query("SELECT prune_media_upload_issuances() AS n")).rows[0].n),11);
+  equal(Number((await db.query("SELECT prune_media_upload_issuances() AS n")).rows[0].n),0);
+  for (let n=0; n<18; n++) await db.exec(`SELECT reserve_media_upload_issuance('${a}',1)`);
+  // Native mode uses separate connections; PGlite queues calls and cannot prove lock scheduling.
+  const peers = db.connectSibling ? await Promise.all(Array.from({length:8},()=>db.connectSibling())) : Array(8).fill(db);
+  try {
+    if (db.connectSibling) await Promise.all(peers.map(peer=>peer.exec("SET ROLE service_role")));
+    const raced = await Promise.all(peers.map(peer=>peer.query(`SELECT reserve_media_upload_issuance('${a}',1) AS retry`)));
+    equal(raced.filter(result=>result.rows[0].retry===0).length,2);
+    equal((await db.query(`SELECT count(*)::int AS n FROM media_upload_issuances WHERE owner_id='${a}'`)).rows[0].n,20);
+  } finally { if (db.connectSibling) await Promise.all(peers.map(peer=>peer.close())); }
+  console.log(db.connectSibling ? "issuance race: 8 independent local DB connections" : "issuance race: 8 queued PGlite calls; native concurrency not established");
   await db.exec(`RESET ROLE; SET ROLE authenticated; SELECT id,title,visibility,price_cents FROM posts;`);
   checks++;
   console.log(`media gateway SQL: ${checks} assertions passed (synthetic local DB; not hosted Storage acceptance)`);

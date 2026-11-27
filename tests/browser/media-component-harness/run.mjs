@@ -238,6 +238,26 @@ const cases = [
     },
   ],
   [
+    "changed-source-after-failure",
+    "switch",
+    async (page, fixture, capture) => {
+      await expect(page.getByText("Media unavailable.")).toBeVisible();
+      assert.equal(await page.locator("img").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Retry media" }).count(), 0);
+      await capture("old-source-unavailable");
+      fixture.gatewayFails = 0;
+      await page.getByRole("button", { name: "Change media source" }).focus();
+      await page.keyboard.press("Enter");
+      const image = page.getByRole("img", { name: "Changing gateway PNG" });
+      await expect(image).toBeVisible();
+      await expect.poll(() => image.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+      assert.equal(await page.getByText("Media unavailable.").count(), 0);
+      assert.equal(fixture.requests.filter((r) => r.method === "GET").length, 2);
+      assert.equal(fixture.requests.at(-1).path, "/api/media/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+      await targets(page);
+    },
+  ],
+  [
     "empty-legacy-no-example-fallback",
     "fallback",
     async (page, fixture) => {
@@ -305,7 +325,7 @@ try {
         tickets: new Map(),
         completionFails: 0,
         deleteFails: 0,
-        gatewayFails: scenario === "gateway" ? 1 : 0,
+        gatewayFails: scenario === "gateway" || scenario === "switch" ? 1 : 0,
         external: [],
         pageErrors: [],
         sdkTransfers: [],

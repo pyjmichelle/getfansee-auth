@@ -19,9 +19,20 @@ export function MediaAsset({
   className?: string;
   interactive?: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const fresh = { src, type, failed: false, attempt: 0, loading: true };
+  const [state, setState] = useState(fresh);
+  // Reset before committing a changed resource, including non-interactive cards.
+  // Late events from a previous resource or retry must not poison the new one.
+  const current = state.src === src && state.type === type ? state : fresh;
+  if (current !== state) setState(current);
+  const { failed, attempt, loading } = current;
+  const update = (patch: Partial<Pick<typeof fresh, "failed" | "attempt" | "loading">>) => {
+    setState((previous) =>
+      previous.src === src && previous.type === type && previous.attempt === attempt
+        ? { ...previous, ...patch }
+        : previous
+    );
+  };
   // Only application gateways are valid media locators. Legacy URLs fail closed.
   const available = /^\/api\/media\/(?:uploads\/)?[0-9a-f-]+$/i.test(src);
   if (!available || failed) {
@@ -37,9 +48,7 @@ export function MediaAsset({
             variant="outline"
             className="min-h-[44px] mt-2"
             onClick={() => {
-              setAttempt((value) => value + 1);
-              setFailed(false);
-              setLoading(true);
+              update({ attempt: attempt + 1, failed: false, loading: true });
             }}
           >
             Retry media
@@ -57,8 +66,8 @@ export function MediaAsset({
         alt={alt}
         className={className}
         loading="lazy"
-        onLoad={() => setLoading(false)}
-        onError={() => setFailed(true)}
+        onLoad={() => update({ loading: false })}
+        onError={() => update({ failed: true, loading: false })}
       />
     ) : (
       <video
@@ -69,8 +78,8 @@ export function MediaAsset({
         preload="metadata"
         className={className}
         aria-label={alt}
-        onLoadedMetadata={() => setLoading(false)}
-        onError={() => setFailed(true)}
+        onLoadedMetadata={() => update({ loading: false })}
+        onError={() => update({ failed: true, loading: false })}
       >
         Your browser does not support video playback.
       </video>

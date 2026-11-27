@@ -385,6 +385,7 @@ export function HomeFeedClient({
   initialUnlockedStates,
   currentUser,
 }: HomeFeedClientProps) {
+  const router = useRouter();
   const { addUnlockedPost, isUnlocked: isUnlockedGlobal } = useUnlock();
   const [activeFeedTab, setActiveFeedTab] = useState<"for-you" | "following">("for-you");
   // Server refreshes must replace a failed/empty feed with the recovered data.
@@ -473,7 +474,8 @@ export function HomeFeedClient({
   const handlePaywallSuccess = (postId: string) => {
     addUnlockedPost(postId);
     setPaywallPost(null);
-    toast.success("Content unlocked!");
+    router.refresh();
+    toast.success("Access updated. Refreshing content…");
   };
 
   // Called when user clicks Follow/Following on a post card or suggested creator.
@@ -655,7 +657,10 @@ export function HomeFeedClient({
                 <PostCard
                   key={post.id}
                   post={post}
-                  isUnlocked={postViewStates.get(post.id) || isUnlockedGlobal(post.id)}
+                  isUnlocked={
+                    post.is_locked !== true &&
+                    (postViewStates.get(post.id) ?? isUnlockedGlobal(post.id))
+                  }
                   onUnlock={() => handleUnlock(post)}
                   onShare={() => handleShare(post)}
                   onTip={(postId, creatorId, creatorName) =>

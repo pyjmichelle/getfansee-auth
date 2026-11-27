@@ -41,7 +41,7 @@ export async function GET(request: NextRequest, { params }: Context) {
     const { user } = await requireMediaViewer(request, true);
     const row = await getOwnerUpload((await params).id, user.id);
     if (row.state !== "ready") throw denied();
-    return await streamPrivateMedia(request, row.object_path, row.mime_type);
+    return await streamPrivateMedia(request, row.object_path, row.mime_type, row.file_size);
   } catch (error) {
     return mediaError(error);
   }

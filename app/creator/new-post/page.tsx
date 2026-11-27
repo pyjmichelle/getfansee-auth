@@ -558,15 +558,11 @@ export default function NewPostPage() {
                       ))}
                     </div>
 
-                    {/* Earnings Preview */}
                     {formData.price && parseFloat(formData.price) >= 1.0 && (
                       <div className="mt-4 p-3 bg-success/10 border border-success/20 rounded-xl">
-                        <div className="flex items-center justify-between text-small">
-                          <span className="text-text-tertiary">You&apos;ll earn:</span>
-                          <span className="font-bold text-success">
-                            ${(parseFloat(formData.price) * 0.8).toFixed(2)}
-                          </span>
-                        </div>
+                        <p className="text-small text-text-tertiary">
+                          Net earnings depend on the applicable platform fee and adjustments.
+                        </p>
                       </div>
                     )}
                   </div>

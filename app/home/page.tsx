@@ -51,7 +51,13 @@ export default async function HomePage() {
   // 先处理不需要异步检查的 posts（creator 本人和免费内容）
   const postsToCheck: Array<{ post: Post; index: number }> = [];
   posts.forEach((post, index) => {
-    // Creator 本人永远可见
+    // The server projection can deny even an owner's paid content. Never
+    // replace an explicit locked DTO with the broad owner shortcut below.
+    if (post.is_locked === true) {
+      unlockedStates.set(post.id, false);
+      return;
+    }
+    // 保留服务端未锁定内容的 Creator 本人访问
     if (post.creator_id === user.id) {
       unlockedStates.set(post.id, true);
     } else if (post.visibility === "free") {

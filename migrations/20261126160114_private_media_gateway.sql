@@ -97,4 +97,49 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.commit_media_post(uuid,uuid,jsonb,uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_media_post(uuid,uuid,jsonb,uuid[]) TO service_role;
+-- Conservative technical anti-abuse defaults, not a paid plan or billing allowance.
+-- No upload FK: cancelling/deleting a ticket must not refund a still-live provider capability.
+CREATE TABLE public.media_upload_issuances (
+  owner_id uuid NOT NULL REFERENCES public.profiles(id),
+  issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  file_size bigint NOT NULL CHECK (file_size > 0 AND file_size <= 209715200)
+);
+CREATE INDEX media_upload_issuances_owner_time_idx ON public.media_upload_issuances(owner_id, issued_at);
+CREATE INDEX media_upload_issuances_time_idx ON public.media_upload_issuances(issued_at);
+ALTER TABLE public.media_upload_issuances ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.media_upload_issuances FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.media_upload_issuances TO service_role;
+-- Lock a stable owner row before reading or reserving budgets: shared across all instances.
+CREATE FUNCTION public.reserve_media_upload_issuance(p_owner uuid, p_size bigint)
+RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE v_now timestamptz; v_count bigint; v_bytes bigint; v_latest timestamptz;
+BEGIN
+  PERFORM 1 FROM public.profiles WHERE id = p_owner AND role = 'creator' AND is_banned IS FALSE FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'creator unavailable'; END IF;
+  IF p_size IS NULL OR p_size <= 0 OR p_size > 209715200 THEN RAISE EXCEPTION 'invalid media size'; END IF;
+  v_now := clock_timestamp();
+  -- Only expired technical counters; never uploads, attachments, or Storage objects.
+  DELETE FROM public.media_upload_issuances WHERE owner_id = p_owner AND issued_at <= v_now - interval '1 hour';
+  SELECT count(*), coalesce(sum(file_size),0), max(issued_at) INTO v_count,v_bytes,v_latest
+    FROM public.media_upload_issuances WHERE owner_id = p_owner;
+  IF v_count >= 20 OR v_bytes + p_size > 2147483648 THEN
+    RETURN greatest(1,ceil(extract(epoch FROM v_latest + interval '1 hour' - v_now))::integer);
+  END IF;
+  INSERT INTO public.media_upload_issuances(owner_id,issued_at,file_size) VALUES(p_owner,v_now,p_size);
+  RETURN 0;
+END $$;
+REVOKE ALL ON FUNCTION public.reserve_media_upload_issuance(uuid,bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reserve_media_upload_issuance(uuid,bigint) TO service_role;
+-- Explicit, bounded service-only housekeeping. It removes no media or customer content.
+CREATE FUNCTION public.prune_media_upload_issuances()
+RETURNS bigint LANGUAGE sql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+  WITH expired AS (
+    SELECT ctid FROM public.media_upload_issuances WHERE issued_at <= clock_timestamp() - interval '1 hour'
+      ORDER BY issued_at LIMIT 10000 FOR UPDATE SKIP LOCKED
+  ), removed AS (
+    DELETE FROM public.media_upload_issuances WHERE ctid IN (SELECT ctid FROM expired) RETURNING 1
+  ) SELECT count(*) FROM removed
+$$;
+REVOKE ALL ON FUNCTION public.prune_media_upload_issuances() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.prune_media_upload_issuances() TO service_role;
 COMMIT;

@@ -108,10 +108,21 @@ describe("HomePage uses only the actual feed", () => {
       { id: "paid", creator_id: "creator", visibility: "ppv", content: "", is_locked: true },
     ];
     mocks.listFeed.mockResolvedValue(posts);
+    mocks.canViewPost.mockResolvedValue(true);
     const view = await HomePage();
     expect(view.props.initialPosts).toEqual(posts);
     expect(view.props.initialUnlockedStates.get("free")).toBe(true);
     expect(view.props.initialUnlockedStates.get("paid")).toBe(false);
-    expect(mocks.canViewPost).toHaveBeenCalledExactlyOnceWith("paid", "creator");
+    expect(mocks.canViewPost).not.toHaveBeenCalled();
+  });
+
+  it("checks legacy paid projections without an explicit lock and fails closed", async () => {
+    mocks.listFeed.mockResolvedValue([
+      { id: "legacy", creator_id: "creator", visibility: "ppv", content: "" },
+    ]);
+    mocks.canViewPost.mockResolvedValue(false);
+    const view = await HomePage();
+    expect(view.props.initialUnlockedStates.get("legacy")).toBe(false);
+    expect(mocks.canViewPost).toHaveBeenCalledExactlyOnceWith("legacy", "creator");
   });
 });

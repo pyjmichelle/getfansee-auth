@@ -97,8 +97,18 @@ export function sanitizePostForViewer<
 
 export async function getPostAccessMap(
   posts: Array<{ id: string; creator_id?: string; visibility?: string }>,
-  userId: string | null
+  userId: string | null,
+  liveViewer?: Awaited<ReturnType<typeof requireMediaViewer>>
 ): Promise<Map<string, boolean>> {
+  // The optional context comes only from the server's live profile lookup, never a client age flag.
+  const hasOwnedPaid =
+    !!userId && posts.some((post) => post.creator_id === userId && post.visibility !== "free");
+  const viewer = hasOwnedPaid ? (liveViewer ?? (await requireMediaViewer())) : undefined;
+  const ownerPaidAllowed =
+    viewer?.user.id === userId &&
+    viewer?.profile.role === "creator" &&
+    viewer?.profile.is_banned === false &&
+    viewer?.profile.age_verified === true;
   const gated = posts.filter((post) => post.creator_id !== userId && post.visibility !== "free");
   const [subscriptions, purchases] = await Promise.all([
     batchCheckSubscriptions(
@@ -124,10 +134,11 @@ export async function getPostAccessMap(
   return new Map(
     posts.map((post) => [
       post.id,
-      (!!userId && post.creator_id === userId) ||
-        post.visibility === "free" ||
-        (post.visibility === "subscribers" && !!subscriptions.get(post.creator_id ?? "")) ||
-        (post.visibility === "ppv" && !!purchases.get(post.id)),
+      post.visibility === "free" ||
+        (!!userId && post.creator_id === userId
+          ? ownerPaidAllowed && (post.visibility === "subscribers" || post.visibility === "ppv")
+          : (post.visibility === "subscribers" && !!subscriptions.get(post.creator_id ?? "")) ||
+            (post.visibility === "ppv" && !!purchases.get(post.id))),
     ])
   );
 }
@@ -230,7 +241,8 @@ export async function listCreatorPosts(
   try {
     // Use admin client to bypass RLS — creator profile pages must show all
     // posts (with lock overlays) even to fans who haven't subscribed/purchased.
-    const { user } = await requireMediaViewer();
+    const liveViewer = await requireMediaViewer();
+    const { user } = liveViewer;
     const supabase = getSupabaseAdminClient();
     // 如果没有提供访客国家，尝试从 headers 获取
     if (visitorCountry === undefined) {
@@ -309,7 +321,7 @@ export async function listCreatorPosts(
       });
     }
 
-    const access = await getPostAccessMap(posts, user?.id ?? null);
+    const access = await getPostAccessMap(posts, user?.id ?? null, liveViewer);
     return posts.map((post) => sanitizePostForViewer(post, access.get(post.id) === true));
   } catch (err) {
     if (err instanceof CreatorEligibilityLookupError || err instanceof HttpError) throw err;
@@ -325,7 +337,8 @@ export async function listCreatorPosts(
  */
 export async function getPost(postId: string): Promise<Post | null> {
   try {
-    const { user } = await requireMediaViewer(undefined, true);
+    const liveViewer = await requireMediaViewer(undefined, true);
+    const { user } = liveViewer;
     const supabase = getSupabaseAdminClient();
     const { data, error } = await supabase
       .from("posts")
@@ -372,7 +385,8 @@ export async function getPost(postId: string): Promise<Post | null> {
       post.media = media;
     }
 
-    return post;
+    const access = await getPostAccessMap([post], user.id, liveViewer);
+    return sanitizePostForViewer(post, access.get(post.id) === true);
   } catch (err) {
     console.error("[posts] getPost exception:", err);
     return null;
@@ -396,7 +410,8 @@ export async function listFeed(
     // policy (migration 013/033) would otherwise hide any subscribers/PPV post
     // from fans who haven't yet subscribed or purchased, making the feed empty.
     // Application-level access control (canViewPost) is applied separately.
-    const { user } = await requireMediaViewer();
+    const liveViewer = await requireMediaViewer();
+    const { user } = liveViewer;
     const adminSupabase = getSupabaseAdminClient();
     const userId = user?.id || null;
 
@@ -479,7 +494,7 @@ export async function listFeed(
     // 批量检查权限（订阅和购买状态）- 使用批量查询避免 N+1 问题
     // 注意：这些函数已在文件顶部导入，因为 listFeed 只在服务端使用
     const postIds = filteredData.map((p) => p.id);
-    const canViewMap = await getPostAccessMap(filteredData, userId);
+    const canViewMap = await getPostAccessMap(filteredData, userId, liveViewer);
 
     // Which of these posts has the current user already liked? Without this,
     // the like button always renders unliked on load even after a real

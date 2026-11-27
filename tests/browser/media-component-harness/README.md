@@ -29,6 +29,7 @@ The report starts at `NOTRUN`; compile-only never claims browser success. Browse
 5. Empty attachments and legacy external URL show explicit absence/unavailable, with no example image or fallback request.
 6. Eleven small PNGs reject before transport; ten complete sequentially, publish one parent state update and disable further selection.
 7. Invalid MIME rejects before transport and leaves selection enabled.
+8. A failed non-interactive gateway asset can switch to a new source and load without stale failure state.
 
 Visible upload/remove/retry/unlock buttons are measured at least 44 × 44 px where present. Cases also reject horizontal overflow, browser page errors, and unexpected network requests. Screenshots/HTML preserve intermediate completion/DELETE/gateway failure and pending-completion states as well as final outcomes. This does not test large object transfer, real MIME sniffing, video playback, gateway authorization, post publication or persistence; backend/unit and secure dual-account browser evidence are separate gates.
 

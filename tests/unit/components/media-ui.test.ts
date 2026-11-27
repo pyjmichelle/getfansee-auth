@@ -191,4 +191,26 @@ describe("private gateway rendering", () => {
     expect(recoveredImage.props.src).toBe(media.url);
     expect(recoveredImage.key).not.toBe(image.key);
   });
+
+  it("resets a failed resource when src changes and ignores late events from the previous src", () => {
+    harness.cursor = 0;
+    const first = MediaAsset({ src: media.url, type: "image", alt: "first", interactive: false });
+    const oldImage = find(first, (node) => node.type === "img")!;
+    (oldImage.props.onError as () => void)();
+    harness.cursor = 0;
+    const failed = MediaAsset({ src: media.url, type: "image", alt: "first", interactive: false });
+    expect(find(failed, (node) => node.type === "img")).toBeUndefined();
+
+    const nextUrl = "/api/media/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    harness.cursor = 0;
+    const next = MediaAsset({ src: nextUrl, type: "image", alt: "next", interactive: false });
+    const nextImage = find(next, (node) => node.type === "img")!;
+    expect(nextImage.props.src).toBe(nextUrl);
+    (nextImage.props.onLoad as () => void)();
+    (oldImage.props.onError as () => void)();
+    harness.cursor = 0;
+    const loaded = MediaAsset({ src: nextUrl, type: "image", alt: "next", interactive: false });
+    expect(find(loaded, (node) => node.type === "img")?.props.src).toBe(nextUrl);
+    expect(loaded.props["aria-busy"]).toBe(false);
+  });
 });

@@ -183,4 +183,31 @@ describe("append-only edit contract", () => {
     expect(html).toContain("Not authorized to edit this post");
     expect(html).not.toContain("Save Changes");
   });
+
+  it("does not open an empty editor for an owner whose paid projection is locked", async () => {
+    harness.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        canView: false,
+        post: {
+          id: "post-id",
+          creator_id: "creator-id",
+          visibility: "ppv",
+          content: "",
+          is_locked: true,
+          media: [],
+        },
+      }),
+    });
+    render();
+    harness.effect?.();
+    await tick();
+    const view = render();
+    const html = renderToStaticMarkup(view);
+    expect(html).toContain("Verification is required to edit this paid content.");
+    expect(html).toContain('aria-label="Post editing unavailable"');
+    expect(html).not.toContain("Save Changes");
+    expect(find(view, (node) => node.type === "form")).toBeUndefined();
+    expect(harness.fetch).toHaveBeenCalledOnce();
+  });
 });

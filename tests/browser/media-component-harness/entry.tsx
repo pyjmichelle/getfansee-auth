@@ -5,6 +5,7 @@ import { MultiMediaUpload } from "@/components/multi-media-upload";
 import { MediaAsset, MediaDisplay } from "@/components/media-display";
 import type { MediaFile } from "@/lib/media-contract";
 import type { Post } from "@/lib/types";
+import { Button } from "@/components/ui/button";
 
 const scenario = new URLSearchParams(location.search).get("scenario") || "upload";
 const gateway = "/api/media/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
@@ -20,6 +21,7 @@ function Harness() {
   const [busy, setBusy] = useState(false);
   const [callbacks, setCallbacks] = useState(0);
   const [unlocks, setUnlocks] = useState(0);
+  const [assetSource, setAssetSource] = useState(gateway);
   return (
     <main style={{ maxWidth: 900, margin: "0 auto", padding: 20 }}>
       <h1>Browser component test — API + SDK transport fixtures</h1>
@@ -37,6 +39,21 @@ function Harness() {
           />
         ) : scenario === "gateway" ? (
           <MediaAsset src={gateway} type="image" alt="Synthetic gateway PNG" />
+        ) : scenario === "switch" ? (
+          <>
+            <MediaAsset
+              src={assetSource}
+              type="image"
+              alt="Changing gateway PNG"
+              interactive={false}
+            />
+            <Button
+              className="min-h-[44px]"
+              onClick={() => setAssetSource("/api/media/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")}
+            >
+              Change media source
+            </Button>
+          </>
         ) : scenario === "locked" ? (
           <MediaDisplay
             post={post}

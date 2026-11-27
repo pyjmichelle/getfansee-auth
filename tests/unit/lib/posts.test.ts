@@ -124,4 +124,40 @@ describe("posts.ts", () => {
     expect(posts).toHaveLength(1);
     expect(posts[0].id).toBe("p1");
   });
+  it("rejects completion metadata mismatch before create or append can bind", async () => {
+    const { getOwnerUpload, verifyStoredUpload } = await import("@/lib/media-server");
+    const { createPost, updatePost } = await import("@/lib/posts");
+    const id = "22222222-2222-4222-8222-222222222222";
+    vi.mocked(getOwnerUpload).mockResolvedValue({
+      id,
+      owner_id: "creator-1",
+      storage_bucket: "media",
+      object_path: "private",
+      file_name: "a.jpg",
+      file_size: 5,
+      mime_type: "image/jpeg",
+      state: "ready",
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+    });
+    vi.mocked(verifyStoredUpload).mockRejectedValueOnce(
+      new Error("Uploaded file metadata does not match")
+    );
+    vi.mocked(verifyStoredUpload).mockRejectedValueOnce(
+      new Error("Uploaded file metadata does not match")
+    );
+    const mediaFiles = [
+      {
+        uploadId: id,
+        url: `/api/media/uploads/${id}`,
+        type: "image" as const,
+        fileName: "a.jpg",
+        fileSize: 5,
+        mimeType: "image/jpeg",
+      },
+    ];
+    const result = await createPost({ content: "content", visibility: "free", mediaFiles });
+    expect(result.success).toBe(false);
+    await expect(updatePost("post-1", { mediaFiles })).rejects.toThrow("metadata does not match");
+    expect(mockSupabase.rpc).not.toHaveBeenCalled();
+  });
 });

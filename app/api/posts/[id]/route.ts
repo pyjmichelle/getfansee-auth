@@ -1,5 +1,5 @@
 import { privateMediaJson } from "@/lib/media-response";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { HttpError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
@@ -19,7 +19,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const resolvedParams = await params;
     const postId = resolvedParams.id;
 
-    const { user } = await requireMediaViewer(_request);
+    const liveViewer = await requireMediaViewer(_request);
+    const { user } = liveViewer;
 
     if (!user) {
       return privateMediaJson({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -90,7 +91,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
           visibility: post.visibility as string,
         },
       ],
-      user.id
+      user.id,
+      liveViewer
     );
     const canView = access.get(postId) === true;
     post.media = await getPostMedia(postId);

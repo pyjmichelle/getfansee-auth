@@ -90,6 +90,10 @@ export default function EditPostPage() {
           setError("Not authorized to edit this post");
           return;
         }
+        if (data.canView === false || postData.is_locked === true) {
+          setError("Verification is required to edit this paid content.");
+          return;
+        }
         setPost(postData);
         setFormData({
           title: postData.title || "",
@@ -190,11 +194,13 @@ export default function EditPostPage() {
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="2xl">
         <div className="section-block py-6">
-          <div className="card-block p-6">
+          <div className="card-block p-6" role="alert" aria-label="Post editing unavailable">
             <div className="text-center">
               <h1 className="text-2xl font-bold text-text-primary mb-4">Error</h1>
               <p className="text-text-secondary mb-6">{error}</p>
-              <Button onClick={() => router.push("/creator/studio/post/list")}>Back to List</Button>
+              <Button className="min-h-11" onClick={() => router.push("/creator/studio/post/list")}>
+                Back to List
+              </Button>
             </div>
           </div>
         </div>
