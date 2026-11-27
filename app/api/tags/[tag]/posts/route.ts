@@ -1,3 +1,4 @@
+import { privateMediaJson } from "@/lib/media-response";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { getEligibleCreatorProfiles, getPostAccessMap, sanitizePostForViewer } from "@/lib/posts";
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { user } = await requireMediaViewer(request);
     if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+      return privateMediaJson({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
     const { tag } = await params;
@@ -23,10 +24,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     try {
       decodedTag = decodeURIComponent(tag);
     } catch {
-      return NextResponse.json({ success: false, error: "Invalid tag" }, { status: 400 });
+      return privateMediaJson({ success: false, error: "Invalid tag" }, { status: 400 });
     }
     if (!decodedTag || decodedTag.length > 100) {
-      return NextResponse.json({ success: false, error: "Invalid tag" }, { status: 400 });
+      return privateMediaJson({ success: false, error: "Invalid tag" }, { status: 400 });
     }
 
     const supabase = await createClient();
@@ -39,13 +40,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .maybeSingle();
 
     if (tagError) {
-      return NextResponse.json(
+      return privateMediaJson(
         { success: false, error: "Tags temporarily unavailable" },
         { status: 503 }
       );
     }
     if (!tagData) {
-      return NextResponse.json({
+      return privateMediaJson({
         success: true,
         tag: { name: decodedTag, category: "content" },
         posts: [],
@@ -60,11 +61,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     if (postTagsError) {
       console.error("[api/tags/[tag]/posts] post_tags error:", postTagsError);
-      return NextResponse.json({ success: false, error: "Failed to fetch posts" }, { status: 500 });
+      return privateMediaJson({ success: false, error: "Failed to fetch posts" }, { status: 500 });
     }
 
     if (!postTags || postTags.length === 0) {
-      return NextResponse.json({ success: true, tag: tagData, posts: [] });
+      return privateMediaJson({ success: true, tag: tagData, posts: [] });
     }
 
     const postIds = postTags.map((pt) => pt.post_id);
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     if (postsError) {
       console.error("[api/tags/[tag]/posts] posts error:", postsError);
-      return NextResponse.json({ success: false, error: "Failed to fetch posts" }, { status: 500 });
+      return privateMediaJson({ success: false, error: "Failed to fetch posts" }, { status: 500 });
     }
 
     const creators = await getEligibleCreatorProfiles((posts ?? []).map((post) => post.creator_id));
@@ -93,7 +94,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     });
     const access = await getPostAccessMap(visiblePosts, user.id);
     const media = await getPostsMedia(visiblePosts.map((post) => post.id));
-    return NextResponse.json(
+    return privateMediaJson(
       {
         success: true,
         tag: tagData,
@@ -121,7 +122,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   } catch (err: unknown) {
     if (err instanceof HttpError) return mediaError(err);
     console.error("[api/tags/[tag]/posts] Exception:", err);
-    return NextResponse.json(
+    return privateMediaJson(
       { success: false, error: "Posts temporarily unavailable" },
       { status: 503 }
     );

@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   error: null as unknown,
   fail: "",
   entitled: false,
+  ageVerified: true,
   rows: {} as Record<string, Record<string, unknown>[]>,
   calls: [] as { table: string; fields: string; filters: [string, unknown][] }[],
 }));
@@ -81,7 +82,10 @@ function client() {
 vi.mock("@/lib/media-server", () => ({
   requireMediaViewer: async () => {
     if (state.error) throw state.error;
-    return { user: { id: state.userId }, profile: { role: "creator", age_verified: true } };
+    return {
+      user: { id: state.userId },
+      profile: { role: "creator", age_verified: state.ageVerified },
+    };
   },
 }));
 vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: client }));
@@ -132,6 +136,7 @@ describe("media reader service boundaries", () => {
     state.userId = "fan";
     state.fail = "";
     state.entitled = false;
+    state.ageVerified = true;
     state.calls = [];
     state.rows = { posts: [post("paid")], public_creator_profiles: [] };
   });
@@ -160,6 +165,25 @@ describe("media reader service boundaries", () => {
     state.entitled = true;
     const res = await search(request("/api/search?q=secret&type=posts"));
     expect((await res.json()).posts[0].content).toBe("secret keyword");
+  });
+
+  it("preserves an entitled buyer's paid search without imposing Creator KYC", async () => {
+    state.entitled = true;
+    state.ageVerified = false;
+    const res = await search(request("/api/search?q=secret&type=posts"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.posts).toHaveLength(1);
+    expect(body.posts[0].content).toBe("secret keyword");
+    expect(JSON.stringify(body)).not.toContain("token-secret");
+  });
+
+  it("retains the Creator KYC condition for the owner's paid body search", async () => {
+    state.userId = "owner";
+    state.ageVerified = false;
+    const res = await search(request("/api/search?q=secret&type=posts"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).posts).toEqual([]);
   });
   it.each([
     new HttpError(403, "FORBIDDEN_BANNED", "Account is banned"),

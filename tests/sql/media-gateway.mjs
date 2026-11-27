@@ -26,10 +26,12 @@ CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_s
 CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON ALL TABLES IN SCHEMA public,storage TO authenticated,service_role;
+GRANT SELECT(content), UPDATE(title) ON posts TO authenticated;
 INSERT INTO profiles VALUES('${a}','creator',false,true),('${b}','creator',false,true);
 `);
   await db.exec(readFileSync("migrations/009_phase3_storage.sql", "utf8"));
   await db.exec(readFileSync("migrations/029_create_storage_buckets.sql", "utf8"));
+  await db.exec("CREATE POLICY extra_permissive_media ON storage.objects FOR ALL TO authenticated USING(true) WITH CHECK(true)");
   await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${a}',false);
 INSERT INTO storage.objects(bucket_id,name) VALUES('media','${a}/old.jpg');`);
   equal((await db.query("SELECT count(*)::int AS n FROM storage.objects")).rows[0].n, 1);
@@ -48,6 +50,8 @@ INSERT INTO storage.objects(bucket_id,name) VALUES('media','${a}/old.jpg');`);
       equal((await db.query("SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id='media'")).rows[0].n, 0);
       await rejects(`INSERT INTO storage.objects(bucket_id,name) VALUES('media','${a}/new.jpg')`);
       await db.exec("DELETE FROM storage.objects WHERE bucket_id='media'");
+      await db.exec(`INSERT INTO storage.objects(bucket_id,name) VALUES('avatars','${a}/avatar.jpg')`);
+      equal((await db.query("SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id='avatars'")).rows[0].n,1);
     }
     await db.exec("RESET ROLE");
   }
@@ -56,6 +60,8 @@ INSERT INTO storage.objects(bucket_id,name) VALUES('media','${a}/old.jpg');`);
 INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type,state) VALUES('${upload}','${a}','${a}/pending/${upload}/source.jpg','a.jpg',20971520,'image/jpeg','ready');`);
   await rejects(`INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type) VALUES('${upload2}','${a}','${a}/pending/${upload2}/source.mp4','huge.mp4',209715201,'video/mp4')`);
   await rejects(`SELECT commit_media_post('${b}',NULL,'{"content":"cross-owner","visibility":"free"}',ARRAY['${upload}']::uuid[])`);
+  await rejects(`INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type) VALUES('${upload2}','${a}','${a}/pending/${upload2}/source.jpg','huge.jpg',20971521,'image/jpeg')`);
+  await rejects(`SELECT commit_media_post('${a}',NULL,'{"content":"too many","visibility":"free"}',array_fill('${upload2}'::uuid,ARRAY[11]))`);
   equal((await db.query("SELECT count(*)::int AS n FROM posts")).rows[0].n,0);
   const post = (await db.query(`SELECT commit_media_post('${a}',NULL,'{"content":"real","visibility":"free"}',ARRAY['${upload}']::uuid[]) AS id`)).rows[0].id;
   equal((await db.query(`SELECT state FROM media_uploads WHERE id='${upload}'`)).rows[0].state,"attached");
@@ -64,6 +70,14 @@ INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type,
   await db.exec(`UPDATE posts SET review_status='approved' WHERE id='${post}'; SELECT commit_media_post('${a}','${post}','{"content":"edited"}',ARRAY[]::uuid[])`);
   equal((await db.query(`SELECT content,review_status FROM posts WHERE id='${post}'`)).rows[0],{content:"edited",review_status:"pending"});
   equal((await db.query(`SELECT count(*)::int AS n FROM post_media WHERE post_id='${post}'`)).rows[0].n,1);
+  await db.exec(`INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type,state) VALUES('${upload2}','${a}','${a}/pending/${upload2}/source.mp4','limit.mp4',209715200,'video/mp4','ready');
+SELECT commit_media_post('${a}','${post}','{}',ARRAY['${upload2}']::uuid[])`);
+  equal((await db.query(`SELECT sort_order FROM post_media WHERE post_id='${post}' ORDER BY sort_order`)).rows.map(r=>r.sort_order),[0,1]);
+  await rejects(`SELECT commit_media_post('${a}','${post}','{"content":"must rollback"}',ARRAY['55555555-5555-4555-8555-555555555555']::uuid[])`);
+  equal((await db.query(`SELECT content FROM posts WHERE id='${post}'`)).rows[0].content,"edited");
+  await db.exec(`UPDATE profiles SET age_verified=false WHERE id='${a}'`);
+  await rejects(`SELECT commit_media_post('${a}',NULL,'{"content":"unverified paid","visibility":"ppv","price_cents":100}',ARRAY[]::uuid[])`);
+  equal((await db.query(`SELECT count(*)::int AS n FROM posts`)).rows[0].n,1);
   await db.exec(`UPDATE profiles SET is_banned=true WHERE id='${a}'`);
   await rejects(`SELECT commit_media_post('${a}','${post}','{"content":"banned"}',ARRAY[]::uuid[])`);
   equal((await db.query(`SELECT content FROM posts WHERE id='${post}'`)).rows[0].content,"edited");

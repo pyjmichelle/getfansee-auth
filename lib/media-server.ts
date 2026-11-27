@@ -1,5 +1,5 @@
 import "server-only";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getCurrentUser } from "./auth-server";
 import { getSupabaseAdminClient } from "./supabase-admin";
 import { HttpError } from "./http-errors";
@@ -22,21 +22,8 @@ import {
   type MediaFile,
 } from "./media-contract";
 
-export const PRIVATE_MEDIA_HEADERS = {
-  "Cache-Control": "private, no-store, max-age=0",
-  Vary: "Cookie",
-  "X-Content-Type-Options": "nosniff",
-};
-export const unavailable = () =>
-  new HttpError(503, "MEDIA_UNAVAILABLE", "Media temporarily unavailable");
-export const denied = () => new HttpError(404, "MEDIA_NOT_FOUND", "Media unavailable");
-export function mediaError(error: unknown): NextResponse {
-  const safe = error instanceof HttpError ? error : unavailable();
-  return NextResponse.json(
-    { success: false, error: safe.message, code: safe.code },
-    { status: safe.status, headers: PRIVATE_MEDIA_HEADERS }
-  );
-}
+import { PRIVATE_MEDIA_HEADERS, unavailable, denied } from "./media-response";
+export { PRIVATE_MEDIA_HEADERS, unavailable, denied, mediaError } from "./media-response";
 export async function enforceMediaCompliance(request: NextRequest): Promise<void> {
   const jurisdiction = getRequestJurisdiction(request.headers);
   if (jurisdiction.tier === "blocked")
@@ -54,18 +41,23 @@ export async function enforceMediaCompliance(request: NextRequest): Promise<void
   }
 }
 export async function requireMediaViewer(request?: NextRequest, creatorOnly = false) {
-  if (request) await enforceMediaCompliance(request);
-  const user = await getCurrentUser();
-  if (!user) throw new HttpError(401, "UNAUTHORIZED", "Authentication required");
-  const { data: profile, error } = await getSupabaseAdminClient()
-    .from("profiles")
-    .select("id, role, is_banned, age_verified")
-    .eq("id", user.id)
-    .single();
-  if (error) throw unavailable();
-  if (!profile || profile.is_banned !== false || (creatorOnly && profile.role !== "creator"))
-    throw denied();
-  return { user, profile };
+  try {
+    if (request) await enforceMediaCompliance(request);
+    const user = await getCurrentUser();
+    if (!user) throw new HttpError(401, "UNAUTHORIZED", "Authentication required");
+    const { data: profile, error } = await getSupabaseAdminClient()
+      .from("profiles")
+      .select("id, role, is_banned, age_verified")
+      .eq("id", user.id)
+      .single();
+    if (error) throw unavailable();
+    if (!profile || profile.is_banned !== false || (creatorOnly && profile.role !== "creator"))
+      throw denied();
+    return { user, profile };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw unavailable();
+  }
 }
 export type UploadRow = {
   id: string;
@@ -186,8 +178,61 @@ export async function authorizeAttachedMedia(id: string, request: NextRequest) {
   }
   return { path: media.object_path as string, mime: media.mime_type as string };
 }
+type ByteRange = { start?: number; end?: number; suffix?: number };
+function safeByteInteger(value: string): number | null {
+  if (!/^\d{1,16}$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : null;
+}
+function parseRange(value: string): ByteRange | null {
+  if (value.length > 40) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!match || (!match[1] && !match[2])) return null;
+  if (!match[1]) {
+    const suffix = safeByteInteger(match[2]);
+    return suffix !== null && suffix > 0 ? { suffix } : null;
+  }
+  const start = safeByteInteger(match[1]);
+  const end = match[2] ? safeByteInteger(match[2]) : undefined;
+  if (start === null || end === null || (end !== undefined && start > end)) return null;
+  return { start, end };
+}
 export function validRange(range: string | null): boolean {
-  return range === null || /^bytes=(?:\d+-\d*|-\d+)$/.test(range);
+  return range === null || parseRange(range) !== null;
+}
+function validUpstreamRange(upstream: Response, range: string | null): boolean {
+  const lengthHeader = upstream.headers.get("content-length");
+  const length = lengthHeader === null ? undefined : safeByteInteger(lengthHeader);
+  if (length === null) return false;
+  const contentRange = upstream.headers.get("content-range");
+  if (upstream.status === 200) return contentRange === null;
+  if (!range) return false;
+  const requested = parseRange(range);
+  if (!requested) return false;
+  if (upstream.status === 416) {
+    const match = /^bytes \*\/(\d{1,16})$/.exec(contentRange ?? "");
+    const total = match ? safeByteInteger(match[1]) : null;
+    return (
+      total !== null && (total === 0 || (requested.start !== undefined && requested.start >= total))
+    );
+  }
+  const match = /^bytes (\d{1,16})-(\d{1,16})\/(\d{1,16})$/.exec(contentRange ?? "");
+  if (!match) return false;
+  const start = safeByteInteger(match[1]);
+  const end = safeByteInteger(match[2]);
+  const total = safeByteInteger(match[3]);
+  if (start === null || end === null || total === null || start > end || end >= total) return false;
+  const expectedStart =
+    requested.suffix !== undefined ? Math.max(0, total - requested.suffix) : requested.start;
+  const expectedEnd =
+    requested.suffix !== undefined || requested.end === undefined
+      ? total - 1
+      : Math.min(requested.end, total - 1);
+  return (
+    start === expectedStart &&
+    end === expectedEnd &&
+    (length === undefined || length === end - start + 1)
+  );
 }
 /** Stream from a server-only short signed URL. Never send it to the client. */
 export async function streamPrivateMedia(
@@ -213,9 +258,15 @@ export async function streamPrivateMedia(
     redirect: "error",
     signal: request.signal,
   });
-  if (![200, 206, 416].includes(upstream.status)) {
+  if (![200, 206, 416].includes(upstream.status) || !validUpstreamRange(upstream, range)) {
     await upstream.body?.cancel();
     throw unavailable();
+  }
+  if (upstream.status === 416) {
+    await upstream.body?.cancel();
+    const headers = new Headers(PRIVATE_MEDIA_HEADERS);
+    headers.set("Content-Range", upstream.headers.get("content-range")!);
+    return new Response(null, { status: 416, headers });
   }
   const headers = new Headers(PRIVATE_MEDIA_HEADERS);
   headers.set("Content-Type", mime);
@@ -224,6 +275,7 @@ export async function streamPrivateMedia(
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (request.method === "HEAD") await upstream.body?.cancel();
   return new Response(request.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
     headers,

@@ -154,7 +154,12 @@ async function searchPosts(query: string, pattern: string, userId: string, ageVe
     });
     const access = await getPostAccessMap(eligible, userId);
     for (const post of eligible) {
-      const canView = access.get(post.id) === true && (post.visibility === "free" || ageVerified);
+      // Creator KYC applies to the author's own paid draft/read path. A buyer's
+      // access follows the gateway's current entitlement and assurance policy;
+      // the Creator age_verified field is not an extra buyer KYC requirement.
+      const canView =
+        access.get(post.id) === true &&
+        (post.visibility === "free" || post.creator_id !== userId || ageVerified);
       const titleMatch = String(post.title ?? "")
         .toLocaleLowerCase()
         .includes(needle);

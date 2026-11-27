@@ -26,7 +26,7 @@ export function parsePostPayload(value: unknown, edit = false) {
     throw bad();
   if (
     (body.content !== undefined || !edit) &&
-    (typeof body.content !== "string" || !body.content.trim() || body.content.length > 10000)
+    (typeof body.content !== "string" || body.content.length > 10000)
   )
     throw bad();
   if (!edit && !["free", "subscribers", "ppv"].includes(body.visibility as string)) throw bad();

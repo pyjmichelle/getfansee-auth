@@ -67,7 +67,7 @@ export async function getPostsMedia(postIds: string[]): Promise<Map<string, Post
         "id,post_id,media_type,file_name,file_size,sort_order,created_at,storage_bucket,object_path,upload_id"
       )
       .in("post_id", postIds)
-      .order("post_id, sort_order", { ascending: true });
+      .order("sort_order", { ascending: true });
 
     if (error) {
       console.error("[post-media] getPostsMedia error:", error);
