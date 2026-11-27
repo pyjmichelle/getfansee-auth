@@ -1,5 +1,5 @@
 import { privateMediaJson } from "@/lib/media-response";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { getEligibleCreatorProfiles, getPostAccessMap, sanitizePostForViewer } from "@/lib/posts";
 import { getPostsMedia } from "@/lib/post-media";

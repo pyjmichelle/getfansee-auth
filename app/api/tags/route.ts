@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       );
     }
     return NextResponse.json({ success: true, tags });
-  } catch (err: unknown) {
+  } catch {
     console.error("[api/tags] GET failed");
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }

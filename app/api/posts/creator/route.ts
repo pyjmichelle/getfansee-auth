@@ -1,7 +1,6 @@
 import { privateMediaJson } from "@/lib/media-response";
 import { HttpError } from "@/lib/http-errors";
 import { mediaError } from "@/lib/media-response";
-import { NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listCreatorPosts } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/auth-server";
 

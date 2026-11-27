@@ -1,13 +1,13 @@
 import { privateMediaJson } from "@/lib/media-response";
 import { HttpError } from "@/lib/http-errors";
 import { mediaError } from "@/lib/media-response";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { CreatorEligibilityLookupError, listFeed } from "@/lib/posts";
 import { getMockPostsWithCreators, shouldUseMockData } from "@/lib/mock-data";
 import { type Post } from "@/lib/types";
 import { withAuth, serverError } from "@/lib/route-handler";
 
-export const GET = withAuth(async (request: NextRequest, { user }) => {
+export const GET = withAuth(async (request: NextRequest) => {
   try {
     // Parse pagination params
     const { searchParams } = new URL(request.url);

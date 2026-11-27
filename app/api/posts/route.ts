@@ -1,5 +1,5 @@
 import { privateMediaJson } from "@/lib/media-response";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { mediaError, requireMediaViewer, PRIVATE_MEDIA_HEADERS } from "@/lib/media-server";
 import { createPost } from "@/lib/posts";
 
