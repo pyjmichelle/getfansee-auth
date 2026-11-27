@@ -12,12 +12,22 @@ const state = vi.hoisted(() => ({
   cas: true,
   removed: [] as string[],
   inserted: null as Record<string, unknown> | null,
+  budget: 0,
+  reservations: [] as Record<string, unknown>[],
+  signs: 0,
 }));
 vi.mock("@/lib/auth-server", () => ({
   getCurrentUser: async () => (state.user ? { id: state.user } : null),
 }));
 vi.mock("@/lib/supabase-admin", () => ({
   getSupabaseAdminClient: () => ({
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      state.reservations.push(args);
+      return {
+        data: state.budget,
+        error: state.fail === "budget" ? { message: "private quota failure" } : null,
+      };
+    },
     from: (table: string) => {
       let write = "";
       let values: Record<string, unknown> = {};
@@ -66,7 +76,20 @@ vi.mock("@/lib/supabase-admin", () => ({
     },
     storage: {
       from: () => ({
-        createSignedUploadUrl: async () => ({ data: { token: "upload-only-secret" }, error: null }),
+        createSignedUploadUrl: async () => {
+          state.signs++;
+          return {
+            data: { token: "upload-only-secret" },
+            error: state.fail === "sign" ? {} : null,
+          };
+        },
+        createSignedUrl: async () => ({
+          data: {
+            signedUrl:
+              "https://project.supabase.co/storage/v1/object/sign/media/path?token=PRIVATE",
+          },
+          error: null,
+        }),
         info: async () => ({
           data: { size: state.size, contentType: state.mime },
           error: state.fail === "info" ? {} : null,
@@ -113,6 +136,9 @@ beforeEach(() => {
   state.cas = true;
   state.removed = [];
   state.inserted = null;
+  state.budget = 0;
+  state.reservations = [];
+  state.signs = 0;
   vi.stubEnv("AGE_ASSURANCE_ENABLED", "false");
 });
 describe("trusted media uploads", () => {
@@ -159,12 +185,16 @@ describe("trusted media uploads", () => {
       mimeType: "image/jpeg",
     });
     expect(JSON.stringify(media)).not.toContain("source.jpg");
+    state.row!.state = "pending";
     state.size = 6;
     response = await complete(request("POST"), context);
     expect(response.status).toBe(400);
+    expect(state.row!.state).toBe("pending");
+    expect((await preview(request("GET"), context)).status).toBe(404);
     state.size = 5;
     state.mime = "video/mp4";
     expect((await complete(request("POST"), context)).status).toBe(400);
+    expect(state.row!.state).toBe("pending");
   });
   it("closes missing schema/object and concurrent attachment during completion", async () => {
     for (const fail of ["media_uploads", "info"]) {
@@ -174,6 +204,23 @@ describe("trusted media uploads", () => {
     state.fail = "";
     state.cas = false;
     expect((await complete(request("POST"), context)).status).toBe(404);
+  });
+  it("anchors ready preview HTTP metadata to its completed size", async () => {
+    state.row!.state = "ready";
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("12345", { headers: { "Content-Length": "5" } }))
+    );
+    const response = await preview(request("GET"), context);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("12345");
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("PRIVATE", { headers: { "Content-Length": "7" } })
+    );
+    const mismatch = await preview(request("GET"), context);
+    expect(mismatch.status).toBe(503);
+    expect(await mismatch.text()).not.toContain("PRIVATE");
   });
   it("attached upload cannot use owner preview, completion or abandonment shortcuts", async () => {
     state.row!.state = "attached";
@@ -197,5 +244,46 @@ describe("trusted media uploads", () => {
     state.row!.object_path = `${owner}/pending/${id}/source.jpg`;
     state.row!.expires_at = new Date(0).toISOString();
     expect((await complete(request("POST"), context)).status).toBe(404);
+  });
+});
+
+describe("shared upload issuance budget", () => {
+  const payload = { fileName: "a.jpg", fileSize: 5, mimeType: "image/jpeg" };
+  it("uses only trusted owner and validated bytes when reserving", async () => {
+    expect(
+      (await ticket(request("POST", { ...payload, owner_id: "attacker", age_verified: true })))
+        .status
+    ).toBe(200);
+    expect(state.reservations).toEqual([{ p_owner: owner, p_size: 5 }]);
+    expect(state.signs).toBe(1);
+  });
+  it("returns friendly private 429 and Retry-After before creating a ticket", async () => {
+    state.budget = 123;
+    const response = await ticket(request("POST", payload));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("123");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect((await response.json()).code).toBe("UPLOAD_LIMIT_REACHED");
+    expect(state.inserted).toBeNull();
+    expect(state.signs).toBe(0);
+  });
+  it("fails closed for absent shared budget schema", async () => {
+    state.fail = "budget";
+    const response = await ticket(request("POST", payload));
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("quota failure");
+    expect(state.signs).toBe(0);
+  });
+  it("reserves before a provider failure and never attempts a refund", async () => {
+    state.fail = "sign";
+    expect((await ticket(request("POST", payload))).status).toBe(503);
+    expect(state.reservations).toHaveLength(1);
+  });
+  it("limits JSON bytes even without a Content-Length", async () => {
+    expect((await ticket(request("POST", { ...payload, ignored: "x".repeat(5000) }))).status).toBe(
+      413
+    );
+    expect(state.reservations).toHaveLength(0);
+    expect(state.signs).toBe(0);
   });
 });

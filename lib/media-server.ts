@@ -124,7 +124,7 @@ export async function authorizeAttachedMedia(id: string, request: NextRequest) {
   const admin = getSupabaseAdminClient();
   const { data: media, error: mediaError } = await admin
     .from("post_media")
-    .select("id, post_id, storage_bucket, object_path, mime_type")
+    .select("id, post_id, storage_bucket, object_path, mime_type, file_size")
     .eq("id", id)
     .maybeSingle();
   if (mediaError) throw unavailable();
@@ -176,7 +176,11 @@ export async function authorizeAttachedMedia(id: string, request: NextRequest) {
       if (!data?.length) throw denied();
     } else if (post.visibility !== "free") throw denied();
   }
-  return { path: media.object_path as string, mime: media.mime_type as string };
+  return {
+    path: media.object_path as string,
+    mime: media.mime_type as string,
+    size: media.file_size as number,
+  };
 }
 type ByteRange = { start?: number; end?: number; suffix?: number };
 function safeByteInteger(value: string): number | null {
@@ -200,12 +204,16 @@ function parseRange(value: string): ByteRange | null {
 export function validRange(range: string | null): boolean {
   return range === null || parseRange(range) !== null;
 }
-function validUpstreamRange(upstream: Response, range: string | null): boolean {
+function validUpstreamRange(
+  upstream: Response,
+  range: string | null,
+  expectedSize: number
+): boolean {
   const lengthHeader = upstream.headers.get("content-length");
   const length = lengthHeader === null ? undefined : safeByteInteger(lengthHeader);
   if (length === null) return false;
   const contentRange = upstream.headers.get("content-range");
-  if (upstream.status === 200) return contentRange === null;
+  if (upstream.status === 200) return contentRange === null && length === expectedSize;
   if (!range) return false;
   const requested = parseRange(range);
   if (!requested) return false;
@@ -213,7 +221,8 @@ function validUpstreamRange(upstream: Response, range: string | null): boolean {
     const match = /^bytes \*\/(\d{1,16})$/.exec(contentRange ?? "");
     const total = match ? safeByteInteger(match[1]) : null;
     return (
-      total !== null && (total === 0 || (requested.start !== undefined && requested.start >= total))
+      total === expectedSize &&
+      (total === 0 || (requested.start !== undefined && requested.start >= total))
     );
   }
   const match = /^bytes (\d{1,16})-(\d{1,16})\/(\d{1,16})$/.exec(contentRange ?? "");
@@ -221,7 +230,15 @@ function validUpstreamRange(upstream: Response, range: string | null): boolean {
   const start = safeByteInteger(match[1]);
   const end = safeByteInteger(match[2]);
   const total = safeByteInteger(match[3]);
-  if (start === null || end === null || total === null || start > end || end >= total) return false;
+  if (
+    start === null ||
+    end === null ||
+    total === null ||
+    start > end ||
+    end >= total ||
+    total !== expectedSize
+  )
+    return false;
   const expectedStart =
     requested.suffix !== undefined ? Math.max(0, total - requested.suffix) : requested.start;
   const expectedEnd =
@@ -238,8 +255,10 @@ function validUpstreamRange(upstream: Response, range: string | null): boolean {
 export async function streamPrivateMedia(
   request: NextRequest,
   path: string,
-  mime: string
+  mime: string,
+  expectedSize: number
 ): Promise<Response> {
+  if (!Number.isSafeInteger(expectedSize) || expectedSize <= 0) throw unavailable();
   if (!validRange(request.headers.get("range")))
     return new Response(null, { status: 416, headers: PRIVATE_MEDIA_HEADERS });
   const { data, error } = await getSupabaseAdminClient()
@@ -258,7 +277,10 @@ export async function streamPrivateMedia(
     redirect: "error",
     signal: request.signal,
   });
-  if (![200, 206, 416].includes(upstream.status) || !validUpstreamRange(upstream, range)) {
+  if (
+    ![200, 206, 416].includes(upstream.status) ||
+    !validUpstreamRange(upstream, range, expectedSize)
+  ) {
     await upstream.body?.cancel();
     throw unavailable();
   }

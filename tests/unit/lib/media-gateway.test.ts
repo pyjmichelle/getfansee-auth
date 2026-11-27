@@ -67,6 +67,7 @@ beforeEach(() => {
       storage_bucket: "media",
       object_path: `${owner}/pending/${mediaId}/source.mp4`,
       mime_type: "video/mp4",
+      file_size: 10,
     },
     posts: {
       id: "post",
@@ -85,10 +86,10 @@ beforeEach(() => {
     "fetch",
     vi.fn(
       async (_url, init) =>
-        new Response("0123", {
+        new Response(init?.headers && "Range" in init.headers ? "0123" : "0123456789", {
           status: init?.headers && "Range" in init.headers ? 206 : 200,
           headers: {
-            "Content-Length": "4",
+            "Content-Length": init?.headers && "Range" in init.headers ? "4" : "10",
             ...(init?.headers && "Range" in init.headers
               ? { "Content-Range": "bytes 0-3/10" }
               : {}),
@@ -296,5 +297,36 @@ describe("media HTTP range validation", () => {
     expect(response.status).toBe(206);
     expect(await response.text()).toBe("");
     expect(response.headers.get("content-length")).toBe("4");
+  });
+});
+
+describe("stored completion size anchors media HTTP metadata", () => {
+  it.each([0, -1, null, "10", 9007199254740992])(
+    "closes invalid stored size %s before signing",
+    async (size) => {
+      (state.rows.post_media as Record<string, unknown>).file_size = size;
+      expect((await GET(request(), context)).status).toBe(503);
+      expect(state.signed).toBe(0);
+    }
+  );
+  it.each([
+    [200, "", "9", undefined],
+    [200, "", undefined, undefined],
+    [206, "bytes 0-3/999", "4", "bytes=0-3"],
+    [416, "bytes */999", "7", "bytes=1000-"],
+  ])("rejects upstream %s size disagreement", async (status, contentRange, length, range) => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("PRIVATE", {
+        status: Number(status),
+        headers: {
+          ...(contentRange ? { "Content-Range": String(contentRange) } : {}),
+          ...(length ? { "Content-Length": String(length) } : {}),
+        },
+      })
+    );
+    const response = await GET(request(range ? { range: String(range) } : {}), context);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.text()).not.toContain("PRIVATE");
   });
 });

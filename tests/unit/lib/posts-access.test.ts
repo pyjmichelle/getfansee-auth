@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   viewerBanned: false,
   viewerMissing: false,
   viewerError: false,
+  viewerAgeVerified: true,
 }));
 
 function query(table: string) {
@@ -55,7 +56,7 @@ function query(table: string) {
                   id: state.user?.id,
                   role: state.user?.id === "creator" ? "creator" : "fan",
                   is_banned: state.viewerBanned,
-                  age_verified: true,
+                  age_verified: state.viewerAgeVerified,
                 }
             : table === "public_creator_profiles"
               ? state.creatorMissing
@@ -141,7 +142,13 @@ vi.mock("@/lib/post-media", () => ({
     ),
 }));
 
-import { getPostAccessMap, listCreatorPosts, listFeed, sanitizePostForViewer } from "@/lib/posts";
+import {
+  getPost,
+  getPostAccessMap,
+  listCreatorPosts,
+  listFeed,
+  sanitizePostForViewer,
+} from "@/lib/posts";
 import { GET } from "@/app/api/posts/[id]/route";
 import { NextRequest } from "next/server";
 
@@ -176,6 +183,7 @@ beforeEach(() => {
   state.viewerBanned = false;
   state.viewerMissing = false;
   state.viewerError = false;
+  state.viewerAgeVerified = true;
   state.creatorProfiles = [{ id: "creator", role: "creator", blocked_countries: ["JP"] }];
 });
 
@@ -518,4 +526,79 @@ describe("list outages remain distinguishable from empty content", () => {
       await expect(read()).rejects.toMatchObject({ status: 503, code: "POSTS_UNAVAILABLE" });
     }
   });
+});
+
+describe("owner paid read uses current trusted KYC", () => {
+  it.each(["ppv", "subscribers"])(
+    "locks owner %s body and media on all projections after KYC loss",
+    async (visibility) => {
+      state.user = { id: "creator", email: "creator@example.com" };
+      state.viewerAgeVerified = false;
+      state.rows = [paidPost(visibility)];
+      // Self-entitlement must not bypass the owner branch.
+      state.purchases.set("paid", true);
+      state.subscriptions.set("creator", true);
+      expect((await getPostAccessMap([paidPost(visibility)], "creator")).get("paid")).toBe(false);
+      for (const post of [
+        (await listCreatorPosts("creator", null))[0],
+        (await listFeed(20, 0, null))[0],
+        await getPost("paid"),
+      ])
+        expectLocked(post);
+      const response = await GET(new NextRequest("https://app.test/api/posts/paid"), {
+        params: Promise.resolve({ id: "paid" }),
+      });
+      const body = await response.json();
+      expect(response.status).toBe(200);
+      expect(body.canView).toBe(false);
+      expectLocked(body.post);
+      state.viewerAgeVerified = true;
+      for (const restored of [
+        (await listCreatorPosts("creator", null))[0],
+        (await listFeed(20, 0, null))[0],
+        await getPost("paid"),
+      ]) {
+        expect(restored?.is_locked).toBe(false);
+        expect(restored?.content).toBe("paid secret body");
+      }
+      const restored = await (
+        await GET(new NextRequest("https://app.test/api/posts/paid"), {
+          params: Promise.resolve({ id: "paid" }),
+        })
+      ).json();
+      expect(restored.canView).toBe(true);
+      expect(restored.post.is_locked).toBe(false);
+    }
+  );
+  it.each([false, true])(
+    "preserves free owner and entitled buyer reads with viewer age_verified=%s",
+    async (verified) => {
+      state.viewerAgeVerified = verified;
+      state.user = { id: "creator", email: "creator@example.com" };
+      state.rows = [paidPost("free")];
+      expect((await getPost("paid"))?.content).toBe("paid secret body");
+      expect((await listCreatorPosts("creator", null))[0].is_locked).toBe(false);
+      state.user = { id: "fan", email: "fan@example.com" };
+      state.rows = [paidPost()];
+      state.purchases.set("paid", true);
+      const body = await (
+        await GET(new NextRequest("https://app.test/api/posts/paid"), {
+          params: Promise.resolve({ id: "paid" }),
+        })
+      ).json();
+      expect(body.canView).toBe(true);
+      expect(body.post.content).toBe("paid secret body");
+    }
+  );
+  it.each(["missing", "error"])(
+    "standalone owner access helper closes live profile %s",
+    async (scenario) => {
+      state.user = { id: "creator", email: "creator@example.com" };
+      state.viewerMissing = scenario === "missing";
+      state.viewerError = scenario === "error";
+      await expect(getPostAccessMap([paidPost()], "creator")).rejects.toMatchObject({
+        status: scenario === "missing" ? 404 : 503,
+      });
+    }
+  );
 });
