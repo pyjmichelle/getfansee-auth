@@ -84,12 +84,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(
-      async () =>
+      async (_url, init) =>
         new Response("0123", {
-          status: 206,
+          status: init?.headers && "Range" in init.headers ? 206 : 200,
           headers: {
             "Content-Length": "4",
-            "Content-Range": "bytes 0-3/10",
+            ...(init?.headers && "Range" in init.headers
+              ? { "Content-Range": "bytes 0-3/10" }
+              : {}),
             Location: "https://private/token",
             "Set-Cookie": "secret",
           },
@@ -116,7 +118,7 @@ describe("per-request private media gateway", () => {
     );
   });
   it("rechecks revocation on the next byte request", async () => {
-    expect((await GET(request(), context)).status).toBe(206);
+    expect((await GET(request(), context)).status).toBe(200);
     (state.rows.posts as Record<string, unknown>).deleted_at = "now";
     expect((await GET(request(), context)).status).toBe(404);
     expect(state.signed).toBe(1);
@@ -169,12 +171,12 @@ describe("per-request private media gateway", () => {
     state.user = owner;
     state.rows.profiles = { role: "creator", is_banned: false, age_verified: false };
     (state.rows.posts as Record<string, unknown>).review_status = "pending";
-    expect((await GET(request(), context)).status).toBe(206);
+    expect((await GET(request(), context)).status).toBe(200);
     (state.rows.posts as Record<string, unknown>).visibility = "ppv";
     expect((await GET(request(), context)).status).toBe(404);
   });
   it("authorizes HEAD and rejects multipart/malformed Range", async () => {
-    expect((await HEAD(request({}, "HEAD"), context)).status).toBe(206);
+    expect((await HEAD(request({}, "HEAD"), context)).status).toBe(200);
     expect(fetch).toHaveBeenCalledWith(
       expect.any(URL),
       expect.objectContaining({ method: "HEAD" })
@@ -186,5 +188,113 @@ describe("per-request private media gateway", () => {
     vi.stubEnv("AGE_ASSURANCE_ENABLED", "true");
     expect((await GET(request({ "x-country": "GB" }), context)).status).toBe(403);
     expect(state.signed).toBe(0);
+  });
+});
+
+describe("media HTTP range validation", () => {
+  it.each([
+    "bytes=9-1",
+    "bytes=-0",
+    "bytes=9007199254740992-",
+    "bytes=0-9007199254740992",
+    "bytes=" + "0".repeat(60) + "-1",
+    "bytes=0-1,4-5",
+    "bytes=-",
+    "items=0-1",
+  ])("rejects malformed request %s before Storage", async (range) => {
+    const response = await GET(request({ range }), context);
+    expect(response.status).toBe(416);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(state.signed).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("authorizes before reporting malformed range", async () => {
+    state.user = null;
+    expect((await GET(request({ range: "bytes=-0" }), context)).status).toBe(401);
+  });
+  it.each([
+    ["bytes=2-", "bytes 2-9/10", "8"],
+    ["bytes=-4", "bytes 6-9/10", "4"],
+    ["bytes=-20", "bytes 0-9/10", "10"],
+    ["bytes=2-20", "bytes 2-9/10", "8"],
+  ])("accepts consistent open/suffix/clipped range %s", async (range, contentRange, length) => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("x".repeat(Number(length)), {
+        status: 206,
+        headers: { "Content-Range": contentRange, "Content-Length": length },
+      })
+    );
+    const response = await GET(request({ range }), context);
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe(contentRange);
+  });
+  it.each([
+    [206, "bytes 3-6/10", "4"],
+    [206, "bytes 0-3/3", "4"],
+    [206, "bytes 3-0/10", "4"],
+    [206, "bytes 0-3/10", "3"],
+    [206, "bytes 0-3/9007199254740992", "4"],
+    [206, "", "4"],
+    [200, "bytes 0-3/10", "4"],
+    [200, "", "-1"],
+    [200, "", "9007199254740992"],
+    [416, "bytes */10", "4"],
+    [416, "bytes */0", "invalid"],
+    [416, "bytes 0-3/10", "4"],
+  ])("rejects contradictory upstream %s %s %s", async (status, contentRange, length) => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({ cancel });
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(body, {
+        status: Number(status),
+        headers: {
+          ...(contentRange ? { "Content-Range": String(contentRange) } : {}),
+          "Content-Length": String(length),
+        },
+      })
+    );
+    const response = await GET(request({ range: "bytes=0-3" }), context);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.text()).not.toContain("PRIVATE");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("rejects an unsolicited partial response", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("PRIVATE", {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-3/10", "Content-Length": "4" },
+      })
+    );
+    const response = await GET(request(), context);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("PRIVATE");
+  });
+  it("accepts a valid partial response without optional Content-Length", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("0123", { status: 206, headers: { "Content-Range": "bytes 0-3/10" } })
+    );
+    const response = await GET(request({ range: "bytes=0-3" }), context);
+    expect(response.status).toBe(206);
+    expect(await response.text()).toBe("0123");
+  });
+  it("returns an empty trusted 416 without upstream error body or its length", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("PRIVATE", {
+        status: 416,
+        headers: { "Content-Range": "bytes */10", "Content-Length": "7" },
+      })
+    );
+    const response = await GET(request({ range: "bytes=10-" }), context);
+    expect(response.status).toBe(416);
+    expect(await response.text()).toBe("");
+    expect(response.headers.get("content-range")).toBe("bytes */10");
+    expect(response.headers.get("content-length")).toBeNull();
+  });
+  it("validates HEAD metadata and emits no body", async () => {
+    const response = await HEAD(request({ range: "bytes=0-3" }, "HEAD"), context);
+    expect(response.status).toBe(206);
+    expect(await response.text()).toBe("");
+    expect(response.headers.get("content-length")).toBe("4");
   });
 });

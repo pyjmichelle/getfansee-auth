@@ -254,7 +254,7 @@ export async function listCreatorPosts(
 
     if (error) {
       console.error("[posts] listCreatorPosts error:", error);
-      return [];
+      throw new HttpError(503, "POSTS_UNAVAILABLE", "Content temporarily unavailable");
     }
 
     interface PostData {
@@ -314,7 +314,7 @@ export async function listCreatorPosts(
   } catch (err) {
     if (err instanceof CreatorEligibilityLookupError || err instanceof HttpError) throw err;
     console.error("[posts] listCreatorPosts exception:", err);
-    return [];
+    throw new HttpError(503, "POSTS_UNAVAILABLE", "Content temporarily unavailable");
   }
 }
 
@@ -431,7 +431,7 @@ export async function listFeed(
 
     if (error) {
       console.error("[posts] listFeed error:", error);
-      return [];
+      throw new HttpError(503, "POSTS_UNAVAILABLE", "Content temporarily unavailable");
     }
 
     // 地理屏蔽过滤：移除被屏蔽国家的 creator 的 posts
@@ -575,7 +575,7 @@ export async function listFeed(
   } catch (err) {
     if (err instanceof CreatorEligibilityLookupError || err instanceof HttpError) throw err;
     console.error("[posts] listFeed exception:", err);
-    return [];
+    throw new HttpError(503, "POSTS_UNAVAILABLE", "Content temporarily unavailable");
   }
 }
 
