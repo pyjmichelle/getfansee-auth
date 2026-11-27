@@ -21,6 +21,7 @@ vi.mock("@/app/home/components/HomeFeedClient", () => ({ HomeFeedClient: () => n
 
 import HomePage from "@/app/home/page";
 import { CreatorEligibilityLookupError } from "@/lib/posts";
+import { HttpError } from "@/lib/http-errors";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -56,7 +57,31 @@ describe("HomePage uses only the actual feed", () => {
     mocks.listFeed.mockRejectedValue(new Error("database unavailable"));
     const view = await HomePage();
     expect(view.props.initialPosts).toEqual([]);
+    expect(view.props.feedUnavailable).toBe(true);
     expect(view.props.initialUnlockedStates.size).toBe(0);
+  });
+
+  it.each([
+    new HttpError(503, "MEDIA_UNAVAILABLE", "private schema detail"),
+    new Error("unclassified upstream failure"),
+    { unavailable: true },
+  ])("shows a retryable failure for every thrown feed error", async (error) => {
+    mocks.listFeed.mockRejectedValue(error);
+    const view = await HomePage();
+    expect(view.props.feedUnavailable).toBe(true);
+    expect(view.props.initialPosts).toEqual([]);
+    expect(JSON.stringify(view.props)).not.toContain("private schema detail");
+    expect(mocks.canViewPost).not.toHaveBeenCalled();
+  });
+
+  it("keeps entitlement lookup failures visible instead of showing a false locked purchase state", async () => {
+    mocks.listFeed.mockResolvedValue([{ id: "paid", creator_id: "creator", visibility: "ppv" }]);
+    mocks.canViewPost.mockRejectedValue(
+      new HttpError(503, "ENTITLEMENT_UNAVAILABLE", "private detail")
+    );
+    const view = await HomePage();
+    expect(view.props.feedUnavailable).toBe(true);
+    expect(view.props.initialPosts).toEqual([]);
   });
 
   it("exposes eligibility outages for a visible retry instead of a successful empty feed", async () => {

@@ -74,6 +74,11 @@ function isAgeAssuranceEnforced(): boolean {
   return process.env.AGE_ASSURANCE_ENABLED === "true";
 }
 
+const PRIVATE_API_REFUSAL_HEADERS = {
+  "Cache-Control": "private, no-store",
+  Vary: "Cookie",
+};
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -90,7 +95,7 @@ export async function middleware(request: NextRequest) {
     if (isApiRoute) {
       return NextResponse.json(
         { error: "Not available in your region", reason: jurisdiction.blockReason },
-        { status: 451 }
+        { status: 451, headers: PRIVATE_API_REFUSAL_HEADERS }
       );
     }
     const blockedUrl = new URL("/blocked", request.url);
@@ -118,7 +123,7 @@ export async function middleware(request: NextRequest) {
       if (isApiRoute) {
         return NextResponse.json(
           { error: "Age verification required", tier: jurisdiction.tier },
-          { status: 403 }
+          { status: 403, headers: PRIVATE_API_REFUSAL_HEADERS }
         );
       }
       const checkUrl = new URL("/age-check", request.url);

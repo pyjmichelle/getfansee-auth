@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireCreator } from "@/lib/authz";
-import { jsonError } from "@/lib/http-errors";
+import { requireMediaViewer } from "@/lib/media-server";
+import { HttpError, jsonError } from "@/lib/http-errors";
 import {
   getCreatorStats,
   getCreatorChartData,
@@ -12,7 +12,7 @@ type RecentPost = Awaited<ReturnType<typeof getRecentPosts>>[number];
 
 export async function GET(request: NextRequest) {
   try {
-    const { user } = await requireCreator();
+    const { user } = await requireMediaViewer(request, true);
 
     const { searchParams } = new URL(request.url);
     const timeRange = (searchParams.get("timeRange") || "30d") as "7d" | "30d" | "90d";
@@ -42,9 +42,18 @@ export async function GET(request: NextRequest) {
       response.recentPosts = recentPosts;
     }
 
-    return NextResponse.json(response);
+    return NextResponse.json(response, {
+      headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },
+    });
   } catch (err: unknown) {
     console.error("[api/creator/stats] Exception:", err);
-    return jsonError(err);
+    const response = jsonError(
+      err instanceof HttpError
+        ? err
+        : new HttpError(503, "STATS_UNAVAILABLE", "Statistics temporarily unavailable")
+    );
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Vary", "Cookie");
+    return response;
   }
 }

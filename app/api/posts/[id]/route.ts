@@ -1,19 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { HttpError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
-import { getCurrentUser } from "@/lib/auth-server";
 import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
 import {
   CreatorEligibilityLookupError,
   getEligibleCreatorProfiles,
   getPostAccessMap,
   sanitizePostForViewer,
+  updatePost,
 } from "@/lib/posts";
+import { getPostMedia } from "@/lib/post-media";
+import { parsePostPayload } from "@/lib/post-payload";
+import { PRIVATE_MEDIA_HEADERS, mediaError, requireMediaViewer } from "@/lib/media-server";
+
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const resolvedParams = await params;
     const postId = resolvedParams.id;
 
-    const user = await getCurrentUser();
+    const { user } = await requireMediaViewer(_request);
 
     if (!user) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -68,7 +73,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (post.creator_id !== user.id && post.review_status !== "approved") {
       return NextResponse.json({ success: false, error: "Post not found" }, { status: 404 });
     }
-    if (post.creator_id !== user.id) {
+    {
       const country = await getVisitorCountry();
       const creators = await getEligibleCreatorProfiles([post.creator_id as string]);
       const creator = creators.get(post.creator_id as string);
@@ -87,30 +92,42 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       user.id
     );
     const canView = access.get(postId) === true;
+    post.media = await getPostMedia(postId);
+    post.media_url = null;
     const safePost = sanitizePostForViewer(post, canView);
 
-    return NextResponse.json({
-      success: true,
-      post: safePost,
-      canView: canView,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        post: safePost,
+        canView: canView,
+      },
+      { headers: PRIVATE_MEDIA_HEADERS }
+    );
   } catch (error: unknown) {
+    if (error instanceof HttpError) return mediaError(error);
     if (error instanceof CreatorEligibilityLookupError) {
       return NextResponse.json(
         { success: false, error: "Service temporarily unavailable" },
         { status: 503 }
       );
     }
-    console.error("[GET /api/posts/[id]] Error:", error);
-    const msg = error instanceof Error ? error.message : "";
-    const isSensitive =
-      msg.includes("SERVICE_ROLE_KEY") || msg.includes("service role") || msg.includes(".env");
-    return NextResponse.json(
-      {
-        success: false,
-        error: isSensitive ? "Service temporarily unavailable" : "Internal server error",
-      },
-      { status: 500 }
-    );
+    return mediaError(error);
+  }
+}
+
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    await requireMediaViewer(request, true);
+    const body = parsePostPayload(await request.json(), true);
+    const success = await updatePost((await params).id, body);
+    if (!success)
+      return NextResponse.json(
+        { success: false, error: "Post could not be saved" },
+        { status: 503, headers: PRIVATE_MEDIA_HEADERS }
+      );
+    return NextResponse.json({ success: true }, { headers: PRIVATE_MEDIA_HEADERS });
+  } catch (error) {
+    return mediaError(error);
   }
 }

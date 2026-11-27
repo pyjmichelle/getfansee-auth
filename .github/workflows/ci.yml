@@ -65,7 +65,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install pinned embedded SQL engine without lifecycle scripts
         run: npm install --prefix "$RUNNER_TEMP/getfansee-sql" --ignore-scripts --save-exact @electric-sql/pglite@0.5.8
-      - name: Verify recovered migrations in isolated embedded databases
+      - name: Verify baseline and security migrations in isolated embedded databases
         run: |
           export PGLITE_MODULE="$RUNNER_TEMP/getfansee-sql/node_modules/@electric-sql/pglite/dist/index.js"
           node tests/sql/security-migrations.mjs
@@ -73,6 +73,7 @@ jobs:
           node tests/sql/wallet-split.mjs
           node tests/sql/full-schema.mjs
           node tests/sql/public-projection-hardening.mjs
+          node tests/sql/media-gateway.mjs
 
   # ============================================
   # Stage 2: Build Verification (must pass before QA gate / E2E)

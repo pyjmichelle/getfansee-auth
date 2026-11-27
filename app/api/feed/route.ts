@@ -1,3 +1,5 @@
+import { HttpError } from "@/lib/http-errors";
+import { mediaError } from "@/lib/media-server";
 import { NextRequest, NextResponse } from "next/server";
 import { CreatorEligibilityLookupError, listFeed } from "@/lib/posts";
 import { canViewPost } from "@/lib/paywall";
@@ -64,6 +66,7 @@ export const GET = withAuth(async (request: NextRequest, { user }) => {
       },
     });
   } catch (err: unknown) {
+    if (err instanceof HttpError) return mediaError(err);
     if (err instanceof CreatorEligibilityLookupError) {
       return NextResponse.json(
         { success: false, error: "Service temporarily unavailable" },

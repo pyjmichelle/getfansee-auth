@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+import { MediaAsset } from "@/components/media-display";
 import { Lock, Video } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import type { Post } from "@/lib/types";
@@ -22,7 +22,7 @@ export function PostGridItem({
   className,
 }: PostGridItemProps) {
   const unlockedForUser = isUnlocked || post.creator_id === currentUserId;
-  const thumb = post.media_url || (post.media && post.media[0]?.media_url) || null;
+  const thumb = post.media?.[0]?.media_url || null;
   const isVideo = post.media && post.media[0]?.media_type === "video";
   const isLocked = post.visibility !== "free" && !unlockedForUser;
 
@@ -43,16 +43,16 @@ export function PostGridItem({
         className
       )}
     >
-      {thumb ? (
-        <Image
+      {thumb && !isLocked ? (
+        <MediaAsset
           src={thumb}
-          alt=""
-          fill
+          alt="Post media"
+          type={isVideo ? "video" : "image"}
+          interactive={false}
           className={cn(
-            "object-cover group-hover:scale-105 transition-transform duration-300",
+            "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300",
             isLocked && "blur-sm scale-105"
           )}
-          sizes="(max-width: 768px) 33vw, 200px"
         />
       ) : (
         <div className="w-full h-full bg-surface-raised flex items-center justify-center">

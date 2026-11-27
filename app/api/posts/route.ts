@@ -1,29 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/authz";
-import { jsonError } from "@/lib/http-errors";
-import { createPost, type PostVisibility } from "@/lib/posts";
+import { mediaError, requireMediaViewer, PRIVATE_MEDIA_HEADERS } from "@/lib/media-server";
+import { createPost } from "@/lib/posts";
 
-type CreatePostPayload = {
-  title?: string;
-  content: string;
-  mediaFiles?: Array<{
-    url: string;
-    type: "image" | "video";
-    fileName: string;
-    fileSize: number;
-  }>;
-  visibility: PostVisibility;
-  priceCents?: number;
-  previewEnabled?: boolean;
-  watermarkEnabled?: boolean;
-};
+import { parsePostPayload } from "@/lib/post-payload";
 
 export async function POST(request: NextRequest) {
   try {
     // 路由层显式鉴权，避免仅依赖下层隐式校验
-    await requireUser();
+    await requireMediaViewer(request, true);
 
-    const body = (await request.json()) as CreatePostPayload;
+    const body = parsePostPayload(await request.json());
     const { title, content, mediaFiles, visibility, priceCents, previewEnabled, watermarkEnabled } =
       body;
 
@@ -38,16 +24,22 @@ export async function POST(request: NextRequest) {
     });
 
     if (result.success) {
-      return NextResponse.json({ success: true, postId: result.postId });
+      return NextResponse.json(
+        { success: true, postId: result.postId },
+        { headers: PRIVATE_MEDIA_HEADERS }
+      );
     } else {
       console.error("[api/posts] createPost failed:", result.error);
       if (result.details) {
         console.error("[api/posts] Error details:", JSON.stringify(result.details, null, 2));
       }
       // Do not forward internal details (may contain DB role / schema info) to client
-      return NextResponse.json({ success: false, error: result.error }, { status: 500 });
+      return NextResponse.json(
+        { success: false, error: "Post could not be saved" },
+        { status: 503, headers: PRIVATE_MEDIA_HEADERS }
+      );
     }
   } catch (err: unknown) {
-    return jsonError(err);
+    return mediaError(err);
   }
 }

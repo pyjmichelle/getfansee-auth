@@ -16,15 +16,23 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCreator } from "@/lib/authz";
-import { jsonError } from "@/lib/http-errors";
+import { requireMediaViewer } from "@/lib/media-server";
+import { getPostsMedia } from "@/lib/post-media";
+import { HttpError, jsonError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 const RANGE_DAYS: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
 
 export async function GET(request: NextRequest) {
+  const response = await handleGET(request);
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Vary", "Cookie");
+  return response;
+}
+
+async function handleGET(request: NextRequest) {
   try {
-    const { user } = await requireCreator();
+    const { user, profile } = await requireMediaViewer(request, true);
     const creatorId = user.id;
 
     const { searchParams } = new URL(request.url);
@@ -74,11 +82,26 @@ export async function GET(request: NextRequest) {
         .eq("status", "approved"),
       supabase
         .from("posts")
-        .select("id, title, content, likes_count, visibility, price_cents, post_media(media_url)")
+        .select("id, title, likes_count, visibility, price_cents")
         .eq("creator_id", creatorId)
+        .is("deleted_at", null)
         .order("likes_count", { ascending: false })
         .limit(5),
     ]);
+
+    if (
+      [
+        viewsResult,
+        followersTotalResult,
+        newFollowsResult,
+        savesResult,
+        linksResult,
+        postsResult,
+      ].some((result) => result.error)
+    ) {
+      throw new HttpError(503, "ANALYTICS_UNAVAILABLE", "Analytics temporarily unavailable");
+    }
+    const postMedia = await getPostsMedia((postsResult.data ?? []).map((post) => post.id));
 
     // Daily views series covering every day in range (zero-filled).
     const viewsByDay = new Map<string, number>();
@@ -119,14 +142,15 @@ export async function GET(request: NextRequest) {
     );
 
     const topPosts = (postsResult.data ?? []).map((post) => {
-      const media = Array.isArray(post.post_media) ? post.post_media[0] : post.post_media;
+      const media = postMedia.get(post.id)?.[0];
       return {
         id: post.id,
-        title: post.title || (post.content ? `${post.content.slice(0, 50)}…` : "Untitled post"),
+        title: post.title || "Untitled post",
         likes: post.likes_count ?? 0,
         visibility: post.visibility,
         price_cents: post.price_cents ?? 0,
-        thumbnail: media?.media_url ?? null,
+        thumbnail:
+          post.visibility === "free" || profile.age_verified ? media?.media_url || null : null,
       };
     });
 
@@ -141,6 +165,10 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err: unknown) {
-    return jsonError(err);
+    return jsonError(
+      err instanceof HttpError
+        ? err
+        : new HttpError(503, "ANALYTICS_UNAVAILABLE", "Analytics temporarily unavailable")
+    );
   }
 }

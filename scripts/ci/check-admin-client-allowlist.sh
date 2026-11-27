@@ -81,6 +81,16 @@ allowed=(
   "app/api/creators/[id]/view/route.ts"
   # alpha: creator studio analytics aggregates (requireCreator; numbers only)
   "app/api/creator/analytics/route.ts"
+  # authenticated search: explicit creator labels and viewer-authorized post DTOs;
+  # raw content/media are kept behind the server projection after client grants narrow.
+  "app/api/search/route.ts"
+  # authenticated tag results: approved/nondeleted posts, live author eligibility,
+  # viewer entitlement and gateway DTOs replace direct reads of private columns.
+  "app/api/tags/[tag]/posts/route.ts"
+  # creator-owned upload capabilities and CAS completion/cancellation; no read
+  # token is returned, and attached media cannot use the pending-upload shortcut.
+  "app/api/media/uploads/route.ts"
+  "app/api/media/uploads/[id]/route.ts"
   # crypto side quest: NowPayments IPN webhook (signature-verified, server-side wallet credit)
   "app/api/webhooks/nowpayments/route.ts"
 )
