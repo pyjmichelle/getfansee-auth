@@ -28,6 +28,29 @@ as **NOT RUN**. A missing-object 404 cannot prove cross-account object isolation
 Exit codes: `0` PASS, `1` FAIL, `2` BLOCKED. A missing account binding is BLOCKED;
 an unconfirmed user, wrong role or inconclusive privacy query is FAIL.
 
+## Temporary test-account provisioning
+
+The user authorized dedicated test identities. `provision-test-accounts.mjs`
+requires the isolated project's `SUPABASE_SERVICE_ROLE_KEY`,
+`GETFANSEE_QA_PROJECT_CONFIRM=cwrvrqstueecsssqwdys`, and a nonproduction runtime.
+It does not load `.env` files. Its CLI performs preflight only and returns BLOCKED
+without an in-process consumer; it does not export credentials. Import
+`withTemporaryTestAccounts(config, consumer)` to create two fresh identities for
+one controlled test process and clean up exactly their confirmed new IDs.
+
+Both identities use reserved test addresses and remain unverified. The `creator`
+scenario label does not grant an application role or KYC. No email is sent; real
+mail delivery and Creator admission are NOT RUN. A consumer must close its own
+sessions and remove its exact application fixtures before returning. Auth user
+deletion alone does not invalidate JWTs. Unknown creation outcomes flag
+`manualReviewRequired` with a run ID rather than adopting or deleting existing
+accounts. Incomplete cleanup is FAIL, never success.
+
+Run the isolated synthetic tests with
+`node --test scripts/qa/provision-test-accounts.test.mjs`. Where child-process
+test isolation is restricted, use `--test-isolation=none`; all assertions remain
+enabled. These tests do not create real remote identities.
+
 ## Local-only process wrapper
 
 `node scripts/qa/local-run.mjs /absolute/private/runtime-config.json -- command [args]`

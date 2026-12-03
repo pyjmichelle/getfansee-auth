@@ -48,8 +48,8 @@ jobs:
       - name: Run isolated unit behavior tests
         run: pnpm exec vitest run tests/unit
 
-      - name: Test local QA command isolation and exit propagation
-        run: node --test scripts/qa/local-run.test.mjs
+      - name: Test local QA command isolation, account provisioning and exit propagation
+        run: node --test scripts/qa/local-run.test.mjs scripts/qa/provision-test-accounts.test.mjs
 
   # Embedded SQL checks are isolated from all hosted services and credentials.
   sql-regression:
