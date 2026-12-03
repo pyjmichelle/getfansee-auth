@@ -1,6 +1,6 @@
 # GetFanSee November implementation contract
 
-Version: 0.3, 2026-12-03. The page matrix remains the implementation inventory originally assessed against `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`; the recovery and delivery updates below supersede its old source-availability statements. It is not approval of pending business policy or acceptance of all 35 designs.
+Version: 0.4, 2026-12-03. The page matrix remains the implementation inventory originally assessed against `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`; the recovery and delivery updates below supersede its old source-availability statements. It is not approval of pending business policy or acceptance of all 35 designs.
 
 ## Authority and preserved boundaries
 
@@ -9,6 +9,8 @@ The original [HTML](getfansee_mockup_2026-11-05.html), [PRD](GetFanSee_PRD_v1_20
 Keep existing routes and safe redirects, Auth, roles, server media entitlement checks, orders, refunds, settlement and admin. Keep USD amounts in integer cents and present dollars. Do not rename them Peeks. Migrations 059–069, including 065 funded/earned separation, are now recovered byte-for-byte; see [source manifest](../reports/m0-restored-sources-2026-11-20.json). Source recovery is not production deployment or financial acceptance. The separately reviewed permission patch was explicitly authorized and applied only to isolated staging as `20261124065052`; see [M1 report](../reports/m1-public-profiles-2026-11-24.md). [Peeks economic draft](peeks-economy-contract-v0.md) remains unapproved policy; the [ledger recovery gaps](../reports/ledger-recovery-gap.md) describe historical recovery findings, not the current source inventory.
 
 ## Verified delivery updates
+
+- Report moderation candidate `11dab11737833bcec855f357f2e95df2af785709`: [technical/field contract](report-resolution-contract-v1.md), [scope, checks and separate independent role audits](../reports/report-moderation-2026-12-03.md). Local checks/build/fixture browsers pass; its reviewed SQL was subsequently applied only to the confirmed isolated staging project as `20261203091738` within the existing development scope. The prior media migration was subsequently authorized and applied as `20261203071959`; the not-applied media statement below is the earlier checkpoint, not the current hosted history. Real identities/Storage, legacy objects and full operations/legal gates remain incomplete.
 
 - M0 source/content recovery: `ec6e3736f9ab92622b8d9af076409bd1800813da`.
 - M1 public-field and consumer boundaries: product `81394d3078e968026692c7be5759e0e55d3162e9`, documented delivery `5ba3b26e305a350ffb42e5470f0b57add4956676`. Local fixture verification is not real Auth/Storage acceptance.
