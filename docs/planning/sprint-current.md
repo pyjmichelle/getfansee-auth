@@ -2,6 +2,8 @@
 
 ## Current checkpoint 2026-12-03
 
+Subsequent update: the user-authorized media migration is now applied only to isolated staging, remote version `20261203071959`, with catalog checks recorded in [staging media report](../reports/m2b-staging-media-2026-12-03.md). The following not-applied statement records the earlier local checkpoint. Dedicated test-account creation is authorized; the remaining runtime service-role binding, real verification and Creator onboarding are not complete. Do not reapply the migration or count real Auth/API/Storage as passed.
+
 M2b product `fce6584fc4eeb797dc117cd735079194e0f7ec70` passes local independent QA/Security/UI review, 688 unit tests (14 skipped), check-all, default build, 16 component browser fixtures and 13 existing page browser regressions. The isolated staging project was restored to ACTIVE_HEALTHY; new media schema is not applied. Real dual-account/API/Storage and native concurrency remain BLOCKED/NOT RUN. [M2b evidence and remaining work](../reports/m2b-private-media-2026-12-03.md) is the current checkpoint. Next: approve and coordinate the reviewed isolated migration, safely bind existing test resources, and verify the real publishing/moderation/access path. Full M2 and the non-payment MVP are not accepted for launch.
 
 ## Current checkpoint 2026-11-26
