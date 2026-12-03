@@ -98,7 +98,7 @@ export async function resolveReport(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reportId, action, notes }),
     });
-    if (!response.ok) return false;
+    if (response.status !== 200) return false;
     return (await response.json()).success === true;
   } catch {
     return false;
