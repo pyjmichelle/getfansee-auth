@@ -8,7 +8,7 @@
 - RPC service-only/invoker、实时actor权限与锁、目标/report/event共事务；同actor/action/notes且audit相符才幂等；legacy缺事件冲突。
 - 浏览器表级及列级处置权限收紧、pending INSERT guard、内部备注不可读；事件RLS、服务端仅SELECT/INSERT。历史UUID无FK不阻断原删除级联，自由notes的PII/留存未决明确保留。
 - 媒体后续请求仍检查封禁和软删除，不声称撤销已发字节、旧URL及既有在途请求。
-- 测试 esbuild alias只在独立harness入口生效；真实React页面与合成Auth/API显式隔离，不导入生产配置、不读env/密钥。strict200 helper与焦点修复没有扩大权限。
+- 测试 esbuild alias只在独立harness入口生效；真实React页面与合成Auth/API显式隔离，不导入生产配置、不加载 .env 或读取服务密钥；仅读取 QA\_\* 路径配置。strict200 helper与焦点修复没有扩大权限。
 
 亲跑原候选 SQL61、route49、full-schema(PGlite) PASS；另在内存加入NULL/非法类型6项断言的扩展运行67 PASS，未改产品测试。最终仅SQL强化本人读取与显式RLS，64项和完整schema重新复核；应用/API/UI/输入解析未变，映射早期检查而不冒称全部重复执行。
 
