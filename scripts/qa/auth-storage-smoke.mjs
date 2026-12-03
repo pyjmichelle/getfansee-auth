@@ -1,24 +1,10 @@
 #!/usr/bin/env node
 // Existing test identities only. No signup, admin key, dotenv, SQL, or money APIs.
 import { createClient } from "@supabase/supabase-js";
-import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 const QA_URL = "https://cwrvrqstueecsssqwdys.supabase.co";
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
-  "base64"
-);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function missingObject(error) {
-  if (!error) return false;
-  const status = Number(error.statusCode ?? error.status);
-  return (
-    status === 404 ||
-    (status === 400 && ["Object not found", "The resource was not found"].includes(error.message))
-  );
-}
 
 export function configFromEnvironment(env = process.env, storageProbe = false) {
   return {
@@ -30,14 +16,12 @@ export function configFromEnvironment(env = process.env, storageProbe = false) {
   };
 }
 
-export async function runAuthStorageSmoke(config, factory = createClient, publicFetch = fetch) {
+export async function runAuthStorageSmoke(config, factory = createClient) {
   const checks = [];
-  let cleanupRequired;
   const result = (status) => ({
-    scope: config.storageProbe ? "auth-and-storage" : "auth-only",
+    scope: config.storageProbe ? "private-media-gateway" : "auth-only",
     status,
     checks,
-    ...(cleanupRequired ? { cleanupRequired } : {}),
   });
   const record = (name, ok) => {
     checks.push({ name, status: ok ? "PASS" : "FAIL" });
@@ -63,10 +47,17 @@ export async function runAuthStorageSmoke(config, factory = createClient, public
     checks.push({ name: "distinct test identities required", status: "BLOCKED" });
     return result("BLOCKED");
   }
+  // M2b deliberately forbids direct client upload/read/delete. The old probe's
+  // successful direct upload is now a security failure, not an acceptance path.
+  // Do not write a probe object that this unprivileged client cannot clean up.
+  if (config.storageProbe) {
+    checks.push({
+      name: "legacy direct Storage probe retired; private media requires the API publishing/access lifecycle probe",
+      status: "BLOCKED",
+    });
+    return result("BLOCKED");
+  }
   const signedIn = [];
-  let creatorClient;
-  let path;
-  let uploadAttempted = false;
   try {
     const identities = [];
     for (const role of ["fan", "creator"]) {
@@ -83,6 +74,14 @@ export async function runAuthStorageSmoke(config, factory = createClient, public
         !record(
           `${role} server-verified identity`,
           !verified.error && verified.data?.user?.id === id
+        )
+      )
+        break;
+      const confirmedAt = verified.data?.user?.email_confirmed_at;
+      if (
+        !record(
+          `${role} email confirmation recorded by Auth`,
+          typeof confirmedAt === "string" && Number.isFinite(Date.parse(confirmedAt))
         )
       )
         break;
@@ -110,59 +109,12 @@ export async function runAuthStorageSmoke(config, factory = createClient, public
           !peer.error && Array.isArray(peer.data) && peer.data.length === 0
         );
       }
-      if (config.storageProbe && !checks.some((c) => c.status === "FAIL")) {
-        creatorClient = identities[1].client;
-        path = `${identities[1].id}/qa-m1-${randomUUID()}/probe.png`;
-        const storage = creatorClient.storage.from("media");
-        uploadAttempted = true;
-        const upload = await storage.upload(path, PNG, { contentType: "image/png", upsert: false });
-        if (record("creator uploads only a new owned synthetic object", !upload.error)) {
-          const own = await storage.download(path);
-          record(
-            "creator reads own synthetic object",
-            !own.error && own.data && Buffer.from(await own.data.arrayBuffer()).equals(PNG)
-          );
-          const peer = await identities[0].client.storage.from("media").download(path);
-          record(
-            "fan cannot read creator private object",
-            !!peer.error &&
-              (Number(peer.error.statusCode ?? peer.error.status) === 403 ||
-                missingObject(peer.error))
-          );
-          const publicUrl = `${config.url}/storage/v1/object/public/media/${path}`;
-          const anonymous = await publicFetch(publicUrl, {
-            redirect: "error",
-            signal: AbortSignal.timeout(10000),
-          });
-          record(
-            "anonymous public URL cannot serve private object",
-            [400, 403, 404].includes(anonymous.status)
-          );
-        }
-      } else if (!config.storageProbe) {
-        checks.push({ name: "storage probe not requested", status: "NOT RUN" });
-      }
+      checks.push({ name: "private media API/Storage lifecycle", status: "NOT RUN" });
     }
   } catch {
     // Never print provider errors, request bodies, tokens, emails, or passwords.
     record("requested test flow completed without transport exception", false);
   } finally {
-    if (uploadAttempted && creatorClient && path) {
-      cleanupRequired = { bucket: "media", objectPath: path };
-      try {
-        const removal = await creatorClient.storage.from("media").remove([path]);
-        const absent = await creatorClient.storage.from("media").download(path);
-        if (
-          record(
-            "exact owned object cleanup confirmed",
-            !removal.error && !!absent.error && missingObject(absent.error)
-          )
-        )
-          cleanupRequired = undefined;
-      } catch {
-        record("exact owned object cleanup confirmed", false);
-      }
-    }
     for (const client of signedIn) {
       try {
         const logout = await client.auth.signOut({ scope: "local" });

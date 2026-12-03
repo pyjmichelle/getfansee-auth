@@ -8,22 +8,26 @@ const config = () => ({
   key: "sb_publishable_fixture_only",
   fan: { email: "fan@example.test", password: "fan-fixture-only" },
   creator: { email: "creator@example.test", password: "creator-fixture-only" },
-  storageProbe: true,
+  storageProbe: false,
 });
 function harness(
   options: {
     leakProfile?: boolean;
-    leakObject?: boolean;
-    uploadThrows?: boolean;
+    profileError?: boolean;
     badCreatorLogin?: boolean;
-    publicObject?: boolean;
-    removeFails?: boolean;
+    badVerifiedIdentity?: boolean;
+    confirmation?: unknown;
+    wrongCreatorRole?: boolean;
+    logoutFails?: boolean;
+    getUserThrows?: boolean;
   } = {}
 ) {
-  const objects = new Map<string, Uint8Array>();
-  const upload = vi.fn();
-  const remove = vi.fn();
-  const logout = vi.fn(async (_options: { scope: string }) => ({ error: null }));
+  const storage = vi.fn(() => {
+    throw new Error("direct storage must not be contacted");
+  });
+  const logout = vi.fn(async (_options: { scope: string }) => ({
+    error: options.logoutFails ? {} : null,
+  }));
   let index = 0;
   const factory = vi.fn(() => {
     const actor = index++;
@@ -33,7 +37,19 @@ function harness(
           options.badCreatorLogin && actor === 1
             ? { data: { user: null }, error: {} }
             : { data: { user: { id: ids[actor] } }, error: null },
-        getUser: async () => ({ data: { user: { id: ids[actor] } }, error: null }),
+        getUser: async () => {
+          if (options.getUserThrows) throw new Error("secret provider output");
+          return {
+            data: {
+              user: {
+                id: options.badVerifiedIdentity ? ids[1 - actor] : ids[actor],
+                email_confirmed_at:
+                  "confirmation" in options ? options.confirmation : "2026-12-01T00:00:00Z",
+              },
+            },
+            error: null,
+          };
+        },
         signOut: logout,
       },
       from: () => {
@@ -45,55 +61,29 @@ function harness(
             return builder;
           },
           single: async () => ({
-            data: { id: target, role: actor === 0 ? "fan" : "creator" },
+            data: {
+              id: target,
+              role: actor === 0 || options.wrongCreatorRole ? "fan" : "creator",
+            },
             error: null,
           }),
           then: (resolve: (value: unknown) => unknown) =>
             Promise.resolve({
               data: options.leakProfile ? [{ id: target }] : [],
-              error: null,
+              error: options.profileError ? {} : null,
             }).then(resolve),
         };
         return builder;
       },
-      storage: {
-        from: () => ({
-          upload: async (path: string, bytes: Uint8Array, settings: unknown) => {
-            upload(path, settings);
-            objects.set(path, Uint8Array.from(bytes));
-            if (options.uploadThrows) throw new Error("provider output must never be logged");
-            return { error: null };
-          },
-          download: async (path: string) => {
-            const bytes = objects.get(path);
-            if (!bytes) return { data: null, error: { statusCode: "404" } };
-            if (actor === 0 && !options.leakObject)
-              return { data: null, error: { statusCode: "403" } };
-            return { data: new Blob([Uint8Array.from(bytes)]), error: null };
-          },
-          remove: async (paths: string[]) => {
-            remove(paths);
-            if (options.removeFails) return { error: { statusCode: "503" } };
-            for (const path of paths) objects.delete(path);
-            return { error: null };
-          },
-        }),
-      },
+      storage: { from: storage },
     };
   });
-  const publicFetch = vi.fn(
-    async () => new Response(null, { status: options.publicObject ? 200 : 404 })
-  );
   const run = (cfg = config()) =>
-    runAuthStorageSmoke(
-      cfg,
-      factory as unknown as typeof createClient,
-      publicFetch as typeof fetch
-    );
-  return { run, objects, factory, upload, remove, logout, publicFetch };
+    runAuthStorageSmoke(cfg, factory as unknown as typeof createClient);
+  return { run, factory, storage, logout };
 }
 
-describe("controlled test identity and storage smoke", () => {
+describe("controlled test identity smoke after private media migration", () => {
   it("does not contact any service without all four identity bindings", async () => {
     const h = harness();
     const c = config();
@@ -118,15 +108,28 @@ describe("controlled test identity and storage smoke", () => {
     expect((await h.run(c)).status).toBe("BLOCKED");
     expect(h.factory).not.toHaveBeenCalled();
   });
-  it("checks identity and privacy, removes only its exact owned object, and logs out locally", async () => {
+  it("blocks the retired direct Storage probe before login or object creation", async () => {
+    const h = harness();
+    const report = await h.run({ ...config(), storageProbe: true });
+    expect(report.status).toBe("BLOCKED");
+    expect(report.scope).toBe("private-media-gateway");
+    expect(report.checks).toContainEqual({
+      name: "legacy direct Storage probe retired; private media requires the API publishing/access lifecycle probe",
+      status: "BLOCKED",
+    });
+    expect(h.factory).not.toHaveBeenCalled();
+    expect(h.storage).not.toHaveBeenCalled();
+  });
+  it("checks verified identities, actual roles and privacy, then closes only these sessions", async () => {
     const h = harness();
     const report = await h.run();
     expect(report.status).toBe("PASS");
-    const [path, settings] = h.upload.mock.calls[0];
-    expect(path).toMatch(new RegExp(`^${ids[1]}/qa-m1-[a-f0-9-]+/probe\\.png$`));
-    expect(settings).toEqual({ contentType: "image/png", upsert: false });
-    expect(h.remove).toHaveBeenCalledWith([path]);
-    expect(h.objects.size).toBe(0);
+    expect(report.scope).toBe("auth-only");
+    expect(report.checks).toContainEqual({
+      name: "private media API/Storage lifecycle",
+      status: "NOT RUN",
+    });
+    expect(h.storage).not.toHaveBeenCalled();
     expect(h.logout).toHaveBeenCalledTimes(2);
     for (const [args] of h.logout.mock.calls) expect(args).toEqual({ scope: "local" });
     const text = JSON.stringify(report);
@@ -138,55 +141,54 @@ describe("controlled test identity and storage smoke", () => {
     ])
       expect(text).not.toContain(secret);
   });
-  it("supports explicit auth-only scope without pretending storage ran", async () => {
-    const h = harness();
-    const report = await h.run({ ...config(), storageProbe: false });
-    expect(report.status).toBe("PASS");
-    expect(report.scope).toBe("auth-only");
-    expect(report.checks).toContainEqual({
-      name: "storage probe not requested",
-      status: "NOT RUN",
-    });
-    expect(h.upload).not.toHaveBeenCalled();
-    expect(h.publicFetch).not.toHaveBeenCalled();
-  });
-  it("fails cross-account profile leakage before any upload", async () => {
-    const h = harness({ leakProfile: true });
-    expect((await h.run()).status).toBe("FAIL");
-    expect(h.upload).not.toHaveBeenCalled();
-  });
-  it.each([{ leakObject: true }, { publicObject: true }])(
-    "fails private object disclosure and still cleans up %j",
+  it.each([null, undefined, "", "invalid", true])(
+    "fails missing or malformed Auth email confirmation %s",
+    async (confirmation) => {
+      const h = harness({ confirmation });
+      const report = await h.run();
+      expect(report.status).toBe("FAIL");
+      expect(report.checks).toContainEqual({
+        name: "fan email confirmation recorded by Auth",
+        status: "FAIL",
+      });
+      expect(h.logout).toHaveBeenCalledTimes(1);
+      expect(h.storage).not.toHaveBeenCalled();
+    }
+  );
+  it.each([{ leakProfile: true }, { profileError: true }])(
+    "fails profile leakage or inconclusive private profile query %j",
     async (options) => {
       const h = harness(options);
       expect((await h.run()).status).toBe("FAIL");
-      expect(h.objects.size).toBe(0);
-      expect(h.remove).toHaveBeenCalledOnce();
+      expect(h.storage).not.toHaveBeenCalled();
+      expect(h.logout).toHaveBeenCalledTimes(2);
     }
   );
-  it("cleans up an uncertain accepted upload without printing provider details", async () => {
-    const h = harness({ uploadThrows: true });
-    const report = await h.run();
-    expect(report.status).toBe("FAIL");
-    expect(h.objects.size).toBe(0);
-    expect(h.remove).toHaveBeenCalledOnce();
-    expect(JSON.stringify(report)).not.toContain("provider output");
-  });
-  it("never starts storage after a login failure and closes the successful session", async () => {
-    const h = harness({ badCreatorLogin: true });
+  it("does not infer Creator role from the test account label", async () => {
+    const h = harness({ wrongCreatorRole: true });
     expect((await h.run()).status).toBe("FAIL");
-    expect(h.upload).not.toHaveBeenCalled();
+    expect(h.logout).toHaveBeenCalledTimes(2);
+  });
+  it("rejects a different server-verified identity and closes the new session", async () => {
+    const h = harness({ badVerifiedIdentity: true });
+    expect((await h.run()).status).toBe("FAIL");
     expect(h.logout).toHaveBeenCalledTimes(1);
   });
-  it("reports the exact owned object requiring cleanup when deletion fails", async () => {
-    const h = harness({ removeFails: true });
+  it("closes the successful session when the second login fails", async () => {
+    const h = harness({ badCreatorLogin: true });
+    expect((await h.run()).status).toBe("FAIL");
+    expect(h.logout).toHaveBeenCalledTimes(1);
+    expect(h.storage).not.toHaveBeenCalled();
+  });
+  it("fails logout errors rather than claiming clean session disposal", async () => {
+    const h = harness({ logoutFails: true });
+    expect((await h.run()).status).toBe("FAIL");
+  });
+  it("suppresses provider details after a transport exception and still closes the session", async () => {
+    const h = harness({ getUserThrows: true });
     const report = await h.run();
     expect(report.status).toBe("FAIL");
-    expect(report.cleanupRequired).toEqual({
-      bucket: "media",
-      objectPath: h.upload.mock.calls[0][0],
-    });
-    expect(h.objects.size).toBe(1);
-    expect(h.logout).toHaveBeenCalledTimes(2);
+    expect(h.logout).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(report)).not.toContain("secret provider output");
   });
 });
