@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -50,6 +50,9 @@ export default function ReportsPage() {
 }
 
 function ReportsInbox() {
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  const refreshRef = useRef<HTMLButtonElement | null>(null);
+  const mountedRef = useRef(false);
   const [requests] = useState(() => new ReportRequests());
   const [committed] = useState(() => new Set<string>());
   const [isLoading, setIsLoading] = useState(true);
@@ -91,7 +94,13 @@ function ReportsInbox() {
   }, [requests, committed]);
 
   // Cancel during unmount commit so the previous identity cannot emit a late toast.
-  useLayoutEffect(() => () => requests.cancel(), [requests]);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requests.cancel();
+    };
+  }, [requests]);
 
   useEffect(() => {
     void loadReports();
@@ -189,10 +198,13 @@ function ReportsInbox() {
         <h1 className="text-h1 text-text-primary mb-2">Reports</h1>
         <p className="text-text-tertiary">Review and resolve user reports</p>
         <Button
+          ref={refreshRef}
           variant="outline"
           className="min-h-[44px] mt-4"
-          disabled={isLoading || isSubmitting}
-          onClick={() => void loadReports()}
+          aria-disabled={isLoading || isSubmitting}
+          onClick={() => {
+            if (!isLoading && !isSubmitting) void loadReports();
+          }}
         >
           Refresh reports
         </Button>
@@ -306,7 +318,8 @@ function ReportsInbox() {
                     {report.reported_type !== "comment" && (
                       <Button
                         disabled={isSubmitting || isLoading}
-                        onClick={() => {
+                        onClick={(event) => {
+                          openerRef.current = event.currentTarget;
                           setResolvingId(report.id);
                           setResolutionError(null);
                           setResolutionNotes("");
@@ -321,7 +334,8 @@ function ReportsInbox() {
                     )}
                     <Button
                       disabled={isSubmitting || isLoading}
-                      onClick={() => {
+                      onClick={(event) => {
+                        openerRef.current = event.currentTarget;
                         setResolvingId(report.id);
                         setResolutionAction("no_violation");
                         setResolutionError(null);
@@ -353,7 +367,16 @@ function ReportsInbox() {
           }
         }}
       >
-        <AlertDialogContent className="bg-surface-base border-border-base rounded-2xl">
+        <AlertDialogContent
+          className="bg-surface-base border-border-base rounded-2xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!mountedRef.current) return;
+            const opener = openerRef.current;
+            if (opener?.isConnected && !opener.disabled) opener.focus();
+            else refreshRef.current?.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle className="text-text-primary">
               {resolutionAction === "delete"
