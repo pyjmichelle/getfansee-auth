@@ -35,6 +35,8 @@ let authError = null,
   rpcData = "ok",
   sourceError = null,
   sourceData = [],
+  profileError = null,
+  profileData = [],
   thrown = false,
   calls = 0;
 const user = { id: "00000000-0000-4000-8000-000000000001" };
@@ -58,10 +60,13 @@ const api = load("app/api/admin/reports/route.ts", {
           assert.equal(args.p_actor_id, user.id);
           return { data: rpcData, error: rpcError };
         },
-        from: () => ({
-          select: () => ({
-            eq: () => ({ order: async () => ({ data: sourceData, error: sourceError }) }),
-          }),
+        from: (table) => ({
+          select: () =>
+            table === "reports"
+              ? {
+                  eq: () => ({ order: async () => ({ data: sourceData, error: sourceError }) }),
+                }
+              : { in: async () => ({ data: profileData, error: profileError }) },
         }),
       };
     },
@@ -131,6 +136,16 @@ sourceData = null;
 eq((await api.GET({})).status, 503);
 sourceData = [];
 eq((await api.GET({})).body.reports.length, 0);
+sourceData = [{ id: user.id, reporter_id: user.id }];
+profileData = [{ id: user.id, display_name: "Reporter", avatar_url: null }];
+eq((await api.GET({})).body.reports[0].reporter.display_name, "Reporter");
+profileError = { code: "XX000" };
+eq((await api.GET({})).status, 503);
+profileError = null;
+profileData = null;
+eq((await api.GET({})).status, 503);
+profileData = [];
+eq((await api.GET({})).body.reports[0].reporter, undefined);
 thrown = true;
 eq((await patch(input)).status, 503);
 eq((await api.GET({})).status, 503);

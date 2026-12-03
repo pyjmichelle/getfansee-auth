@@ -33,11 +33,7 @@ export async function GET(_request: NextRequest) {
         reason,
         description,
         status,
-        created_at,
-        profiles!reports_reporter_id_fkey (
-          display_name,
-          avatar_url
-        )
+        created_at
       `
       )
       .eq("status", "pending")
@@ -48,6 +44,20 @@ export async function GET(_request: NextRequest) {
       throw unavailable();
     }
 
+    const reporterIds = [...new Set(data.map((report) => report.reporter_id as string))];
+    type Reporter = { id: string; display_name: string | null; avatar_url: string | null };
+    let reporters: Reporter[] = [];
+    if (reporterIds.length > 0) {
+      // reports_reporter_id_fkey references auth.users, so no profiles embed exists.
+      const result = await supabase
+        .from("profiles")
+        .select("id,display_name,avatar_url")
+        .in("id", reporterIds);
+      if (result.error || !Array.isArray(result.data)) throw unavailable();
+      reporters = result.data as Reporter[];
+    }
+    const reportersById = new Map(reporters.map((reporter) => [reporter.id, reporter]));
+
     type ReportRow = {
       id: string;
       reporter_id: string;
@@ -57,7 +67,6 @@ export async function GET(_request: NextRequest) {
       description: string | null;
       status: string;
       created_at: string;
-      profiles?: { display_name?: string; avatar_url?: string } | null;
     };
 
     const reports = ((data as ReportRow[]) || []).map((r) => ({
@@ -69,8 +78,11 @@ export async function GET(_request: NextRequest) {
       description: r.description,
       status: r.status,
       created_at: r.created_at,
-      reporter: r.profiles
-        ? { display_name: r.profiles.display_name, avatar_url: r.profiles.avatar_url }
+      reporter: reportersById.has(r.reporter_id)
+        ? {
+            display_name: reportersById.get(r.reporter_id)!.display_name,
+            avatar_url: reportersById.get(r.reporter_id)!.avatar_url,
+          }
         : undefined,
     }));
 
