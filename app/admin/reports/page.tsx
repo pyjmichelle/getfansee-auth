@@ -284,6 +284,13 @@ function ReportsInbox() {
                     </div>
                   </div>
 
+                  {report.reported_type === "user" && (
+                    <p className="text-small text-text-tertiary break-all mb-4">
+                      <span className="font-medium text-text-primary">Reported user ID: </span>
+                      {report.reported_id}
+                    </p>
+                  )}
+
                   {/* Actions */}
                   <div className="flex flex-wrap gap-3 pt-4 border-t border-border-base">
                     {report.reported_type === "post" && (
@@ -294,16 +301,6 @@ function ReportsInbox() {
                         className="min-h-[44px] border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
                       >
                         <Link href={`/posts/${report.reported_id}`}>View Post</Link>
-                      </Button>
-                    )}
-                    {report.reported_type === "user" && (
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="min-h-[44px] border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
-                      >
-                        <Link href={`/creator/${report.reported_id}`}>View User</Link>
                       </Button>
                     )}
                     {report.reported_type !== "comment" && (
@@ -367,9 +364,9 @@ function ReportsInbox() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-text-tertiary">
               {resolutionAction === "delete"
-                ? "This will delete the reported content. This action cannot be undone."
+                ? "This hides the reported post from content views."
                 : resolutionAction === "ban"
-                  ? "This will ban the reported user. They will not be able to access the platform."
+                  ? "This blocks the account from protected features."
                   : "This will mark the report as resolved with no violation found."}
             </AlertDialogDescription>
           </AlertDialogHeader>
