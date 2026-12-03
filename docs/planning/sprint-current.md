@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Current checkpoint 2026-12-03
+
+M2b product `fce6584fc4eeb797dc117cd735079194e0f7ec70` passes local independent QA/Security/UI review, 688 unit tests (14 skipped), check-all, default build, 16 component browser fixtures and 13 existing page browser regressions. The isolated staging project was restored to ACTIVE_HEALTHY; new media schema is not applied. Real dual-account/API/Storage and native concurrency remain BLOCKED/NOT RUN. [M2b evidence and remaining work](../reports/m2b-private-media-2026-12-03.md) is the current checkpoint. Next: approve and coordinate the reviewed isolated migration, safely bind existing test resources, and verify the real publishing/moderation/access path. Full M2 and the non-payment MVP are not accepted for launch.
+
 ## Current checkpoint 2026-11-26
 
 M2a candidate product `54a381ee481e3f64ec465e37982a95e3402a3374` closes country-dependent Creator eligibility and the Home/Studio silent-failure findings. Independent QA reports 533 passed / 14 skipped, UI 32 passed, Security 114 passed; check-all, production build and 13 existing fixture browser regressions pass. New SSR/authenticated error-recovery browser paths remain NOT RUN and real dual-account Auth/Storage BLOCKED. [M2a report](../reports/m2-eligibility-recovery-2026-11-26.md) records the narrow acceptance and remaining global unlock/media/design debt. Next: the complete media lifecycle; neither M2 nor the non-payment MVP is accepted for release.

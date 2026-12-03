@@ -1,6 +1,6 @@
 # GetFanSee November implementation contract
 
-Version: 0.2, 2026-11-26. The page matrix remains the implementation inventory originally assessed against `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`; the recovery and delivery updates below supersede its old source-availability statements. It is not approval of pending business policy or acceptance of all 35 designs.
+Version: 0.3, 2026-12-03. The page matrix remains the implementation inventory originally assessed against `3e8ae1c7d51c98e2f879ffb36ffdebf53066348b`; the recovery and delivery updates below supersede its old source-availability statements. It is not approval of pending business policy or acceptance of all 35 designs.
 
 ## Authority and preserved boundaries
 
@@ -13,6 +13,7 @@ Keep existing routes and safe redirects, Auth, roles, server media entitlement c
 - M0 source/content recovery: `ec6e3736f9ab92622b8d9af076409bd1800813da`.
 - M1 public-field and consumer boundaries: product `81394d3078e968026692c7be5759e0e55d3162e9`, documented delivery `5ba3b26e305a350ffb42e5470f0b57add4956676`. Local fixture verification is not real Auth/Storage acceptance.
 - M2a Creator eligibility and visible failure recovery: product `54a381ee481e3f64ec465e37982a95e3402a3374`; see [scope and evidence](../reports/m2-eligibility-recovery-2026-11-26.md). This does not complete the media lifecycle, full KYC, design migration or all non-payment modules.
+- M2b private-media local candidate: product `fce6584fc4eeb797dc117cd735079194e0f7ec70`; [evidence](../reports/m2b-private-media-2026-12-03.md), [media contract](media-delivery-contract-v1.md) and [reader/metrics contract](media-reader-metrics-contract-v1.md). Local tests and fixture browsers pass; real dual-account/Storage verification, the new draft migration and old-object recovery are unfinished. Append-only editing and disabled previews are explicit v1 limits, not completion of every design feature.
 - Real dual-account Auth/Storage remains BLOCKED pending secure bindings. Owner-backed-view advisor findings, leaked-password protection, old media bearer URLs, legacy client unlock state and later business/operations/legal gates remain explicit work; none is silently approved by this contract.
 
 Status below describes code availability: **Existing** = an entry point is present; **Partial** = related real capability exists but the November design or complete contract is unfinished; **New** = no matching closed-loop module found; **Decision** = policy must be settled before opening the capability. Existing does not mean live-service acceptance has passed.
