@@ -26,6 +26,11 @@ CREATE POLICY reports_pending_insert_guard ON public.reports AS RESTRICTIVE FOR 
 WITH CHECK ((SELECT auth.uid())=reporter_id AND status='pending' AND resolved_by IS NULL
   AND resolved_at IS NULL AND resolution_action IS NULL AND resolution_notes IS NULL);
 
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS reports_own_select_guard ON public.reports;
+CREATE POLICY reports_own_select_guard ON public.reports AS RESTRICTIVE FOR SELECT TO authenticated
+USING ((SELECT auth.uid())=reporter_id);
+
 -- Reporter reads expose only the report they submitted, never internal moderation notes.
 REVOKE SELECT ON public.reports FROM PUBLIC,anon,authenticated;
 DO $$
