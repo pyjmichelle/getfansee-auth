@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,7 +11,6 @@ import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -26,94 +25,125 @@ import { DEFAULT_AVATAR_FAN } from "@/lib/image-fallbacks";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
 
-interface Report {
-  id: string;
-  reporter_id: string;
-  reported_type: "post" | "user" | "comment";
-  reported_id: string;
-  reason: string;
-  description: string | null;
-  status: string;
-  created_at: string;
-  reporter?: {
-    display_name?: string;
-    avatar_url?: string;
-  };
-}
+import {
+  canResolveReport,
+  readReports,
+  readResolution,
+  ReportRequests,
+  type Report,
+  type ResolutionAction,
+} from "@/components/admin/report-protocol";
 
 export default function ReportsPage() {
   const router = useRouter();
   const auth = useAuth();
-  const [isLoading, setIsLoading] = useState(true);
-  const [reports, setReports] = useState<Report[]>([]);
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [resolutionAction, setResolutionAction] = useState<
-    "delete" | "ban" | "no_violation" | null
-  >(null);
-  const [resolutionNotes, setResolutionNotes] = useState("");
-  useSkeletonMetric("admin_reports_page", isLoading);
+  const userId = auth.authenticated ? auth.user?.id : undefined;
+  const isAdmin = auth.profile?.role === "admin";
 
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        setIsLoading(true);
+    if (!userId) router.replace("/auth");
+    else if (!isAdmin) router.replace("/home");
+  }, [router, userId, isAdmin]);
 
-        if (!auth.authenticated || !auth.user) {
-          router.push("/auth");
-          return;
-        }
-        if (auth.profile?.role !== "admin") {
-          router.push("/home");
-          return;
-        }
+  // Remounting discards the previous administrator's list, notes and requests immediately.
+  return userId && isAdmin ? <ReportsInbox key={userId} /> : null;
+}
 
-        // 加载待处理举报（通过安全的 API Route）
-        const res = await fetch("/api/admin/reports");
-        if (res.ok) {
-          const data = await res.json();
-          setReports(data.reports || []);
-        }
-      } catch (err) {
-        console.error("[admin-reports] loadData error:", err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
+function ReportsInbox() {
+  const [requests] = useState(() => new ReportRequests());
+  const [committed] = useState(() => new Set<string>());
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [reports, setReports] = useState<Report[]>([]);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [resolutionAction, setResolutionAction] = useState<ResolutionAction | null>(null);
+  const [resolutionNotes, setResolutionNotes] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resolutionError, setResolutionError] = useState<string | null>(null);
+  useSkeletonMetric("admin_reports_page", isLoading);
 
-    loadData();
-  }, [router, auth.authenticated, auth.user, auth.profile]);
+  const loadReports = useCallback(async () => {
+    const request = requests.beginLoad();
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const response = await fetch("/api/admin/reports", {
+        signal: request.signal,
+        cache: "no-store",
+      });
+      const nextReports = await readReports(response);
+      if (request.signal.aborted) return;
+      setReports(nextReports.filter((report) => !committed.has(report.id)));
+      setHasLoaded(true);
+      setSubmitted(false);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      setLoadError(
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : "Unable to load reports. Please retry."
+      );
+    } finally {
+      if (!request.signal.aborted) setIsLoading(false);
+    }
+  }, [requests, committed]);
 
-  const handleResolve = async (reportId: string, action: "delete" | "ban" | "no_violation") => {
+  // Cancel during unmount commit so the previous identity cannot emit a late toast.
+  useLayoutEffect(() => () => requests.cancel(), [requests]);
+
+  useEffect(() => {
+    void loadReports();
+  }, [loadReports]);
+
+  const handleResolve = async (reportId: string, action: ResolutionAction) => {
+    const report = reports.find((item) => item.id === reportId);
+    if (!report || committed.has(reportId) || !canResolveReport(report.reported_type, action))
+      return;
+    if (resolutionNotes.length > 2000) {
+      setResolutionError("Resolution notes must be 2,000 characters or fewer.");
+      return;
+    }
+    // A synchronous lock covers double clicks before React has rendered disabled buttons.
+    const request = requests.beginMutation();
+    if (!request) return;
+    setIsLoading(false);
+    setIsSubmitting(true);
+    setResolutionError(null);
     try {
       const response = await fetch("/api/admin/reports", {
         method: "PATCH",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportId, action, notes: resolutionNotes.trim() || undefined }),
       });
-
-      const result = await response.json();
-
-      if (result.success) {
-        // 获取举报类型用于审计日志
-        const report = reports.find((r) => r.id === reportId);
-        Analytics.adminReportResolved(reportId, action, report?.reported_type || "unknown");
-
-        toast.success("Report resolved");
-        // 重新加载列表（通过安全的 API Route）
-        const res = await fetch("/api/admin/reports");
-        if (res.ok) {
-          const data = await res.json();
-          setReports(data.reports || []);
-        }
-        setResolvingId(null);
-        setResolutionAction(null);
-        setResolutionNotes("");
-      } else {
-        toast.error("Failed to resolve. Please try again");
+      await readResolution(response);
+      if (request.signal.aborted) return;
+      committed.add(reportId);
+      setReports((items) => items.filter((item) => item.id !== reportId));
+      setSubmitted(true);
+      setResolvingId(null);
+      setResolutionAction(null);
+      setResolutionNotes("");
+      toast.success("Report resolved");
+      // Analytics cannot turn a confirmed server action into a retryable mutation error.
+      try {
+        Analytics.adminReportResolved(reportId, action, report.reported_type);
+      } catch {
+        // The server resolution is already committed.
       }
-    } catch (err) {
-      console.error("[admin-reports] resolve error:", err);
-      toast.error("Failed to resolve. Please try again");
+      void loadReports();
+    } catch (error) {
+      if (request.signal.aborted) return;
+      setResolutionError(
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : "The resolution could not be confirmed. Refresh reports before trying again."
+      );
+    } finally {
+      requests.finishMutation(request);
+      if (!request.signal.aborted) setIsSubmitting(false);
     }
   };
 
@@ -143,9 +173,9 @@ export default function ReportsPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !hasLoaded) {
     return (
-      <div className="animate-pulse space-y-4 max-w-4xl">
+      <div role="status" aria-label="Loading reports" className="animate-pulse space-y-4 max-w-4xl">
         {[1, 2, 3].map((i) => (
           <div key={i} className="h-48 bg-surface-raised rounded-2xl"></div>
         ))}
@@ -158,23 +188,47 @@ export default function ReportsPage() {
       <div className="mb-8">
         <h1 className="text-h1 text-text-primary mb-2">Reports</h1>
         <p className="text-text-tertiary">Review and resolve user reports</p>
+        <Button
+          variant="outline"
+          className="min-h-[44px] mt-4"
+          disabled={isLoading || isSubmitting}
+          onClick={() => void loadReports()}
+        >
+          Refresh reports
+        </Button>
       </div>
       <div className="bento-grid mb-6">
         <div className="bento-2x1 card-block p-5">
-          <p className="text-small text-text-tertiary">Pending</p>
-          <p className="text-h2 text-wine-text">{reports.length}</p>
-        </div>
-        <div className="card-block p-5">
-          <p className="text-small text-text-tertiary">Resolved</p>
-          <p className="text-h2 text-success">0</p>
-        </div>
-        <div className="card-block p-5">
-          <p className="text-small text-text-tertiary">High Risk</p>
-          <p className="text-h2 text-error">0</p>
+          <p className="text-small text-text-tertiary">
+            {loadError && hasLoaded ? "Pending (last loaded)" : "Pending"}
+          </p>
+          <p className="text-h2 text-wine-text">{hasLoaded ? reports.length : "Unavailable"}</p>
         </div>
       </div>
+      {loadError ? (
+        <div role="alert" className="card-block p-5 mb-6 space-y-3">
+          <p>
+            {submitted
+              ? "The resolution was submitted, but the reports list could not be refreshed. "
+              : ""}
+            {loadError}
+          </p>
+          <Button
+            className="min-h-[44px]"
+            variant="outline"
+            disabled={isSubmitting}
+            onClick={() => void loadReports()}
+          >
+            Retry loading reports
+          </Button>
+        </div>
+      ) : isLoading ? (
+        <p role="status" className="mb-4">
+          Refreshing reports…
+        </p>
+      ) : null}
 
-      {reports.length === 0 ? (
+      {!hasLoaded ? null : reports.length === 0 && !loadError && !isLoading ? (
         <div className="card-block p-12 text-center">
           <p className="text-text-tertiary">No pending reports</p>
         </div>
@@ -190,8 +244,8 @@ export default function ReportsPage() {
                   </AvatarFallback>
                 </Avatar>
 
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-3">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-3 mb-3">
                     <div className="flex items-center gap-2">
                       {getReportTypeIcon(report.reported_type)}
                       <span className="font-semibold text-text-primary">
@@ -230,47 +284,52 @@ export default function ReportsPage() {
                     </div>
                   </div>
 
+                  {report.reported_type === "user" && (
+                    <p className="text-small text-text-tertiary break-all mb-4">
+                      <span className="font-medium text-text-primary">Reported user ID: </span>
+                      {report.reported_id}
+                    </p>
+                  )}
+
                   {/* Actions */}
-                  <div className="flex gap-3 pt-4 border-t border-border-base">
+                  <div className="flex flex-wrap gap-3 pt-4 border-t border-border-base">
                     {report.reported_type === "post" && (
                       <Button
                         asChild
                         variant="outline"
                         size="sm"
-                        className="border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
+                        className="min-h-[44px] border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
                       >
                         <Link href={`/posts/${report.reported_id}`}>View Post</Link>
                       </Button>
                     )}
-                    {report.reported_type === "user" && (
+                    {report.reported_type !== "comment" && (
                       <Button
-                        asChild
+                        disabled={isSubmitting || isLoading}
+                        onClick={() => {
+                          setResolvingId(report.id);
+                          setResolutionError(null);
+                          setResolutionNotes("");
+                          setResolutionAction(report.reported_type === "post" ? "delete" : "ban");
+                        }}
                         variant="outline"
                         size="sm"
-                        className="border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
+                        className="min-h-[44px] border-error text-error hover:bg-error/10 rounded-xl"
                       >
-                        <Link href={`/creator/${report.reported_id}`}>View User</Link>
+                        {report.reported_type === "post" ? "Delete Content" : "Ban User"}
                       </Button>
                     )}
                     <Button
-                      onClick={() => {
-                        setResolvingId(report.id);
-                        setResolutionAction("delete");
-                      }}
-                      variant="outline"
-                      size="sm"
-                      className="border-error text-error hover:bg-error/10 rounded-xl"
-                    >
-                      {report.reported_type === "post" ? "Delete Content" : "Ban User"}
-                    </Button>
-                    <Button
+                      disabled={isSubmitting || isLoading}
                       onClick={() => {
                         setResolvingId(report.id);
                         setResolutionAction("no_violation");
+                        setResolutionError(null);
+                        setResolutionNotes("");
                       }}
                       variant="outline"
                       size="sm"
-                      className="border-success text-success hover:bg-success/10 rounded-xl"
+                      className="min-h-[44px] border-success text-success hover:bg-success/10 rounded-xl"
                     >
                       No Violation
                     </Button>
@@ -286,10 +345,11 @@ export default function ReportsPage() {
       <AlertDialog
         open={resolvingId !== null && resolutionAction !== null}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !isSubmitting) {
             setResolvingId(null);
             setResolutionAction(null);
             setResolutionNotes("");
+            setResolutionError(null);
           }
         }}
       >
@@ -304,9 +364,9 @@ export default function ReportsPage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-text-tertiary">
               {resolutionAction === "delete"
-                ? "This will delete the reported content. This action cannot be undone."
+                ? "This hides the reported post from content views."
                 : resolutionAction === "ban"
-                  ? "This will ban the reported user. They will not be able to access the platform."
+                  ? "This blocks the account from protected features."
                   : "This will mark the report as resolved with no violation found."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -315,30 +375,62 @@ export default function ReportsPage() {
               <Label htmlFor="resolution_notes">Resolution Notes (Optional)</Label>
               <Textarea
                 id="resolution_notes"
+                maxLength={2000}
+                disabled={isSubmitting}
+                aria-describedby="resolution_notes_limit"
                 value={resolutionNotes}
                 onChange={(e) => setResolutionNotes(e.target.value)}
                 placeholder="Add any notes about this resolution..."
                 className="bg-surface-base border-border-base rounded-xl"
                 rows={3}
               />
+              <p id="resolution_notes_limit" className="text-small text-text-tertiary">
+                {resolutionNotes.length}/2,000 characters
+              </p>
             </div>
           </div>
+          {resolutionError && (
+            <div className="mb-4 space-y-3">
+              <p role="alert" className="text-error">
+                {resolutionError}
+              </p>
+              <Button
+                variant="outline"
+                className="min-h-[44px]"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setResolvingId(null);
+                  setResolutionAction(null);
+                  setResolutionNotes("");
+                  setResolutionError(null);
+                  void loadReports();
+                }}
+              >
+                Close and refresh reports
+              </Button>
+            </div>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel className="border-border-base bg-surface-base hover:bg-surface-raised rounded-xl">
+            <AlertDialogCancel
+              disabled={isSubmitting}
+              className="min-h-[44px] border-border-base bg-surface-base hover:bg-surface-raised rounded-xl"
+            >
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                resolvingId && resolutionAction && handleResolve(resolvingId, resolutionAction)
-              }
-              className={`rounded-xl ${
+            <Button
+              disabled={isSubmitting}
+              onClick={() => {
+                if (resolvingId && resolutionAction)
+                  void handleResolve(resolvingId, resolutionAction);
+              }}
+              className={`min-h-[44px] rounded-xl ${
                 resolutionAction === "no_violation"
                   ? "bg-success hover:bg-success/90"
                   : "bg-error hover:bg-error/90"
               }`}
             >
-              Confirm
-            </AlertDialogAction>
+              {isSubmitting ? "Submitting…" : "Confirm"}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
