@@ -48,6 +48,9 @@ jobs:
       - name: Run isolated unit behavior tests
         run: pnpm exec vitest run tests/unit
 
+      - name: Verify report route authorization and failure behavior
+        run: node tests/sql/report-resolution-route.mjs
+
       - name: Test local QA command isolation, account provisioning and exit propagation
         run: node --test scripts/qa/local-run.test.mjs scripts/qa/provision-test-accounts.test.mjs
 
@@ -74,6 +77,7 @@ jobs:
           node tests/sql/full-schema.mjs
           node tests/sql/public-projection-hardening.mjs
           node tests/sql/media-gateway.mjs
+          node tests/sql/report-resolution.mjs
 
   # ============================================
   # Stage 2: Build Verification (must pass before QA gate / E2E)

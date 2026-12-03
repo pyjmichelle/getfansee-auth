@@ -225,7 +225,82 @@ assert.equal(
   "QA Fan"
 );
 await db.exec("RESET ROLE");
+// Preserve every baseline assertion above, then exercise the timestamped patches
+// against the actual application schema, including its profile/post triggers.
+for (const migration of [
+  "20261123021538_harden_public_referral_projection.sql",
+  "20261126160114_private_media_gateway.sql",
+  "20261203082544_report_resolution_atomic.sql",
+]) {
+  await db.exec(readFileSync(`migrations/${migration}`, "utf8"));
+}
+const moderatedPost = "a1111111-1111-4111-8111-111111111111";
+const deleteReport = "b1111111-1111-4111-8111-111111111111";
+const banReport = "c1111111-1111-4111-8111-111111111111";
+await db.exec(`
+INSERT INTO posts(id,creator_id,title,content,visibility,review_status)
+VALUES('${moderatedPost}','${creator}','Reported','Protected','free','approved');
+INSERT INTO reports(id,reporter_id,reported_type,reported_id,reason)
+VALUES('${deleteReport}','${fan}','post','${moderatedPost}','Synthetic QA'),
+('${banReport}','${fan}','user','${creator}','Synthetic QA');
+SET ROLE service_role;
+`);
+for (const [report, action] of [
+  [deleteReport, "delete"],
+  [banReport, "ban"],
+]) {
+  assert.equal(
+    (
+      await db.query(
+        `SELECT resolve_report_atomic('${admin}','${report}','${action}','reviewed') AS outcome`
+      )
+    ).rows[0].outcome,
+    "ok"
+  );
+  assert.equal(
+    (
+      await db.query(
+        `SELECT resolve_report_atomic('${admin}','${report}','${action}','reviewed') AS outcome`
+      )
+    ).rows[0].outcome,
+    "ok"
+  );
+}
+assert.equal(
+  (
+    await db.query(
+      `SELECT deleted_at IS NOT NULL AND removed_by_admin AS removed FROM posts WHERE id='${moderatedPost}'`
+    )
+  ).rows[0].removed,
+  true
+);
+assert.equal(
+  (await db.query(`SELECT is_banned FROM profiles WHERE id='${creator}'`)).rows[0].is_banned,
+  true
+);
+assert.equal(
+  (
+    await db.query(
+      `SELECT count(*)::int AS n FROM report_resolution_events WHERE report_id IN ('${deleteReport}','${banReport}')`
+    )
+  ).rows[0].n,
+  2
+);
+await assert.rejects(db.exec("DELETE FROM report_resolution_events"));
+await db.exec(
+  `RESET ROLE; SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',false)`
+);
+assert.equal(
+  (await db.query(`SELECT status FROM reports WHERE id='${deleteReport}'`)).rows[0].status,
+  "resolved"
+);
+await assert.rejects(db.exec(`SELECT resolution_notes FROM reports WHERE id='${deleteReport}'`));
+await assert.rejects(db.exec("SELECT * FROM report_resolution_events"));
+await assert.rejects(
+  db.exec(`SELECT resolve_report_atomic('${admin}','${deleteReport}','delete','reviewed')`)
+);
+await db.exec("RESET ROLE");
 await db.close();
 console.log(
-  `PASS full-schema bootstrap: 69 migrations, 47 RLS tables, subscription pricing, admin anti-escalation, public search projection, paid purchase and posture. Engine=${nativeSql ? "PostgreSQL" : "PGlite"}.`
+  `PASS full-schema bootstrap: all 69 baseline migrations/assertions plus public projection, media and report patches; atomic moderation and private audit ACL. Engine=${nativeSql ? "PostgreSQL" : "PGlite"}.`
 );
