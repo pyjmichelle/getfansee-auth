@@ -73,68 +73,11 @@ export async function listPendingReports(): Promise<
     };
   }>
 > {
-  try {
-    const { data, error } = await supabase
-      .from("reports")
-      .select(
-        `
-        id,
-        reporter_id,
-        reported_type,
-        reported_id,
-        reason,
-        description,
-        status,
-        created_at,
-        profiles!reports_reporter_id_fkey (
-          display_name,
-          avatar_url
-        )
-      `
-      )
-      .eq("status", "pending")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("[reports] listPendingReports error:", error);
-      return [];
-    }
-
-    type ReportRow = {
-      id: string;
-      reporter_id: string;
-      reported_type: "post" | "user" | "comment";
-      reported_id: string;
-      reason: string;
-      description: string | null;
-      status: string;
-      created_at: string;
-      profiles?: {
-        display_name?: string;
-        avatar_url?: string;
-      } | null;
-    };
-
-    return ((data as ReportRow[] | null) || []).map((r) => ({
-      id: r.id,
-      reporter_id: r.reporter_id,
-      reported_type: r.reported_type,
-      reported_id: r.reported_id,
-      reason: r.reason,
-      description: r.description,
-      status: r.status,
-      created_at: r.created_at,
-      reporter: r.profiles
-        ? {
-            display_name: r.profiles.display_name,
-            avatar_url: r.profiles.avatar_url,
-          }
-        : undefined,
-    }));
-  } catch (err) {
-    console.error("[reports] listPendingReports exception:", err);
-    return [];
-  }
+  const response = await fetch("/api/admin/reports", { cache: "no-store" });
+  if (!response.ok) throw new Error("Failed to fetch reports");
+  const body = await response.json();
+  if (!Array.isArray(body.reports)) throw new Error("Invalid reports response");
+  return body.reports;
 }
 
 /**
@@ -150,59 +93,14 @@ export async function resolveReport(
   notes?: string
 ): Promise<boolean> {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      console.error("[reports] resolveReport: no user");
-      return false;
-    }
-
-    // 获取举报信息
-    const { data: report, error: reportError } = await supabase
-      .from("reports")
-      .select("*")
-      .eq("id", reportId)
-      .single();
-
-    if (reportError || !report) {
-      console.error("[reports] resolveReport: report not found", reportError);
-      return false;
-    }
-
-    // 根据 action 执行相应操作
-    if (action === "delete" && report.reported_type === "post") {
-      // 删除内容
-      await supabase
-        .from("posts")
-        .update({
-          deleted_at: new Date().toISOString(),
-          removed_by_admin: true,
-        })
-        .eq("id", report.reported_id);
-    } else if (action === "ban" && report.reported_type === "user") {
-      // 封禁用户
-      await supabase.from("profiles").update({ is_banned: true }).eq("id", report.reported_id);
-    }
-
-    // 更新举报状态
-    const { error } = await supabase
-      .from("reports")
-      .update({
-        status: "resolved",
-        resolved_by: user.id,
-        resolved_at: new Date().toISOString(),
-        resolution_action: action,
-        resolution_notes: notes || null,
-      })
-      .eq("id", reportId);
-
-    if (error) {
-      console.error("[reports] resolveReport error:", error);
-      return false;
-    }
-
-    return true;
-  } catch (err) {
-    console.error("[reports] resolveReport exception:", err);
+    const response = await fetch("/api/admin/reports", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reportId, action, notes }),
+    });
+    if (!response.ok) return false;
+    return (await response.json()).success === true;
+  } catch {
     return false;
   }
 }
