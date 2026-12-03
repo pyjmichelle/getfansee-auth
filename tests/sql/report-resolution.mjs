@@ -44,6 +44,9 @@ try {
     `INSERT INTO auth.users VALUES('${actor}'),('${target}');INSERT INTO profiles(id,role) VALUES('${actor}','admin'),('${target}','fan');INSERT INTO posts(id) VALUES('${post}');INSERT INTO post_comments VALUES('${comment}');`
   );
   await db.exec(readFileSync("migrations/20261203082544_report_resolution_atomic.sql", "utf8"));
+  // A pre-existing permissive FOR ALL policy must not expose another reporter's text.
+  await db.exec(`INSERT INTO reports(id,reporter_id,reported_type,reported_id,reason,description)
+    VALUES('${id(40)}','${target}','post','${post}','peer reason','peer private description')`);
   // Exercise ACLs as actual callers, including pre-existing permissive RLS policy.
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`SET ROLE ${role};SELECT set_config('request.jwt.claim.sub','${actor}',false)`);
@@ -63,10 +66,17 @@ try {
         `INSERT INTO reports(reporter_id,reported_type,reported_id,reason,status) VALUES('${actor}','post','${post}','valid','pending')`
       );
       eq((await query("SELECT reason FROM reports"))[0].reason, "valid");
+      eq((await query(`SELECT count(*)::int AS n FROM reports WHERE id='${id(40)}'`))[0].n, 0);
+      eq((await query("SELECT reason,description,status FROM reports")).length, 1);
     }
     await db.exec("RESET ROLE");
   }
   await db.exec("SET ROLE service_role");
+  eq((await query(`SELECT reason,description,status FROM reports WHERE id='${id(40)}'`))[0], {
+    reason: "peer reason",
+    description: "peer private description",
+    status: "pending",
+  });
   await add(10);
   eq(await resolve(10), "ok");
   const first = (
