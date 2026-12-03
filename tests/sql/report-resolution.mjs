@@ -34,7 +34,7 @@ try {
  CREATE TABLE profiles(id uuid PRIMARY KEY,role text,is_banned boolean DEFAULT false,ban_until timestamptz);
  CREATE TABLE posts(id uuid PRIMARY KEY,deleted_at timestamptz,removed_by_admin boolean DEFAULT false);
  CREATE TABLE post_comments(id uuid PRIMARY KEY);
- CREATE TABLE reports(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),reporter_id uuid,reported_type text,reported_id uuid,reason text,description text,status text DEFAULT 'pending',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+ CREATE TABLE reports(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),reporter_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,reported_type text,reported_id uuid,reason text,description text,status text DEFAULT 'pending',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
  ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
  CREATE POLICY reports_select_own ON reports FOR SELECT TO authenticated USING(auth.uid()=reporter_id);
  CREATE POLICY legacy_all ON reports FOR ALL TO authenticated USING(true) WITH CHECK(true);
@@ -133,6 +133,29 @@ try {
   eq(await resolve(999), "not_found");
   await add(16, "post", post, "dismissed");
   eq(await resolve(16, "no_violation"), "conflict");
+  // Legacy terminal rows without matching transaction audit require manual review.
+  await add(21, "post", post, "resolved");
+  await db.exec(
+    `UPDATE reports SET resolved_by='${actor}',resolved_at=now(),resolution_action='delete' WHERE id='${id(21)}'`
+  );
+  eq(await resolve(21), "conflict");
+  await db.exec(`INSERT INTO report_resolution_events(report_id,actor_id,action,notes,report_status_before,report_status_after,target_before,target_after)
+    VALUES('${id(21)}','${target}','delete',NULL,'pending','resolved','{}','{}')`);
+  eq(await resolve(21), "conflict");
+  // Existing auth-user deletion still cascades to reports without audit FK blockage.
+  await db.exec(`RESET ROLE;INSERT INTO auth.users VALUES('${id(30)}');SET ROLE service_role;
+    INSERT INTO reports(id,reporter_id,reported_type,reported_id,reason) VALUES('${id(31)}','${id(30)}','post','${post}','spam')`);
+  eq(await resolve(31, "no_violation"), "ok");
+  await db.exec(`RESET ROLE;DELETE FROM auth.users WHERE id='${id(30)}';SET ROLE service_role;`);
+  eq((await query(`SELECT count(*)::int AS n FROM reports WHERE id='${id(31)}'`))[0].n, 0);
+  eq(
+    (
+      await query(
+        `SELECT count(*)::int AS n FROM report_resolution_events WHERE report_id='${id(31)}'`
+      )
+    )[0].n,
+    1
+  );
   await add(17);
   await db.exec(`UPDATE profiles SET is_banned=true WHERE id='${actor}'`);
   eq(await resolve(17), "forbidden");

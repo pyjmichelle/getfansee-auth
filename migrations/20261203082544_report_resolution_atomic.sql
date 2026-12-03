@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Local draft only. Service API owns moderation; browser roles cannot forge audit state.
 ALTER TABLE public.reports ADD COLUMN IF NOT EXISTS resolved_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE public.reports ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
@@ -37,9 +39,11 @@ GRANT SELECT(id,reporter_id,reported_type,reported_id,reason,description,status,
 
 CREATE TABLE public.report_resolution_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  report_id uuid NOT NULL UNIQUE REFERENCES public.reports(id),
+  -- Historical identifier intentionally has no FK: existing account/report deletion must work.
+  report_id uuid NOT NULL UNIQUE,
   actor_id uuid NOT NULL,
   action text NOT NULL CHECK(action IN ('delete','ban','no_violation')),
+  -- Free text may contain personal data. Retention and notes cleanup remain launch decisions.
   notes text CHECK(char_length(notes)<=2000),
   report_status_before text NOT NULL,
   report_status_after text NOT NULL,
@@ -66,7 +70,11 @@ BEGIN
      OR actor.ban_until > now() THEN RETURN 'forbidden'; END IF;
   IF r.status <> 'pending' THEN
     IF r.status='resolved' AND r.resolution_action=p_action AND r.resolution_notes IS NOT DISTINCT FROM p_notes
-       AND r.resolved_by=p_actor_id AND r.resolved_at IS NOT NULL THEN RETURN 'ok'; END IF;
+       AND r.resolved_by=p_actor_id AND r.resolved_at IS NOT NULL
+       AND EXISTS (SELECT 1 FROM public.report_resolution_events e WHERE e.report_id=p_report_id
+         AND e.actor_id=p_actor_id AND e.action=p_action AND e.notes IS NOT DISTINCT FROM p_notes
+         AND e.report_status_before='pending' AND e.report_status_after='resolved')
+       THEN RETURN 'ok'; END IF;
     RETURN 'conflict';
   END IF;
   IF (p_action='delete' AND r.reported_type<>'post') OR (p_action='ban' AND r.reported_type<>'user')
@@ -112,3 +120,5 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.resolve_report_atomic(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.resolve_report_atomic(uuid,uuid,text,text) TO service_role;
+
+COMMIT;
