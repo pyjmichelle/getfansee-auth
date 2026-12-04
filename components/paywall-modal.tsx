@@ -27,6 +27,7 @@ const CRYPTO_ENABLED = process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED === "true";
 const WALLET_PATH_ACTIVE = IS_TEST_MODE || CRYPTO_ENABLED;
 
 interface PaywallModalProps {
+  theme?: "legacy" | "neutral";
   open: boolean;
   onOpenChange: (open: boolean) => void;
   type: "subscribe" | "ppv";
@@ -63,6 +64,7 @@ function useCreatorExternalLinks(creatorId: string | undefined, open: boolean) {
 }
 
 export function PaywallModal({
+  theme = "legacy",
   open,
   onOpenChange,
   type,
@@ -672,7 +674,7 @@ export function PaywallModal({
       >
         <SheetContent
           side="bottom"
-          className="max-h-[85vh] overflow-y-auto px-5 py-4 rounded-t-[var(--radius-lg)]"
+          className={`max-h-[85vh] overflow-y-auto px-5 py-4 rounded-t-[var(--radius-lg)] ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         >
           {body}
         </SheetContent>
@@ -683,7 +685,7 @@ export function PaywallModal({
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
-        className="sm:max-w-[400px] p-5"
+        className={`sm:max-w-[400px] p-5 ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         showCloseButton={paymentState !== "processing"}
         onPointerDownOutside={(event) => {
           if (paymentState !== "idle") {

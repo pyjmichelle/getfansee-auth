@@ -1,0 +1,126 @@
+/* Explicit page/portal opt-in. Legacy pages keep their original variables. */
+.gfs-v6.gfs-neutral {
+  --bg-base: #000;
+  --bg-surface: #101114;
+  --bg-elevated: #1b1d21;
+  --bg-overlay: #101114;
+  --surface-base: #101114;
+  --surface-raised: #1b1d21;
+  --text-primary: #f4f2ef;
+  --text-secondary: #c1c5ca;
+  --text-tertiary: #a5abb2;
+  --text-muted: #a5abb2;
+  --text-disabled: #a5abb2;
+  --border-base: #32353b;
+  --border-subtle: #292c31;
+  --wine: #f4f2ef;
+  --wine-text: #f4f2ef;
+  --wine-hover: #dedbd7;
+  --wine-active: #d1ceca;
+  --wine-tint: #1b1d21;
+  --bg-raised: #1b1d21;
+  --bg-subtle: #101114;
+  --border-default: #32353b;
+  --border-strong: #4b5057;
+  --card-foreground: #f4f2ef;
+  --font-display:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --brand-primary: #f4f2ef;
+  --primary: #f4f2ef;
+  --primary-foreground: #101114;
+  --background: #000;
+  --foreground: #f4f2ef;
+  --card: #101114;
+  --popover: #101114;
+  --popover-foreground: #f4f2ef;
+  --muted: #1b1d21;
+  --muted-foreground: #a5abb2;
+  --accent: #1b1d21;
+  --accent-foreground: #f4f2ef;
+  --border: #32353b;
+  --input: #32353b;
+  --ring: #f4f2ef;
+  color: #f4f2ef;
+  background: #000;
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.gfs-neutral :is(h1, h2, h3, h4) {
+  font-family: inherit;
+}
+.gfs-neutral :is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid #f4f2ef;
+  outline-offset: 3px;
+}
+.gfs-neutral .glass-card {
+  background: #101114;
+  border: 1px solid #292c31;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.gfs-neutral .glass-input {
+  background: #1b1d21;
+  border-color: #32353b;
+  border-radius: 999px;
+}
+.gfs-neutral .neutral-header {
+  background: #000;
+  border-bottom: 1px solid #292c31;
+  backdrop-filter: none;
+}
+.gfs-neutral .neutral-header :is(button, a, input) {
+  min-height: 44px;
+}
+.gfs-neutral .neutral-header button[aria-label="Open menu"] {
+  min-width: 44px;
+  justify-content: center;
+}
+.gfs-neutral .neutral-header a[href="/home"] > div {
+  background: #f4f2ef;
+  border-radius: 50%;
+}
+.gfs-neutral .neutral-header a[href="/home"] > div > span {
+  color: #101114;
+}
+.gfs-neutral .neutral-bottom-nav {
+  background: #101114;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.gfs-neutral .neutral-bottom-nav a {
+  min-height: 56px;
+}
+.gfs-neutral .neutral-bottom-nav a[aria-current="page"] {
+  color: #f4f2ef;
+}
+.gfs-neutral .neutral-bottom-nav a[aria-current="page"] > span:first-child {
+  background: #f4f2ef;
+}
+.gfs-neutral .neutral-footer a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.gfs-v6.gfs-neutral[data-slot],
+.gfs-neutral [data-slot="dialog-content"],
+.gfs-neutral [data-slot="sheet-content"] {
+  background: #101114;
+}
+.gfs-neutral [role="menuitem"] {
+  min-height: 44px;
+}
+
+/* Legacy Button aliases use a fixed light foreground. Override only opted-in
+   primary fills so white capsules retain readable dark labels. */
+.gfs-neutral [data-slot="button"][class*="bg-[var(--wine)]"] {
+  color: #101114;
+  border-radius: 999px;
+  min-height: 44px;
+}
+.gfs-neutral :is([data-slot="dialog-content"], [data-slot="sheet-content"]) {
+  padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+}
+.gfs-neutral [data-slot="dialog-close"],
+.gfs-neutral [data-slot="sheet-close"] {
+  min-width: 44px;
+  min-height: 44px;
+}
