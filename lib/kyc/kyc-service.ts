@@ -410,15 +410,16 @@ export async function getKycVerificationsForAdmin() {
     )
     .in("status", ["pending", "initiated", "in_progress", "submitted"])
     .order("created_at", { ascending: false });
-  if (error) throw new Error("Failed to read KYC verifications");
-  const rows = data ?? [];
+  if (error || !Array.isArray(data)) throw new Error("Failed to read KYC verifications");
+  const rows = data;
   if (!rows.length) return [];
   const { data: profiles, error: profileError } = await supabase
     .from("profiles")
     .select("id, display_name")
     .in("id", [...new Set(rows.map((row) => row.user_id))]);
-  if (profileError) throw new Error("Failed to read verification profiles");
-  const names = new Map((profiles ?? []).map((profile) => [profile.id, profile.display_name]));
+  if (profileError || !Array.isArray(profiles))
+    throw new Error("Failed to read verification profiles");
+  const names = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
   return rows.map((row) => ({
     id: row.id,
     user_id: row.user_id,
