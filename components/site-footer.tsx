@@ -14,9 +14,11 @@ const legalLinks = [
   { href: "/support", label: "Support" },
 ];
 
-export function SiteFooter() {
+export function SiteFooter({ theme = "legacy" }: { theme?: "legacy" | "neutral" }) {
   return (
-    <footer className="w-full border-t border-border-base bg-bg-base py-6 px-4">
+    <footer
+      className={`w-full border-t border-border-base bg-bg-base py-6 px-4 ${theme === "neutral" ? "neutral-footer" : ""}`}
+    >
       <div className="max-w-4xl mx-auto flex flex-col items-center gap-4">
         <nav aria-label="Legal links" className="flex flex-wrap justify-center gap-x-4 gap-y-2">
           {legalLinks.map((link) => (

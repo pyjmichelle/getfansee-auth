@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useMediaQuery } from "@/hooks/use-mobile";
 
 interface ShareModalProps {
+  theme?: "legacy" | "neutral";
   open: boolean;
   onClose: () => void;
   url: string;
@@ -181,6 +182,7 @@ const PLATFORMS: SharePlatform[] = [
 /* -------------------------------------------------------------------------- */
 
 export function ShareModal({
+  theme = "legacy",
   open,
   onClose,
   url,
@@ -284,7 +286,7 @@ export function ShareModal({
       <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
         <SheetContent
           side="bottom"
-          className="h-auto max-h-[90vh] rounded-t-2xl bg-surface-base border-t border-border-base p-0 overflow-hidden"
+          className={`h-auto max-h-[90vh] rounded-t-2xl bg-surface-base border-t border-border-base p-0 overflow-hidden ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         >
           <div className="flex justify-center py-3" aria-hidden="true">
             <div className="w-10 h-1 rounded-full bg-border-strong" />
@@ -309,7 +311,9 @@ export function ShareModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-sm p-5">
+      <DialogContent
+        className={`sm:max-w-sm p-5 ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
+      >
         <DialogHeader>
           <DialogTitle className="text-body font-semibold text-text-primary">
             {sheetTitle}

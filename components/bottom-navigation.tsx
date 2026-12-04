@@ -22,11 +22,16 @@ const NAV_ROUTES = [
 ];
 
 interface BottomNavigationProps {
+  theme?: "legacy" | "neutral";
   notificationCount?: number;
   userRole?: "fan" | "creator";
 }
 
-export function BottomNavigation({ notificationCount = 0, userRole }: BottomNavigationProps) {
+export function BottomNavigation({
+  notificationCount = 0,
+  userRole,
+  theme = "legacy",
+}: BottomNavigationProps) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -41,7 +46,10 @@ export function BottomNavigation({ notificationCount = 0, userRole }: BottomNavi
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] lg:hidden safe-area-bottom"
+      className={cn(
+        "fixed bottom-0 left-0 right-0 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] lg:hidden safe-area-bottom",
+        theme === "neutral" && "neutral-bottom-nav"
+      )}
       role="navigation"
       aria-label="Main navigation"
       style={{ zIndex: "var(--z-bottom-nav)" as unknown as number }}

@@ -27,6 +27,7 @@ import { useMediaQuery } from "@/hooks/use-mobile";
 import { formatUsd } from "@/lib/format";
 
 interface TipModalProps {
+  theme?: "legacy" | "neutral";
   open: boolean;
   onOpenChange: (open: boolean) => void;
   creatorId: string;
@@ -45,6 +46,7 @@ function generateNonce() {
 const FEE_PERCENT = (PLATFORM_TIP_FEE_BPS / 100).toString();
 
 export function TipModal({
+  theme = "legacy",
   open,
   onOpenChange,
   creatorId,
@@ -320,7 +322,10 @@ export function TipModal({
   if (isMobile) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto px-4">
+        <SheetContent
+          side="bottom"
+          className={`max-h-[90dvh] overflow-y-auto px-4 ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
+        >
           <SheetHeader className="px-0">
             <SheetTitle className="flex items-center gap-2">{titleContent}</SheetTitle>
             <SheetDescription>{descriptionText}</SheetDescription>
@@ -334,7 +339,7 @@ export function TipModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="w-full max-w-sm sm:max-w-md rounded-2xl"
+        className={`w-full max-w-sm sm:max-w-md rounded-2xl ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         aria-labelledby="tip-modal-title"
       >
         <DialogHeader>

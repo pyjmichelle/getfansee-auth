@@ -29,6 +29,7 @@ import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { formatUsdFromDollars } from "@/lib/format";
 
 interface AccountPanelProps {
+  theme?: "legacy" | "neutral";
   user: {
     username: string;
     email?: string;
@@ -40,7 +41,7 @@ interface AccountPanelProps {
   className?: string;
 }
 
-export function AccountPanel({ user, onSignOut, className }: AccountPanelProps) {
+export function AccountPanel({ user, onSignOut, className, theme = "legacy" }: AccountPanelProps) {
   const isCreator = user.role === "creator";
   // Same source of truth as WalletBalancePreview — previously this panel
   // never fetched a balance at all and silently rendered $0.00.
@@ -71,7 +72,7 @@ export function AccountPanel({ user, onSignOut, className }: AccountPanelProps) 
 
       <DropdownMenuContent
         align="end"
-        className="w-56 bg-surface-base border-border-base rounded-xl p-1.5"
+        className={`w-56 bg-surface-base border-border-base rounded-xl p-1.5 ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
       >
         {/* User Info */}
         <DropdownMenuLabel className="px-2 py-1.5">

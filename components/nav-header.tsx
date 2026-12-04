@@ -34,6 +34,7 @@ import { startRouteTransition } from "@/lib/perf-client";
 import { useAuth } from "@/contexts/auth-context";
 
 interface NavHeaderProps {
+  theme?: "legacy" | "neutral";
   /**
    * @deprecated Identity (username/role/avatar) now comes straight from
    * `useAuth()` — the root layout injects `initialAuth` server-side, so it is
@@ -54,7 +55,11 @@ interface NavHeaderProps {
   notificationCount?: number;
 }
 
-export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHeaderProps) {
+export function NavHeader({
+  user: legacyUserProp,
+  notificationCount = 0,
+  theme = "legacy",
+}: NavHeaderProps) {
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -218,7 +223,10 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
 
   return (
     <header
-      className="sticky top-0 w-full glass-nav safe-area-top"
+      className={cn(
+        "sticky top-0 w-full glass-nav safe-area-top",
+        theme === "neutral" && "neutral-header"
+      )}
       style={{ zIndex: "var(--z-nav)" as unknown as number }}
     >
       <div
@@ -427,7 +435,12 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
               </Button>
 
               {/* PC端：AccountPanel DropdownMenu */}
-              <AccountPanel user={user} onSignOut={handleSignOut} className="hidden md:flex" />
+              <AccountPanel
+                theme={theme}
+                user={user}
+                onSignOut={handleSignOut}
+                className="hidden md:flex"
+              />
 
               {/* 移动端：Sheet 侧滑菜单 */}
               <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
@@ -443,7 +456,13 @@ export function NavHeader({ user: legacyUserProp, notificationCount = 0 }: NavHe
                   </button>
                 </SheetTrigger>
 
-                <SheetContent side="right" className="w-[85vw] max-w-[320px] overflow-y-auto">
+                <SheetContent
+                  side="right"
+                  className={cn(
+                    "w-[85vw] max-w-[320px] overflow-y-auto",
+                    theme === "neutral" && "gfs-v6 gfs-neutral"
+                  )}
+                >
                   {/* User info */}
                   <div className="px-4 py-4">
                     <div className="flex items-center gap-3 mb-4">
