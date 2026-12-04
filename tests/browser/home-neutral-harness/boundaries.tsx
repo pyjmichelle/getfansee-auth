@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes } from "react";
+import { useSyncExternalStore, type AnchorHTMLAttributes } from "react";
 
 // Only framework navigation, identity and non-UI service boundaries are fixtures.
 // All Home, shell, button, menu, dialog and responsive sheet components are real.
@@ -6,10 +6,13 @@ declare global {
   interface Window {
     __homeNavigation: string[];
     __homeRefreshes: number;
+    __homeIdentity: string;
+    __homeSwitchUser: (id: string) => void;
   }
 }
 window.__homeNavigation = [];
 window.__homeRefreshes = 0;
+window.__homeIdentity = "fixture-fan";
 export function usePathname() {
   return "/home";
 }
@@ -34,9 +37,16 @@ export default function Link({ href, onClick, ...props }: AnchorHTMLAttributes<H
   );
 }
 export function useAuth() {
+  const id = useSyncExternalStore(
+    (notify) => {
+      window.addEventListener("fixture-identity", notify);
+      return () => window.removeEventListener("fixture-identity", notify);
+    },
+    () => window.__homeIdentity
+  );
   return {
     authenticated: true,
-    user: { id: "fixture-fan", email: "fixture@example.invalid" },
+    user: { id, email: "fixture@example.invalid" },
     profile: { display_name: "Fixture Fan", role: "fan" },
   };
 }

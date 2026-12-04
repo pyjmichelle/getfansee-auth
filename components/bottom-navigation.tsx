@@ -96,7 +96,7 @@ export function BottomNavigation({
                 <Icon className="size-[20px]" aria-hidden="true" />
                 {item.href === "/notifications" && notificationCount > 0 && (
                   <span
-                    className="absolute -top-1.5 -right-2 h-[16px] min-w-[16px] flex items-center justify-center rounded-full bg-[var(--wine)] text-text-primary text-[0.5625rem] font-bold px-0.5"
+                    className="neutral-unread-badge absolute -top-1.5 -right-2 h-[16px] min-w-[16px] flex items-center justify-center rounded-full bg-[var(--wine)] text-text-primary text-[0.5625rem] font-bold px-0.5"
                     aria-label={`${notificationCount} unread`}
                   >
                     {notificationCount > 9 ? "9+" : notificationCount}

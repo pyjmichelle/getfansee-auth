@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -82,6 +82,13 @@ function PostCard({
   currentUserId: string | null;
 }) {
   const router = useRouter();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [liked, setLiked] = useState(post.isLikedByCurrentUser ?? false);
   const [likeCount, setLikeCount] = useState<number | null>(post.likes_count ?? null);
   const [isLiking, setIsLiking] = useState(false);
@@ -117,6 +124,7 @@ function PostCard({
         method: wasLiked ? "DELETE" : "POST",
       });
       const data = await res.json();
+      if (!mounted.current) return;
 
       if (!res.ok && data.alreadyLiked) {
         // Already liked server-side (e.g. duplicate tab) — converge to liked.
@@ -133,12 +141,13 @@ function PostCard({
         setLikeCount(data.likesCount);
       }
     } catch (err) {
+      if (!mounted.current) return;
       console.error("[home] like error", err);
       setLiked(wasLiked);
       setLikeCount((c) => (c === null ? null : wasLiked ? c + 1 : Math.max(0, c - 1)));
       toast.error("Failed to update like. Please try again.");
     } finally {
-      setIsLiking(false);
+      if (mounted.current) setIsLiking(false);
     }
   };
 
@@ -380,13 +389,25 @@ function PostCard({
   );
 }
 
-export function HomeFeedClient({
+export function HomeFeedClient(props: HomeFeedClientProps) {
+  return <HomeFeedForOwner key={props.currentUser?.id ?? "signed-out"} {...props} />;
+}
+
+export function HomeFeedForOwner({
   initialPosts,
   feedUnavailable = false,
   initialUnlockedStates,
   currentUser,
 }: HomeFeedClientProps) {
   const router = useRouter();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const currentUserId = currentUser?.id;
   const { addUnlockedPost, isUnlocked: isUnlockedGlobal } = useUnlock();
   const [activeFeedTab, setActiveFeedTab] = useState<"for-you" | "following">("for-you");
   // Server refreshes must replace a failed/empty feed with the recovered data.
@@ -412,28 +433,40 @@ export function HomeFeedClient({
 
   const trendingTags = Array.from(new Set(posts.flatMap((post) => post.tags ?? []))).slice(0, 8);
 
-  // Load the user's existing follows on mount
+  // Reads belong to this mounted identity. Aborting transport is best effort;
+  // the active guard also rejects responses from transports that finish late.
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
     const loadFollows = async () => {
       try {
-        const res = await fetch("/api/follow");
+        const res = await fetch("/api/follow", { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json();
-        setFollowingCreatorIds(new Set<string>(data.followingIds ?? []));
+        if (active) setFollowingCreatorIds(new Set<string>(data.followingIds ?? []));
       } catch {
         // non-fatal — follow state starts empty
       }
     };
-    if (currentUser) loadFollows();
-  }, [currentUser]);
+    if (currentUserId) loadFollows();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [currentUserId]);
 
   // Load a handful of real creators to suggest (featured/trending in the directory)
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
     const loadSuggested = async () => {
       try {
-        const res = await fetch("/api/creators/suggested?limit=4");
+        const res = await fetch("/api/creators/suggested?limit=4", {
+          signal: controller.signal,
+        });
         if (!res.ok) return;
         const data = await res.json();
+        if (!active) return;
         const creators = (data.creators ?? []) as {
           id: string;
           display_name: string | null;
@@ -441,7 +474,7 @@ export function HomeFeedClient({
         }[];
         setSuggestedCreators(
           creators
-            .filter((c) => c.id !== currentUser?.id)
+            .filter((c) => c.id !== currentUserId)
             .slice(0, 3)
             .map((c) => ({
               id: c.id,
@@ -454,7 +487,11 @@ export function HomeFeedClient({
       }
     };
     loadSuggested();
-  }, [currentUser?.id]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [currentUserId]);
 
   const basePosts =
     activeFeedTab === "for-you"
@@ -472,6 +509,7 @@ export function HomeFeedClient({
   const handleShare = (post: Post) => setSharePost(post);
 
   const handlePaywallSuccess = (postId: string) => {
+    if (!mounted.current) return;
     addUnlockedPost(postId);
     setPaywallPost(null);
     router.refresh();
@@ -497,6 +535,9 @@ export function HomeFeedClient({
               body: JSON.stringify({ creatorId }),
             });
         const data = await res.json();
+        // The request may already have committed server-side. Suppress only
+        // stale UI, analytics and toasts after this identity has unmounted.
+        if (!mounted.current) return;
         if (data.success) {
           setFollowingCreatorIds((prev) => {
             const next = new Set(prev);
@@ -515,10 +556,11 @@ export function HomeFeedClient({
           toast.error(data.error || "Failed to update follow. Please try again.");
         }
       } catch (err) {
+        if (!mounted.current) return;
         console.error("[home] follow error", err);
         toast.error("Failed to update follow. Please try again.");
       } finally {
-        setFollowPendingCreatorId(null);
+        if (mounted.current) setFollowPendingCreatorId(null);
       }
     },
     [currentUser, followingCreatorIds]

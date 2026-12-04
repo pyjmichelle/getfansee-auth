@@ -23,3 +23,15 @@ follow failure/retry and Following filtering, tag empty recovery, share portal,
 locked paywall, comments routing, account and nested wallet portals, feed error
 retry and empty state. Screenshots and computed style/overflow evidence are
 written outside the checkout. Alpha wallet rail remains disabled.
+
+The original 18 cases remain. Six additional navigation cases supply a real
+PageShell with notificationCount=3 and verify badge contrast, all visible header
+button targets and desktop search dropdown styles. Eighteen identity cases drive
+the real HomeFeedClient wrapper from account A to B, then release delayed A
+follows/suggestions or successful/failed follow mutations. They verify B's
+following list, suggestions, pending controls and local like state remain owned
+by B, with no late A success/error toast. The late-read transport intentionally
+ignores AbortSignal to test the active guard even when cancellation cannot stop
+delivery. This does not claim an already submitted mutation was undone.
+
+Total: 42 component cases; real service acceptance remains outside this fixture.

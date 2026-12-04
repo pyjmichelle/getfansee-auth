@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { PageShell } from "@/components/page-shell";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import { HomeFeedClient } from "@/app/home/components/HomeFeedClient";
@@ -32,14 +34,33 @@ const posts: Post[] = [
   },
 ];
 
-createRoot(document.getElementById("root")!).render(
-  <UnlockProvider>
-    <HomeFeedClient
-      initialPosts={scenario === "empty" || scenario === "error" ? [] : posts}
-      initialUnlockedStates={new Map([["free-post", true]])}
-      feedUnavailable={scenario === "error"}
-      currentUser={{ id: "fixture-fan", email: "fixture@example.invalid", role: "fan" }}
-    />
-    <Toaster />
-  </UnlockProvider>
-);
+function Fixture() {
+  const [userId, setUserId] = useState("fixture-fan");
+  window.__homeSwitchUser = (id) => {
+    window.__homeIdentity = id;
+    window.dispatchEvent(new Event("fixture-identity"));
+    setUserId(id);
+  };
+  return (
+    <UnlockProvider>
+      {scenario === "navigation" ? (
+        <PageShell
+          theme="neutral"
+          notificationCount={3}
+          user={{ username: "Fixture Fan", role: "fan" }}
+        >
+          <p>Navigation fixture with unread notifications</p>
+        </PageShell>
+      ) : (
+        <HomeFeedClient
+          initialPosts={scenario === "empty" || scenario === "error" ? [] : posts}
+          initialUnlockedStates={new Map([["free-post", true]])}
+          feedUnavailable={scenario === "error"}
+          currentUser={{ id: userId, email: "fixture@example.invalid", role: "fan" }}
+        />
+      )}
+      <Toaster />
+    </UnlockProvider>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Fixture />);

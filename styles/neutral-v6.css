@@ -288,3 +288,17 @@
     padding: 0 8px;
   }
 }
+
+/* Neutral navigation keeps icon targets usable and unread counts legible. */
+.gfs-neutral .neutral-header :is(button, [data-slot="button"]) {
+  min-width: 44px;
+}
+.gfs-neutral :is(.neutral-header, .neutral-bottom-nav) .neutral-unread-badge {
+  color: #101114;
+}
+.gfs-neutral .neutral-header .neutral-search-results {
+  background: #101114;
+  border-color: #32353b;
+  backdrop-filter: none;
+  box-shadow: none;
+}
