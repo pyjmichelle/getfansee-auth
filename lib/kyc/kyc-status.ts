@@ -76,7 +76,8 @@ const STATUS_META: Record<KycStatus, KycStatusMeta> = {
   },
   [KYC_STATUS.APPROVED]: {
     label: "Verified",
-    description: "Your identity has been verified. You now have full access to creator features.",
+    description:
+      "Your identity has been verified. Creator access depends on your account permissions.",
     badgeVariant: "success",
     canStartVerification: false,
     canRetry: false,
@@ -130,7 +131,7 @@ const STATUS_META: Record<KycStatus, KycStatusMeta> = {
 };
 
 export function getKycStatusMeta(status: KycStatus): KycStatusMeta {
-  return STATUS_META[status] ?? STATUS_META[KYC_STATUS.NOT_STARTED];
+  return STATUS_META[status] ?? STATUS_META[KYC_STATUS.ERROR];
 }
 
 /**
@@ -152,3 +153,13 @@ export const RETRYABLE_STATUSES: readonly KycStatus[] = [
   KYC_STATUS.RESUBMISSION_REQUIRED,
   KYC_STATUS.ERROR,
 ] as const;
+
+/** Translate only the two stored legacy values into the public nine-state contract. */
+export function parseStoredKycStatus(value: unknown): KycStatus {
+  if (value === "pending") return KYC_STATUS.SUBMITTED;
+  if (value === "rejected") return KYC_STATUS.DECLINED;
+  if (typeof value === "string" && Object.values(KYC_STATUS).includes(value as KycStatus)) {
+    return value as KycStatus;
+  }
+  return KYC_STATUS.ERROR;
+}

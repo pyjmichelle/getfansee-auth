@@ -8,6 +8,7 @@
 import "server-only";
 
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { HttpError } from "@/lib/http-errors";
 import { logger } from "@/lib/logger";
 import { createDiditSession, type CreateSessionParams } from "./didit-client";
 import { mapDiditStatus, shouldTransition, type DiditWebhookPayload } from "./didit-mapper";
@@ -17,6 +18,7 @@ import {
   RETRYABLE_STATUSES,
   type KycStatus,
   getKycStatusMeta,
+  parseStoredKycStatus,
 } from "./kyc-status";
 import { transitionToKycVerified } from "@/lib/ambassador/bind";
 import { isAlphaPhase } from "@/lib/constants/alpha";
@@ -50,27 +52,29 @@ export interface CreateSessionResult {
 export async function getKycStatus(userId: string): Promise<KycStatusResponse> {
   const supabase = getSupabaseAdminClient();
 
-  const { data: verification } = await supabase
+  const { data: verification, error: verificationError } = await supabase
     .from("creator_verifications")
     .select("status, kyc_session_id, kyc_verification_url, kyc_decided_at")
     .eq("user_id", userId)
-    .single();
+    .maybeSingle();
 
-  const status = (verification?.status as KycStatus) ?? KYC_STATUS.NOT_STARTED;
+  if (verificationError) throw new Error("Failed to read KYC verification");
+  const status = verification ? parseStoredKycStatus(verification.status) : KYC_STATUS.NOT_STARTED;
   const meta = getKycStatusMeta(status);
 
   // If session is active, fetch the latest session URL
-  let verificationUrl = verification?.kyc_verification_url ?? null;
+  let verificationUrl = meta.canContinue ? (verification?.kyc_verification_url ?? null) : null;
   if (
     ACTIVE_SESSION_STATUSES.includes(status) &&
     verification?.kyc_session_id &&
     !verificationUrl
   ) {
-    const { data: session } = await supabase
+    const { data: session, error: sessionError } = await supabase
       .from("kyc_sessions")
       .select("verification_url")
       .eq("external_session_id", verification.kyc_session_id)
       .single();
+    if (sessionError) throw new Error("Failed to read KYC session");
     verificationUrl = session?.verification_url ?? null;
   }
 
@@ -103,22 +107,26 @@ export async function createOrResumeSession(
   const supabase = getSupabaseAdminClient();
 
   // 1. Check current verification record
-  const { data: verification } = await supabase
+  const { data: verification, error: verificationError } = await supabase
     .from("creator_verifications")
     .select("status, kyc_session_id")
     .eq("user_id", userId)
-    .single();
+    .maybeSingle();
 
-  const currentStatus = (verification?.status as KycStatus) ?? KYC_STATUS.NOT_STARTED;
+  if (verificationError) throw new Error("Failed to read KYC verification");
+  const currentStatus = verification
+    ? parseStoredKycStatus(verification.status)
+    : KYC_STATUS.NOT_STARTED;
 
   // 2. If there's an active session, return it
   if (ACTIVE_SESSION_STATUSES.includes(currentStatus) && verification?.kyc_session_id) {
-    const { data: existingSession } = await supabase
+    const { data: existingSession, error: existingSessionError } = await supabase
       .from("kyc_sessions")
       .select("external_session_id, verification_url, session_token")
       .eq("external_session_id", verification.kyc_session_id)
       .single();
 
+    if (existingSessionError) throw new Error("Failed to read existing KYC session");
     if (existingSession?.verification_url) {
       return {
         sessionId: existingSession.external_session_id,
@@ -132,12 +140,16 @@ export async function createOrResumeSession(
   // 3. Check if user is allowed to create a new session
   if (currentStatus !== KYC_STATUS.NOT_STARTED && !RETRYABLE_STATUSES.includes(currentStatus)) {
     if (currentStatus === KYC_STATUS.APPROVED) {
-      throw new Error("KYC already approved");
+      throw new HttpError(409, "KYC_ALREADY_APPROVED", "Identity verification is already approved");
     }
     if (currentStatus === KYC_STATUS.SUBMITTED) {
-      throw new Error("KYC is currently under review");
+      throw new HttpError(409, "KYC_UNDER_REVIEW", "Identity verification is under review");
     }
-    throw new Error(`Cannot start new KYC session in status: ${currentStatus}`);
+    throw new HttpError(
+      409,
+      "KYC_SESSION_UNAVAILABLE",
+      "Cannot start a new verification session in the current state"
+    );
   }
 
   // 4. Call Didit API to create session
@@ -165,6 +177,7 @@ export async function createOrResumeSession(
 
   if (sessionError) {
     logger.error("[kyc-service] Failed to record kyc_session", sessionError, { userId });
+    throw new Error("Failed to record KYC session");
   }
 
   // 6. Upsert creator_verifications record
@@ -190,11 +203,13 @@ export async function createOrResumeSession(
     throw new Error("Failed to initialize verification record");
   }
 
-  // 7. Record event
-  await recordKycEvent(userId, "session.created", diditResponse.session_id, {
+  // These writes are not atomic: a failed audit leaves a persisted session that can
+  // be resumed. Do not claim this creation succeeded when its audit failed.
+  const eventRecorded = await recordKycEvent(userId, "session.created", diditResponse.session_id, {
     statusBefore: currentStatus,
     statusAfter: KYC_STATUS.INITIATED,
   });
+  if (!eventRecorded) throw new Error("Failed to audit KYC session creation");
 
   return {
     sessionId: diditResponse.session_id,
@@ -385,29 +400,55 @@ export async function processWebhookEvent(
 /**
  * Get KYC verifications for admin review, including Didit metadata.
  */
-export async function getKycVerificationsForAdmin(statusFilter?: string) {
+export async function getKycVerificationsForAdmin() {
   const supabase = getSupabaseAdminClient();
-
-  let query = supabase
+  // creator_verifications.user_id references auth.users, not public.profiles.
+  const { data, error } = await supabase
     .from("creator_verifications")
     .select(
-      "id, user_id, real_name, birth_date, country, id_doc_urls, status, " +
-        "kyc_provider, kyc_session_id, kyc_external_status, kyc_started_at, " +
-        "kyc_submitted_at, kyc_decided_at, kyc_age_verified, kyc_last_error, " +
-        "reviewed_by, reviewed_at, rejection_reason, created_at, updated_at"
+      "id, user_id, status, created_at, kyc_provider, kyc_started_at, kyc_submitted_at, kyc_decided_at"
     )
+    .in("status", ["pending", "initiated", "in_progress", "submitted"])
     .order("created_at", { ascending: false });
+  if (error) throw new Error("Failed to read KYC verifications");
+  const rows = data ?? [];
+  if (!rows.length) return [];
+  const { data: profiles, error: profileError } = await supabase
+    .from("profiles")
+    .select("id, display_name")
+    .in("id", [...new Set(rows.map((row) => row.user_id))]);
+  if (profileError) throw new Error("Failed to read verification profiles");
+  const names = new Map((profiles ?? []).map((profile) => [profile.id, profile.display_name]));
+  return rows.map((row) => ({
+    id: row.id,
+    user_id: row.user_id,
+    status: parseStoredKycStatus(row.status),
+    created_at: row.created_at,
+    kyc_provider: row.kyc_provider,
+    kyc_started_at: row.kyc_started_at,
+    kyc_submitted_at: row.kyc_submitted_at,
+    kyc_decided_at: row.kyc_decided_at,
+    user: { display_name: names.get(row.user_id) ?? null },
+  }));
+}
 
-  if (statusFilter) {
-    query = query.eq("status", statusFilter);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    logger.error("[kyc-service] Failed to fetch admin verifications", error);
-    throw error;
-  }
-  return data ?? [];
+/** Legacy verification endpoint, with the same stored-status and failure contract. */
+export async function getKycVerification(userId: string) {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("creator_verifications")
+    .select("id, status, reviewed_at, rejection_reason")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Failed to read KYC verification");
+  return data
+    ? {
+        id: data.id,
+        status: parseStoredKycStatus(data.status),
+        reviewed_at: data.reviewed_at,
+        rejection_reason: data.rejection_reason,
+      }
+    : null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────
@@ -442,6 +483,7 @@ async function recordKycEvent(
   if (error) {
     logger.warn("[kyc-service] Failed to record kyc_event", { userId, error: error.message });
   }
+  return !error;
 }
 
 function simpleHash(input: string): string {
