@@ -4,21 +4,18 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Camera, LogOut, Loader2, Bookmark } from "@/lib/icons";
 import { PageShell } from "@/components/page-shell";
-// Card components no longer needed - using Figma div-based layout
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { TabsContent } from "@/components/ui/tabs";
-// CenteredContainer no longer needed - using Figma max-w layout
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import "./me-v6.css";
 import { signOut } from "@/lib/auth";
 import { uploadAvatar } from "@/lib/storage";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { DEFAULT_AVATAR_FAN } from "@/lib/image-fallbacks";
-import { ProfileBanner } from "@/components/profile-banner";
-import { SettingsTabs } from "@/components/settings-tabs";
 import { GlassCard } from "@/components/glass-card";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
@@ -316,8 +313,9 @@ export default function ProfilePage() {
 
   if (!isLoading && (loadError || !currentUser)) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="3xl">
-        <div className="py-16 flex flex-col items-center text-center gap-4">
+      <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="3xl">
+        <div className="gfs-settings gfs-settings-status" role="alert">
+          <h1>Settings</h1>
           <p className="text-text-secondary max-w-sm">
             {loadError || "Failed to load your profile. Please try again."}
           </p>
@@ -329,31 +327,17 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="3xl">
-        <div className="pb-24 space-y-6">
-          {/* Hero skeleton */}
-          <div className="card-block bg-gradient-subtle p-6 md:p-8 animate-pulse">
-            <div className="flex flex-col md:flex-row md:items-center gap-6">
-              <div className="flex items-center gap-5">
-                <div className="w-24 h-24 rounded-full bg-white/8" />
-                <div className="space-y-2">
-                  <div className="h-8 w-36 bg-white/8 rounded" />
-                  <div className="h-4 w-48 bg-white/8 rounded" />
-                  <div className="h-6 w-20 bg-white/8 rounded-full" />
-                </div>
-              </div>
-              <div className="h-10 w-32 bg-white/8 rounded-xl md:ml-auto hidden md:block" />
-            </div>
-          </div>
-          {/* Cards skeleton */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="card-block p-6 md:p-8 h-48 animate-pulse bg-white/5" />
-            <div className="card-block p-6 md:p-8 h-48 animate-pulse bg-white/5" />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="card-block p-6 md:p-8 h-40 animate-pulse bg-white/5" />
-            <div className="card-block p-6 md:p-8 h-40 animate-pulse bg-white/5" />
-          </div>
+      <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="3xl">
+        <div
+          className="gfs-settings gfs-settings-loading"
+          role="status"
+          aria-label="Loading settings"
+          aria-busy="true"
+        >
+          <h1>Settings</h1>
+          <p>Loading your profile…</p>
+          <div className="gfs-settings-skeleton" />
+          <div className="gfs-settings-skeleton" />
         </div>
       </PageShell>
     );
@@ -422,16 +406,25 @@ export default function ProfilePage() {
   ];
 
   return (
-    <PageShell user={currentUser} notificationCount={0} maxWidth="5xl">
-      <div className="pb-24" data-testid="me-page-ready">
-        {/* Profile Banner */}
-        <ProfileBanner
-          name={username || "Profile"}
-          email={email}
-          role={currentUser.role}
-          avatarUrl={avatar || DEFAULT_AVATAR_FAN}
-          action={
-            isEditing ? (
+    <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="5xl">
+      <div className="gfs-settings" data-testid="me-page-ready">
+        <header className="gfs-settings-heading">
+          <p className="gfs-settings-eyebrow">YOUR ACCOUNT</p>
+          <h1>Settings</h1>
+          <p>Manage your profile and account.</p>
+        </header>
+        <section className="gfs-settings-identity" aria-label="Your profile">
+          <Avatar className="gfs-settings-avatar">
+            <AvatarImage src={avatar || DEFAULT_AVATAR_FAN} alt="" />
+            <AvatarFallback>{username[0]?.toUpperCase() || "U"}</AvatarFallback>
+          </Avatar>
+          <div className="gfs-settings-identity-copy">
+            <h2>{username || "Your profile"}</h2>
+            <p>{email}</p>
+            <span className="gfs-settings-role">{currentUser.role}</span>
+          </div>
+          <div className="gfs-settings-edit">
+            {isEditing ? (
               <Button
                 onClick={handleSave}
                 disabled={!canEditProfile || isSaving || isUploadingAvatar}
@@ -450,289 +443,279 @@ export default function ProfilePage() {
               >
                 Edit Profile
               </Button>
-            )
-          }
-        />
+            )}
+          </div>
+        </section>
 
-        {/* PC Two-column | Mobile Single-column */}
-        <div className="mt-6 flex flex-col md:flex-row gap-6">
-          {/* Left sidebar navigation — desktop only */}
-          <aside className="hidden md:flex flex-col gap-1 w-52 shrink-0">
+        {/* Account settings */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="gfs-settings-layout">
+          <TabsList className="gfs-settings-nav" aria-label="Settings sections">
             {settingsTabs.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => setActiveTab(tab.value)}
-                className={`w-full text-left px-4 py-2.5 rounded-[var(--radius-sm)] border text-small font-medium transition-[background-color,color,border-color] ${
-                  activeTab === tab.value
-                    ? "bg-[var(--wine)]/15 text-wine-text border-[var(--wine)]/20"
-                    : "border-transparent text-text-muted hover:text-white hover:bg-white/6"
-                }`}
-              >
+              <TabsTrigger key={tab.value} value={tab.value}>
                 {tab.label}
-              </button>
+              </TabsTrigger>
             ))}
-            {/* Logout shortcut */}
-            <div className="mt-4 pt-4 border-t border-white/6">
-              <button
-                onClick={handleLogout}
-                disabled={isLoggingOut}
-                className="w-full text-left px-4 py-2.5 rounded-[var(--radius-sm)] text-small font-medium text-[var(--error-text)] hover:bg-[var(--error)]/8 transition-all disabled:opacity-50 flex items-center gap-2"
-              >
-                {isLoggingOut ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                {isLoggingOut ? "Logging out..." : "Log Out"}
-              </button>
-            </div>
-          </aside>
-
-          {/* Right content area */}
-          <div className="flex-1 min-w-0 md:w-0 min-h-[540px]">
-            <SettingsTabs value={activeTab} onValueChange={setActiveTab} items={settingsTabs}>
-              <TabsContent value="profile" className="mt-4">
-                <GlassCard className="p-6">
-                  <div className="mb-6 flex items-center gap-5">
-                    <div className="relative group">
-                      <Avatar className="w-24 h-24">
-                        <AvatarImage src={avatar || DEFAULT_AVATAR_FAN} alt="Profile picture" />
-                        <AvatarFallback className="text-2xl bg-brand-primary-alpha-10 text-wine-text">
-                          {username[0]?.toUpperCase() || email[0]?.toUpperCase() || "U"}
-                        </AvatarFallback>
-                      </Avatar>
-                      {isEditing ? (
-                        <label className="absolute inset-0 cursor-pointer rounded-full bg-black/60 opacity-70 hover:opacity-90 transition-opacity flex items-center justify-center">
-                          <Camera className="w-6 h-6 text-white" aria-hidden="true" />
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/jpg,image/png,image/webp"
-                            onChange={handleAvatarUpload}
-                            className="hidden"
-                            disabled={!canEditProfile || isUploadingAvatar || isSaving}
-                            aria-label="Choose avatar file"
-                          />
-                        </label>
-                      ) : null}
-                      {isUploadingAvatar ? (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/50 rounded-full">
-                          <Loader2 className="w-6 h-6 text-white animate-spin" aria-hidden="true" />
-                        </div>
-                      ) : null}
-                    </div>
-                    <div>
-                      <p className="text-small text-text-secondary">
-                        Upload a new profile picture (recommended 400x400).
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div>
-                      <Label
-                        htmlFor="username"
-                        className="mb-2 block text-small font-medium text-text-secondary"
-                      >
-                        Display Name
-                      </Label>
-                      <Input
-                        id="username"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        disabled={!isEditing || !canEditProfile}
-                        className="h-10 rounded-xl bg-white/8"
-                        placeholder="Enter your display name"
-                      />
-                    </div>
-                    <div>
-                      <Label
-                        htmlFor="bio"
-                        className="mb-2 block text-small font-medium text-text-secondary"
-                      >
-                        Bio
-                      </Label>
-                      <Textarea
-                        id="bio"
-                        value={bio}
-                        onChange={(e) => setBio(e.target.value)}
-                        disabled={!isEditing || !canEditProfile}
-                        placeholder="Tell people a bit about yourself"
-                        className="min-h-[96px] rounded-xl bg-white/8"
-                        maxLength={200}
-                      />
-                      <p className="mt-1 text-tiny text-text-tertiary">{bio.length}/200</p>
-                    </div>
-                  </div>
-                </GlassCard>
-              </TabsContent>
-
-              <TabsContent value="saved" className="mt-4">
-                <GlassCard className="p-6" data-testid="saved-creators-panel">
-                  <div className="flex items-center gap-2 mb-4">
-                    <Bookmark className="w-4 h-4 text-wine-text" aria-hidden="true" />
-                    <h3 className="font-semibold text-text-primary">Saved Creators</h3>
-                  </div>
-                  {savedError ? (
-                    <div className="py-10 text-center">
-                      <p className="text-small text-text-tertiary mb-3">
-                        Couldn&apos;t load your saved creators.
-                      </p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSavedCreators(null);
-                          setSavedError(false);
-                          setSavedReloadKey((k) => k + 1);
-                        }}
-                      >
-                        Try again
-                      </Button>
-                    </div>
-                  ) : savedCreators === null ? (
-                    <div className="space-y-3 animate-pulse">
-                      {[0, 1, 2].map((i) => (
-                        <div key={i} className="h-16 bg-white/5 rounded-xl" />
-                      ))}
-                    </div>
-                  ) : savedCreators.length === 0 ? (
-                    <div className="py-10 text-center">
-                      <p className="text-small text-text-tertiary mb-3">
-                        You haven&apos;t saved any creators yet.
-                      </p>
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href="/creators">Discover creators</Link>
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {savedCreators.map((creator) => (
-                        <Link
-                          key={creator.id}
-                          href={`/creator/${creator.id}`}
-                          className="flex items-center gap-3 p-3 rounded-xl hover:bg-white/6 transition-colors"
-                        >
-                          <Avatar className="w-12 h-12 shrink-0">
-                            <AvatarImage
-                              src={creator.avatar_url || DEFAULT_AVATAR_FAN}
-                              alt={creator.display_name || "Creator"}
-                            />
-                            <AvatarFallback className="bg-brand-primary-alpha-10 text-wine-text">
-                              {creator.display_name?.[0]?.toUpperCase() || "C"}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-small text-text-primary truncate">
-                              {creator.display_name || "Creator"}
-                            </p>
-                            {creator.bio && (
-                              <p className="text-tiny text-text-tertiary truncate">{creator.bio}</p>
-                            )}
-                          </div>
-                          {creator.category && (
-                            <span className="text-tiny px-2 py-0.5 rounded-full bg-white/5 text-text-tertiary shrink-0">
-                              {creator.category}
-                            </span>
-                          )}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </GlassCard>
-              </TabsContent>
-
-              <TabsContent value="account" className="mt-4">
-                <GlassCard className="p-6 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium text-text-primary">Email Address</p>
-                      <p className="text-small text-text-tertiary">{email}</p>
-                    </div>
-                    <Button variant="outline" size="sm" disabled>
-                      Change
-                    </Button>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-border-subtle pt-4">
-                    <div>
-                      <p className="font-medium text-text-primary">Account Type</p>
-                      <p className="text-small text-text-tertiary capitalize">{currentUser.role}</p>
-                    </div>
-                    {currentUser.role === "fan" ? (
-                      <Button
-                        onClick={handleCreateCreator}
-                        disabled={!canEditProfile || isCreatingCreator}
-                        data-testid="become-creator-button"
-                        size="sm"
-                      >
-                        {isCreatingCreator ? "Creating..." : "Become Creator"}
-                      </Button>
+          </TabsList>
+          <div className="gfs-settings-content">
+            <TabsContent value="profile" className="mt-4">
+              <GlassCard className="p-6">
+                <h2>Profile details</h2>
+                <p className="gfs-settings-description">Your name and photo across GetFanSee.</p>
+                <div className="mb-6 flex items-center gap-5">
+                  <div className="relative group">
+                    <Avatar className="w-24 h-24">
+                      <AvatarImage src={avatar || DEFAULT_AVATAR_FAN} alt="Profile picture" />
+                      <AvatarFallback className="text-2xl bg-brand-primary-alpha-10 text-wine-text">
+                        {username[0]?.toUpperCase() || email[0]?.toUpperCase() || "U"}
+                      </AvatarFallback>
+                    </Avatar>
+                    {isEditing ? (
+                      <label className="gfs-settings-upload absolute inset-0 cursor-pointer rounded-full bg-black/60 opacity-70 hover:opacity-90 transition-opacity flex items-center justify-center">
+                        <Camera className="w-6 h-6 text-white" aria-hidden="true" />
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/jpg,image/png,image/webp"
+                          onChange={handleAvatarUpload}
+                          className="gfs-settings-file"
+                          disabled={!canEditProfile || isUploadingAvatar || isSaving}
+                          aria-label="Choose avatar file"
+                        />
+                      </label>
+                    ) : null}
+                    {isUploadingAvatar ? (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/50 rounded-full">
+                        <Loader2 className="w-6 h-6 text-white animate-spin" aria-hidden="true" />
+                      </div>
                     ) : null}
                   </div>
-                </GlassCard>
-              </TabsContent>
+                  <div>
+                    <p className="text-small text-text-secondary">
+                      {isUploadingAvatar
+                        ? "Uploading photo…"
+                        : isEditing
+                          ? "Choose a new photo. JPG, PNG or WebP; recommended 400 × 400."
+                          : "Edit your profile to update your photo."}
+                    </p>
+                  </div>
+                </div>
 
-              <TabsContent value="security" className="mt-4">
-                <GlassCard className="p-6 space-y-4">
+                <div className="space-y-4">
                   <div>
                     <Label
-                      htmlFor="oldPassword"
+                      htmlFor="username"
                       className="mb-2 block text-small font-medium text-text-secondary"
                     >
-                      Current Password
+                      Display Name
                     </Label>
                     <Input
-                      id="oldPassword"
-                      type="password"
-                      value={oldPassword}
-                      onChange={(e) => setOldPassword(e.target.value)}
+                      id="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      disabled={!isEditing || !canEditProfile || isSaving || isUploadingAvatar}
                       className="h-10 rounded-xl bg-white/8"
-                      placeholder="Enter current password"
-                      autoComplete="current-password"
+                      placeholder="Enter your display name"
                     />
                   </div>
                   <div>
                     <Label
-                      htmlFor="newPassword"
+                      htmlFor="bio"
                       className="mb-2 block text-small font-medium text-text-secondary"
                     >
-                      New Password
+                      Bio
                     </Label>
-                    <Input
-                      id="newPassword"
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="h-10 rounded-xl bg-white/8"
-                      placeholder="Enter new password (min 8 characters)"
-                      autoComplete="new-password"
+                    <Textarea
+                      id="bio"
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                      disabled={!isEditing || !canEditProfile || isSaving || isUploadingAvatar}
+                      placeholder="Tell people a bit about yourself"
+                      className="min-h-[96px] rounded-xl bg-white/8"
+                      maxLength={200}
                     />
+                    <p className="mt-1 text-tiny text-text-tertiary">{bio.length}/200</p>
                   </div>
-                  <div>
-                    <Label
-                      htmlFor="confirmPassword"
-                      className="mb-2 block text-small font-medium text-text-secondary"
+                </div>
+              </GlassCard>
+            </TabsContent>
+
+            <TabsContent value="saved" className="mt-4">
+              <GlassCard className="p-6" data-testid="saved-creators-panel">
+                <div className="flex items-center gap-2 mb-4">
+                  <Bookmark className="w-4 h-4 text-wine-text" aria-hidden="true" />
+                  <h3 className="font-semibold text-text-primary">Saved Creators</h3>
+                </div>
+                {savedError ? (
+                  <div className="py-10 text-center">
+                    <p className="text-small text-text-tertiary mb-3">
+                      Couldn&apos;t load your saved creators.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSavedCreators(null);
+                        setSavedError(false);
+                        setSavedReloadKey((k) => k + 1);
+                      }}
                     >
-                      Confirm New Password
-                    </Label>
-                    <Input
-                      id="confirmPassword"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="h-10 rounded-xl bg-white/8"
-                      placeholder="Confirm new password"
-                      autoComplete="new-password"
-                    />
+                      Try again
+                    </Button>
                   </div>
-                  <Button
-                    onClick={handlePasswordChange}
-                    disabled={isSaving || !oldPassword || !newPassword || !confirmPassword}
-                    className="w-full"
+                ) : savedCreators === null ? (
+                  <div
+                    className="space-y-3 animate-pulse"
+                    role="status"
+                    aria-label="Loading saved creators"
                   >
-                    {isSaving ? "Updating..." : "Update Password"}
-                  </Button>
-                </GlassCard>
-              </TabsContent>
-            </SettingsTabs>
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="h-16 bg-white/5 rounded-xl" />
+                    ))}
+                  </div>
+                ) : savedCreators.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <p className="text-small text-text-tertiary mb-3">
+                      You haven&apos;t saved any creators yet.
+                    </p>
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href="/creators">Discover creators</Link>
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {savedCreators.map((creator) => (
+                      <Link
+                        key={creator.id}
+                        href={`/creator/${creator.id}`}
+                        className="flex items-center gap-3 p-3 rounded-xl hover:bg-white/6 transition-colors"
+                      >
+                        <Avatar className="w-12 h-12 shrink-0">
+                          <AvatarImage
+                            src={creator.avatar_url || DEFAULT_AVATAR_FAN}
+                            alt={creator.display_name || "Creator"}
+                          />
+                          <AvatarFallback className="bg-brand-primary-alpha-10 text-wine-text">
+                            {creator.display_name?.[0]?.toUpperCase() || "C"}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-small text-text-primary truncate">
+                            {creator.display_name || "Creator"}
+                          </p>
+                          {creator.bio && (
+                            <p className="text-tiny text-text-tertiary truncate">{creator.bio}</p>
+                          )}
+                        </div>
+                        {creator.category && (
+                          <span className="text-tiny px-2 py-0.5 rounded-full bg-white/5 text-text-tertiary shrink-0">
+                            {creator.category}
+                          </span>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
+            </TabsContent>
 
-            {/* Mobile logout — desktop uses sidebar */}
-            <GlassCard className="border-error/30 p-6 mt-4 md:hidden">
+            <TabsContent value="account" className="mt-4">
+              <GlassCard className="p-6 space-y-5">
+                <h2>Account details</h2>
+                <p className="gfs-settings-description">Your sign-in email and account type.</p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium text-text-primary">Email Address</p>
+                    <p className="text-small text-text-tertiary">{email}</p>
+                  </div>
+                  <span className="gfs-settings-readonly">Read only</span>
+                </div>
+                <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+                  <div>
+                    <p className="font-medium text-text-primary">Account Type</p>
+                    <p className="text-small text-text-tertiary capitalize">{currentUser.role}</p>
+                  </div>
+                  {currentUser.role === "fan" ? (
+                    <Button
+                      onClick={handleCreateCreator}
+                      disabled={!canEditProfile || isCreatingCreator}
+                      data-testid="become-creator-button"
+                      size="sm"
+                    >
+                      {isCreatingCreator ? "Creating..." : "Become Creator"}
+                    </Button>
+                  ) : null}
+                </div>
+              </GlassCard>
+            </TabsContent>
+
+            <TabsContent value="security" className="mt-4">
+              <GlassCard className="p-6 space-y-4">
+                <h2>Change password</h2>
+                <p className="gfs-settings-description">
+                  Choose a password with at least 8 characters.
+                </p>
+                <div>
+                  <Label
+                    htmlFor="oldPassword"
+                    className="mb-2 block text-small font-medium text-text-secondary"
+                  >
+                    Current Password
+                  </Label>
+                  <Input
+                    id="oldPassword"
+                    type="password"
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    className="h-10 rounded-xl bg-white/8"
+                    placeholder="Enter current password"
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div>
+                  <Label
+                    htmlFor="newPassword"
+                    className="mb-2 block text-small font-medium text-text-secondary"
+                  >
+                    New Password
+                  </Label>
+                  <Input
+                    id="newPassword"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="h-10 rounded-xl bg-white/8"
+                    placeholder="Enter new password (min 8 characters)"
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div>
+                  <Label
+                    htmlFor="confirmPassword"
+                    className="mb-2 block text-small font-medium text-text-secondary"
+                  >
+                    Confirm New Password
+                  </Label>
+                  <Input
+                    id="confirmPassword"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="h-10 rounded-xl bg-white/8"
+                    placeholder="Confirm new password"
+                    autoComplete="new-password"
+                  />
+                </div>
+                <Button
+                  onClick={handlePasswordChange}
+                  disabled={isSaving || !oldPassword || !newPassword || !confirmPassword}
+                  className="w-full"
+                >
+                  {isSaving ? "Updating..." : "Update Password"}
+                </Button>
+              </GlassCard>
+            </TabsContent>
+
+            {/* Sign out is available in every settings section. */}
+            <GlassCard className="gfs-settings-logout p-6 mt-4">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="font-medium text-text-primary">Log Out</p>
@@ -754,7 +737,7 @@ export default function ProfilePage() {
               </div>
             </GlassCard>
           </div>
-        </div>
+        </Tabs>
       </div>
     </PageShell>
   );
