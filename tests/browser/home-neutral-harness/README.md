@@ -1,0 +1,25 @@
+# Home neutral component browser fixture
+
+Uses the real HomeFeedClient, PageShell, navigation, Radix portals and shared
+components. Only Next navigation, Auth identity, wallet hook and service effects
+are substituted; API responses are intercepted in Playwright. This verifies
+rendering, responsive CSS and interactions, **not real Auth/API/SSR, persistence,
+payments or deployment acceptance**.
+
+Run from the product checkout with the existing dependency checkout:
+
+```sh
+QA_DEPS_ROOT=/workspace/getfansee-recovery node tests/browser/home-neutral-harness/run.mjs --compile-only
+QA_DEPS_ROOT=/workspace/getfansee-recovery QA_CSS_FILE=/absolute/path/to/built-product.css QA_EVIDENCE_DIR=/tmp/home-neutral-evidence node tests/browser/home-neutral-harness/run.mjs
+```
+
+Browser mode requires real generated product CSS. The current source neutral CSS
+is appended to that build CSS so the candidate overrides are exercised. No
+replacement hand-authored layout is used. The report records hashes of both.
+Compile-only does not launch a browser or claim visual acceptance.
+
+Widths: 320/375/390/430/768/1440. Cases include persisted like and failed rollback,
+follow failure/retry and Following filtering, tag empty recovery, share portal,
+locked paywall, comments routing, account and nested wallet portals, feed error
+retry and empty state. Screenshots and computed style/overflow evidence are
+written outside the checkout. Alpha wallet rail remains disabled.

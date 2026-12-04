@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { formatUsdFromDollars } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -16,10 +17,11 @@ import {
 } from "@/components/ui/dialog";
 
 interface WalletBalancePreviewProps {
+  theme?: "legacy" | "neutral";
   className?: string;
 }
 
-export function WalletBalancePreview({ className }: WalletBalancePreviewProps) {
+export function WalletBalancePreview({ className, theme = "legacy" }: WalletBalancePreviewProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const { balanceDollars, isLoading } = useWalletBalance();
   const balanceDisplay = formatUsdFromDollars(balanceDollars);
@@ -46,7 +48,12 @@ export function WalletBalancePreview({ className }: WalletBalancePreviewProps) {
           <Plus className="w-4 h-4 text-text-tertiary shrink-0" aria-hidden="true" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="bg-surface-base border-border-base text-text-primary">
+      <DialogContent
+        className={cn(
+          "bg-surface-base border-border-base text-text-primary",
+          theme === "neutral" && "gfs-v6 gfs-neutral"
+        )}
+      >
         <DialogHeader>
           <DialogTitle className="text-text-primary">Wallet top-ups coming soon</DialogTitle>
           <DialogDescription className="text-text-tertiary">

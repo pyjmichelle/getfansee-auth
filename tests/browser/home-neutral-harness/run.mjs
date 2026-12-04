@@ -1,0 +1,357 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const source = path.resolve(process.env.QA_SOURCE_ROOT || process.cwd());
+const deps = path.resolve(process.env.QA_DEPS_ROOT || source);
+const evidence = process.env.QA_EVIDENCE_DIR || "/tmp/home-neutral-evidence";
+const requireDeps = createRequire(path.join(deps, "package.json"));
+const { build } = requireDeps(path.join(deps, "node_modules/.pnpm/node_modules/esbuild"));
+const boundaries = new Set([
+  "next/link",
+  "next/navigation",
+  "@/contexts/auth-context",
+  "@/hooks/use-wallet-balance",
+  "@/lib/auth",
+  "@/lib/wallet",
+  "@/lib/analytics",
+  "@/lib/perf-client",
+]);
+const bundle = await build({
+  entryPoints: [path.join(here, "entry.tsx")],
+  bundle: true,
+  write: false,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  target: "es2020",
+  nodePaths: [path.join(deps, "node_modules")],
+  define: {
+    "process.env.NODE_ENV": '"development"',
+    "process.env.NEXT_PUBLIC_TEST_MODE": '"false"',
+    "process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED": '"false"',
+  },
+  plugins: [
+    {
+      name: "declared-service-boundaries",
+      setup(builder) {
+        builder.onResolve({ filter: /^(next\/|@\/)/ }, ({ path: name }) => {
+          if (boundaries.has(name)) return { path: path.join(here, "boundaries.tsx") };
+          if (!name.startsWith("@/")) return;
+          if (name.endsWith(".css")) return { path: name, namespace: "product-css" };
+          const base = path.join(source, name.slice(2));
+          const resolved = [
+            base,
+            `${base}.tsx`,
+            `${base}.ts`,
+            `${base}.js`,
+            path.join(base, "index.tsx"),
+            path.join(base, "index.ts"),
+          ].find((candidate) => existsSync(candidate) && path.extname(candidate));
+          assert(resolved, `Cannot resolve ${name}; sparse-add its source directory`);
+          return { path: resolved };
+        });
+        builder.onLoad({ filter: /.*/, namespace: "product-css" }, () => ({
+          contents: "",
+          loader: "js",
+        }));
+      },
+    },
+  ],
+});
+await mkdir(evidence, { recursive: true });
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const neutral = await readFile(path.join(source, "styles/neutral-v6.css"), "utf8");
+const report = {
+  status: "NOTRUN",
+  scope:
+    "Real React/CSS component fixture; Auth/API/wallet/navigation fixtures; no real service acceptance",
+  sourceSha: (
+    await promisify(execFile)("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8" })
+  ).stdout.trim(),
+  neutralCssHash: hash(neutral),
+  cases: [],
+};
+report.sourceHashes = Object.fromEntries(
+  await Promise.all(
+    [
+      "app/home/components/HomeFeedClient.tsx",
+      "components/nav-header.tsx",
+      "components/page-shell.tsx",
+      "components/wallet-balance-preview.tsx",
+      "components/share-modal.tsx",
+      "components/paywall-modal.tsx",
+    ].map(async (file) => [file, hash(await readFile(path.join(source, file)))])
+  )
+);
+const save = () => writeFile(path.join(evidence, "report.json"), JSON.stringify(report, null, 2));
+await save();
+if (process.argv.includes("--compile-only")) {
+  console.log(
+    JSON.stringify({
+      status: "COMPILE_OK",
+      browserStatus: "NOTRUN",
+      bundleBytes: bundle.outputFiles[0].contents.length,
+      evidence,
+    })
+  );
+  process.exit(0);
+}
+assert(process.env.QA_CSS_FILE, "QA_CSS_FILE must point to real generated product CSS");
+const builtCss = await readFile(process.env.QA_CSS_FILE, "utf8");
+report.builtCssHash = hash(builtCss);
+const css = `${builtCss}\n${neutral}`;
+const { chromium, expect } = requireDeps("@playwright/test");
+const browser = await chromium.launch({ headless: true });
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/pkAAAAASUVORK5CYII=",
+  "base64"
+);
+const styles = (locator) =>
+  locator.evaluate((element) => {
+    const s = getComputedStyle(element),
+      r = element.getBoundingClientRect();
+    return {
+      color: s.color,
+      background: s.backgroundColor,
+      font: s.fontFamily,
+      width: r.width,
+      height: r.height,
+    };
+  });
+const cases = [
+  [
+    "feed-interactions",
+    "feed",
+    async (page, fixture, capture, width) => {
+      const cards = page.getByTestId("post-card");
+      await expect(cards).toHaveCount(2);
+      const free = cards.first(),
+        locked = cards.nth(1);
+      await expect(free.getByRole("button", { name: "Unlike", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      fixture.likeFails = true;
+      await free.getByRole("button", { name: "Unlike", exact: true }).click();
+      await expect(page.getByText("Failed to update like. Please try again.")).toBeVisible();
+      await expect(free.getByRole("button", { name: "Unlike", exact: true })).toHaveText("7");
+      await expect(free.getByRole("button", { name: "Unlike", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      fixture.likeFails = false;
+      await free.getByRole("button", { name: "Unlike", exact: true }).click();
+      await expect(free.getByRole("button", { name: "Like", exact: true })).toHaveText("6");
+      fixture.followFails = true;
+      await free.getByRole("button", { name: "Follow creator for free" }).click();
+      await expect(page.getByText("Fixture follow failure")).toBeVisible();
+      await expect(free.getByRole("button", { name: "Follow creator for free" })).toBeEnabled();
+      fixture.followFails = false;
+      await free.getByRole("button", { name: "Follow creator for free" }).click();
+      await expect(free.getByRole("button", { name: "Unfollow creator" })).toBeVisible();
+      await page.getByRole("button", { name: "Following", exact: true }).click();
+      await expect(cards).toHaveCount(1);
+      const tag = page
+        .getByRole("button", { name: "#photo", exact: true })
+        .filter({ visible: true });
+      await tag.click();
+      await expect(page.getByText("No posts tagged #photo")).toBeVisible();
+      await page.getByRole("button", { name: "Clear filter", exact: true }).click();
+      await page.getByRole("button", { name: "For You", exact: true }).click();
+      await free.getByRole("button", { name: "Share", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Share this post")).toBeVisible();
+      await expect(dialog).toHaveClass(/gfs-neutral/);
+      await capture("share");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await locked.getByTestId("post-unlock-trigger").click();
+      await expect(dialog.getByText("In-app unlock — coming soon")).toBeVisible();
+      await expect(dialog).toHaveClass(/gfs-neutral/);
+      await capture("paywall");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await free.getByRole("button", { name: "View comments" }).click();
+      await expect
+        .poll(() => page.evaluate(() => window.__homeNavigation.at(-1)))
+        .toBe("/posts/free-post");
+      if (width < 768) {
+        await page.getByRole("button", { name: "Open menu" }).click();
+        await expect(dialog).toHaveClass(/gfs-neutral/);
+        await dialog.getByRole("button", { name: /Wallet balance:/ }).click();
+        const wallet = page.getByRole("dialog").filter({ hasText: "Wallet top-ups coming soon" });
+        await expect(wallet).toHaveClass(/gfs-neutral/);
+        assert.equal((await styles(wallet)).background, "rgb(16, 17, 20)");
+        await capture("wallet-nested");
+        await wallet.getByRole("button", { name: "Got it" }).click();
+        await page.keyboard.press("Escape");
+      } else {
+        await page.getByRole("button", { name: "Account menu for Fixture Fan" }).click();
+        await expect(page.getByRole("menu")).toHaveClass(/gfs-neutral/);
+        await expect(page.getByRole("menu")).toContainText("$12.34");
+        await capture("account");
+        await page.keyboard.press("Escape");
+      }
+      assert.equal(await page.getByRole("button", { name: "Send tip" }).count(), 0);
+      assert.equal(await page.getByText(/Peeks/).count(), 0);
+    },
+  ],
+  [
+    "empty",
+    "empty",
+    async (page) => {
+      await expect(page.getByText("No posts yet", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Following", exact: true }).click();
+      await expect(page.getByText("No followed creators yet")).toBeVisible();
+      await page.getByRole("button", { name: "Discover Creators", exact: true }).click();
+      await expect(page.getByRole("button", { name: "For You", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+    },
+  ],
+  [
+    "error-retry",
+    "error",
+    async (page) => {
+      await expect(page.getByRole("alert", { name: "Feed temporarily unavailable" })).toBeVisible();
+      await page.getByRole("button", { name: "Try again" }).focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => page.evaluate(() => window.__homeRefreshes)).toBe(1);
+    },
+  ],
+];
+try {
+  for (const width of [320, 375, 390, 430, 768, 1440])
+    for (const [name, scenario, run] of cases) {
+      const context = await browser.newContext({
+        viewport: { width, height: 1000 },
+        serviceWorkers: "block",
+      });
+      const page = await context.newPage();
+      const fixture = {
+        requests: [],
+        unexpected: [],
+        pageErrors: [],
+        likeFails: false,
+        followFails: false,
+      };
+      page.on("pageerror", (error) => fixture.pageErrors.push(error.message));
+      await context.route("**/*", async (route) => {
+        const request = route.request(),
+          url = new URL(request.url());
+        if (url.origin !== "http://home-neutral.invalid") {
+          fixture.unexpected.push(url.href);
+          return route.abort();
+        }
+        if (url.pathname === "/__qa")
+          return route.fulfill({
+            contentType: "text/html",
+            body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/__qa.css"></head><body><div id="root"></div><script src="/__qa.js"></script></body></html>',
+          });
+        if (url.pathname === "/__qa.js")
+          return route.fulfill({
+            contentType: "text/javascript",
+            body: bundle.outputFiles[0].text,
+          });
+        if (url.pathname === "/__qa.css")
+          return route.fulfill({ contentType: "text/css", body: css });
+        if (url.pathname.startsWith("/images/"))
+          return route.fulfill({ contentType: "image/png", body: pixel });
+        fixture.requests.push({ path: url.pathname, method: request.method() });
+        if (url.pathname === "/api/follow") {
+          if (request.method() === "GET") return route.fulfill({ json: { followingIds: [] } });
+          return route.fulfill({
+            status: fixture.followFails ? 503 : 200,
+            json: {
+              success: !fixture.followFails,
+              following: request.method() === "POST",
+              error: "Fixture follow failure",
+            },
+          });
+        }
+        if (url.pathname === "/api/creators/suggested")
+          return route.fulfill({ json: { creators: [] } });
+        if (url.pathname === "/api/creator/creator-locked")
+          return route.fulfill({ json: { creator: { external_links: [] } } });
+        if (url.pathname.endsWith("/like"))
+          return route.fulfill({
+            status: fixture.likeFails ? 503 : 200,
+            json: {
+              success: !fixture.likeFails,
+              likesCount: request.method() === "DELETE" ? 6 : 7,
+            },
+          });
+        fixture.unexpected.push(url.pathname);
+        return route.abort();
+      });
+      const capture = (suffix) =>
+        page.screenshot({
+          path: path.join(evidence, `${width}-${name}-${suffix}.png`),
+          fullPage: true,
+        });
+      let result;
+      try {
+        await page.goto(`http://home-neutral.invalid/__qa?scenario=${scenario}`);
+        await expect(page.getByTestId("home-feed")).toBeVisible();
+        const shell = page.locator(".gfs-neutral").first();
+        const computed = await styles(shell);
+        assert.equal(computed.background, "rgb(0, 0, 0)");
+        assert(!/Fraunces|Fira/.test(computed.font), computed.font);
+        if (scenario === "feed") {
+          const primary = await styles(page.getByTestId("post-unlock-trigger"));
+          assert.equal(primary.background, "rgb(244, 242, 239)");
+          assert.equal(primary.color, "rgb(16, 17, 20)");
+          const targets = await page
+            .locator(".home-layout button:visible")
+            .evaluateAll((buttons) =>
+              buttons.map((button) => ({
+                text: button.textContent,
+                w: button.getBoundingClientRect().width,
+                h: button.getBoundingClientRect().height,
+              }))
+            );
+          for (const target of targets)
+            assert(target.w >= 44 && target.h >= 44, JSON.stringify(target));
+        }
+        await capture("initial");
+        await run(page, fixture, capture, width);
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+          false,
+          "No horizontal overflow"
+        );
+        assert.deepEqual(fixture.unexpected, []);
+        assert.deepEqual(fixture.pageErrors, []);
+        result = { width, name, status: "PASS", computed, requests: fixture.requests };
+      } catch (error) {
+        result = { width, name, status: "FAIL", error: error.stack, fixture };
+      }
+      await capture(result.status.toLowerCase());
+      await writeFile(path.join(evidence, `${width}-${name}.html`), await page.content());
+      report.cases.push(result);
+      await save();
+      await context.close();
+    }
+  report.status = report.cases.every((test) => test.status === "PASS") ? "PASS" : "FAIL";
+} finally {
+  await browser.close();
+  await save();
+}
+console.log(
+  JSON.stringify({
+    status: report.status,
+    cases: report.cases.length,
+    evidence,
+    scope: report.scope,
+  })
+);
+if (report.status !== "PASS") process.exitCode = 1;

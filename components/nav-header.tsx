@@ -491,7 +491,7 @@ export function NavHeader({
 
                     {/* Wallet */}
                     <div className="mb-3">
-                      <WalletBalancePreview />
+                      <WalletBalancePreview theme={theme} />
                     </div>
                     <Separator />
                   </div>
