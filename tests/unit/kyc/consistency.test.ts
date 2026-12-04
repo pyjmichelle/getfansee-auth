@@ -43,7 +43,16 @@ beforeEach(() => {
     for (const method of ["select", "eq", "in", "order", "insert", "upsert", "update"])
       builder[method] = vi.fn(() => builder);
     builder.maybeSingle = vi.fn(async () => result);
-    builder.single = vi.fn(async () => result);
+    builder.single = vi.fn(async () => {
+      const ownerFilter = vi
+        .mocked(builder.eq as ReturnType<typeof vi.fn>)
+        .mock.calls.find(([column]) => column === "user_id");
+      const data = (result as { data?: { user_id?: string } })?.data;
+      if (ownerFilter && data?.user_id && data.user_id !== ownerFilter[1]) {
+        return { data: null, error: { code: "PGRST116", message: "No matching session" } };
+      }
+      return result;
+    });
     builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
     return builder;
   });
@@ -95,6 +104,25 @@ describe("stored KYC contract", () => {
 });
 
 describe("private safe routes", () => {
+  it.each([statusGET, sessionPOST])(
+    "does not return another owner's session URL from a polluted session reference",
+    async (handler) => {
+      mocks.results = [
+        row({ status: "initiated", kyc_session_id: "other-session" }),
+        row({
+          user_id: "another-user",
+          external_session_id: "other-session",
+          verification_url: "https://provider.test/other-owner-secret",
+          session_token: "other-owner-secret",
+        }),
+      ];
+      const response = await handler();
+      privateResponse(response);
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain("other-owner-secret");
+      expect(mocks.provider).not.toHaveBeenCalled();
+    }
+  );
   it("redacts provider failures instead of returning a successful session", async () => {
     mocks.results = [row(null)];
     mocks.provider.mockRejectedValue(new Error("provider secret https://provider.test/token"));
