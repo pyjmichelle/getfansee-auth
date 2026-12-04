@@ -237,6 +237,32 @@ describe("private safe routes", () => {
     mocks.results = [row([{ user_id: "u", status: "pending" }]), fail];
     expect((await adminGET()).status).toBe(503);
   });
+  it.each([null, {}, "unexpected", 0])(
+    "rejects an invalid verification collection %j without a profile query",
+    async (data) => {
+      mocks.results = [row(data)];
+      const response = await adminGET();
+      privateResponse(response);
+      expect(response.status).toBe(503);
+      expect((await response.json()).code).toBe("KYC_SERVICE_UNAVAILABLE");
+      expect(mocks.from).toHaveBeenCalledTimes(1);
+    }
+  );
+  it.each([null, {}, "unexpected", 0])("rejects an invalid profile collection %j", async (data) => {
+    mocks.results = [row([{ user_id: "u", status: "pending" }]), row(data)];
+    const response = await adminGET();
+    privateResponse(response);
+    expect(response.status).toBe(503);
+    expect((await response.json()).code).toBe("KYC_SERVICE_UNAVAILABLE");
+    expect(mocks.from).toHaveBeenCalledTimes(2);
+  });
+  it("allows a missing profile row in a successful empty profile collection", async () => {
+    mocks.results = [row([{ id: "v", user_id: "u", status: "pending" }]), row([])];
+    const response = await adminGET();
+    privateResponse(response);
+    expect(response.status).toBe(200);
+    expect((await response.json()).verifications[0].user).toEqual({ display_name: null });
+  });
   it("returns a private empty admin list only after a successful read", async () => {
     mocks.results = [row([])];
     const response = await adminGET();
