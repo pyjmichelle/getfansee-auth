@@ -1,0 +1,295 @@
+/* Settings adopts the November neutral palette; no legacy page is affected. */
+.gfs-neutral .gfs-settings {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #f4f2ef;
+  padding: 32px 0 96px;
+  min-width: 0;
+}
+.gfs-settings h1 {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin: 8px 0 10px;
+}
+.gfs-settings h2 {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0;
+}
+.gfs-settings p {
+  color: #a4a8ae;
+  line-height: 1.6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.gfs-settings .gfs-settings-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  font-weight: 650;
+  color: #a4a8ae;
+}
+.gfs-settings-heading {
+  margin-bottom: 28px;
+}
+.gfs-settings-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 24px;
+  border: 1px solid #292b30;
+  background: #101114;
+  border-radius: 18px;
+  margin-bottom: 28px;
+}
+.gfs-settings .gfs-settings-avatar {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+}
+.gfs-settings-identity-copy {
+  min-width: 0;
+  flex: 1;
+}
+.gfs-settings-identity-copy h2 {
+  overflow-wrap: anywhere;
+}
+.gfs-settings-identity-copy p {
+  margin: 3px 0 8px;
+}
+.gfs-settings-role {
+  font-size: 11px;
+  line-height: 22px;
+  display: inline-block;
+  border: 1px solid #393b40;
+  border-radius: 20px;
+  padding: 0 10px;
+  text-transform: capitalize;
+  color: #d3d5d8;
+}
+.gfs-settings .gfs-settings-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.gfs-settings .gfs-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  align-items: stretch;
+  border-radius: 0;
+}
+.gfs-settings .gfs-settings-nav [role="tab"] {
+  min-height: 46px;
+  justify-content: flex-start;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: transparent;
+  color: #a4a8ae;
+  box-shadow: none;
+  font-weight: 600;
+  border: 1px solid transparent;
+  font-size: 14px;
+}
+.gfs-settings .gfs-settings-nav [role="tab"][data-state="active"] {
+  background: #1b1d21;
+  color: #f4f2ef;
+  border-color: #303238;
+}
+.gfs-settings-content {
+  min-width: 0;
+  min-height: 570px;
+}
+.gfs-settings [role="tabpanel"] {
+  margin-top: 0;
+  outline-offset: 4px;
+}
+.gfs-settings [role="tabpanel"] > div,
+.gfs-settings .gfs-settings-logout {
+  background: #101114;
+  background-image: none;
+  border: 1px solid #292b30;
+  border-radius: 18px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.gfs-settings .gfs-settings-description {
+  margin: 6px 0 26px;
+}
+.gfs-settings button:not([role="tab"]),
+.gfs-settings a[data-slot="button"] {
+  min-height: 44px;
+  border-radius: 999px;
+  background: #f4f2ef;
+  color: #111216;
+  border: 1px solid #f4f2ef;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 650;
+  padding-left: 20px;
+  padding-right: 20px;
+  white-space: normal;
+}
+.gfs-settings button:not([role="tab"]):hover {
+  background: #d9dadd;
+}
+.gfs-settings button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.gfs-settings input:not([type="file"]),
+.gfs-settings textarea {
+  background: #1b1d21;
+  color: #f4f2ef;
+  border: 1px solid #3b3e45;
+  border-radius: 12px;
+  min-height: 48px;
+  font-size: 16px;
+  box-shadow: none;
+}
+.gfs-settings textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.gfs-settings input::placeholder,
+.gfs-settings textarea::placeholder {
+  color: #a4a8ae;
+}
+.gfs-settings input:disabled,
+.gfs-settings textarea:disabled {
+  opacity: 1;
+  color: #b9bdc3;
+  background: #17181c;
+  border-color: #292b30;
+}
+.gfs-settings label {
+  color: #d6d8dc;
+  font-size: 13px;
+}
+.gfs-settings :is(button, a, input, textarea, [role="tabpanel"]):focus-visible {
+  outline: 2px solid #f4f2ef;
+  outline-offset: 4px;
+}
+.gfs-settings .gfs-settings-file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.gfs-settings .gfs-settings-upload:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+.gfs-settings [class*="text-wine"],
+.gfs-settings [class*="text-text"] {
+  color: #b9bdc3;
+}
+.gfs-settings .text-text-primary {
+  color: #f4f2ef;
+}
+.gfs-settings [class*="bg-brand-primary"] {
+  background: #292b30;
+  color: #f4f2ef;
+}
+.gfs-settings-readonly {
+  font-size: 12px;
+  color: #a4a8ae;
+  border: 1px solid #393b40;
+  border-radius: 99px;
+  padding: 6px 10px;
+  flex-shrink: 0;
+}
+.gfs-settings-logout > div,
+.gfs-settings [role="tabpanel"] > div > .justify-between {
+  gap: 16px;
+}
+.gfs-settings-status {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  min-height: 550px;
+  justify-content: center;
+}
+.gfs-settings-skeleton {
+  height: 150px;
+  border-radius: 18px;
+  background: #1b1d21;
+  margin-top: 20px;
+  animation: gfs-settings-pulse 1.5s ease-in-out infinite;
+}
+@keyframes gfs-settings-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (max-width: 767px) {
+  .gfs-neutral .gfs-settings {
+    padding-top: 20px;
+  }
+  .gfs-settings h1 {
+    font-size: 28px;
+  }
+  .gfs-settings-identity {
+    padding: 18px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .gfs-settings .gfs-settings-avatar {
+    width: 56px;
+    height: 56px;
+  }
+  .gfs-settings-edit {
+    width: 100%;
+  }
+  .gfs-settings-edit button {
+    width: 100%;
+  }
+  .gfs-settings .gfs-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .gfs-settings .gfs-settings-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    border-bottom: 1px solid #292b30;
+    padding-bottom: 12px;
+  }
+  .gfs-settings .gfs-settings-nav [role="tab"] {
+    justify-content: center;
+    padding: 10px 2px;
+    font-size: 12px;
+  }
+  .gfs-settings [role="tabpanel"] > div,
+  .gfs-settings .gfs-settings-logout {
+    padding: 20px;
+  }
+  .gfs-settings-logout > div,
+  .gfs-settings [role="tabpanel"] > div > .justify-between {
+    flex-wrap: wrap;
+  }
+  .gfs-settings-content {
+    min-height: 520px;
+  }
+  .gfs-settings [role="tabpanel"] .w-24 {
+    width: 72px;
+    height: 72px;
+    flex-shrink: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gfs-settings * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
