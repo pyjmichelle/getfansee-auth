@@ -250,6 +250,70 @@ const cases = [
     },
   ],
   [
+    "saved-owner-switch-hides-cache",
+    {},
+    async (page) => {
+      await enqueue(page, "/api/save/creator", {
+        status: 200,
+        body: {
+          creators: [{ id: "owner-a", display_name: "Owner A saved", avatar_url: null, bio: null }],
+        },
+      });
+      await tab(page, "Saved").click();
+      await expect(page.getByRole("link", { name: /Owner A saved/ })).toBeVisible();
+      await enqueue(page, "/api/save/creator", { status: 200, body: { creators: [] }, hold: true });
+      await page.evaluate(() => window.profileFixture.switchIdentity());
+      await expect(page.getByTestId("me-page-ready")).toBeVisible();
+      await expect(tab(page, "Saved")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("link", { name: /Owner A saved/ })).toHaveCount(0);
+      await expect(page.getByRole("status", { name: "Loading saved creators" })).toBeVisible();
+      await release(page, "/api/save/creator");
+      await expect(page.getByRole("link", { name: "Discover creators" })).toBeVisible();
+    },
+  ],
+  [
+    "saved-owner-switch-discards-late-response",
+    {},
+    async (page) => {
+      await enqueue(page, "/api/save/creator", {
+        status: 200,
+        body: {
+          creators: [
+            { id: "owner-a", display_name: "Late owner A saved", avatar_url: null, bio: null },
+          ],
+        },
+        hold: true,
+      });
+      await tab(page, "Saved").click();
+      await expect(page.getByRole("status", { name: "Loading saved creators" })).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => Boolean(window.profileFixture.release["/api/save/creator"]))
+        )
+        .toBe(true);
+      await enqueue(page, "/api/save/creator", {
+        status: 200,
+        body: {
+          creators: [{ id: "owner-b", display_name: "Owner B saved", avatar_url: null, bio: null }],
+        },
+      });
+      await page.evaluate(() => window.profileFixture.switchIdentity());
+      await expect(page.getByRole("link", { name: /Owner B saved/ })).toBeVisible();
+      await release(page, "/api/save/creator");
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      );
+      await expect(page.getByRole("link", { name: /Late owner A saved/ })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /Owner B saved/ })).toBeVisible();
+      assert.equal(
+        await page.evaluate(
+          () => window.profileFixture.requests.filter((r) => r.path === "/api/save/creator").length
+        ),
+        2
+      );
+    },
+  ],
+  [
     "password-validation-request",
     {},
     async (page) => {
