@@ -83,18 +83,17 @@ function PostCard({
 }) {
   const router = useRouter();
   const [liked, setLiked] = useState(post.isLikedByCurrentUser ?? false);
-  const [likeCount, setLikeCount] = useState(post.likes_count ?? 0);
+  const [likeCount, setLikeCount] = useState<number | null>(post.likes_count ?? null);
   const [isLiking, setIsLiking] = useState(false);
   const [isNavigatingToComments, setIsNavigatingToComments] = useState(false);
 
-  const handle = post.creator?.display_name?.toLowerCase().replace(/\s+/g, "") || "user";
   const hasMedia = post.media && post.media.length > 0;
   const firstMedia = hasMedia ? post.media![0] : null;
   const mediaUrl = firstMedia?.media_url || post.media_url;
   const isVideo = firstMedia?.media_type === "video";
   const isLocked = post.visibility !== "free" && !isUnlocked;
   const shouldBlur = isLocked;
-  const commentCount = (post as { comments_count?: number }).comments_count ?? 0;
+  const commentCount = post.comments_count;
   const postTimeLabel = post.created_at
     ? formatDistanceToNow(new Date(post.created_at), { addSuffix: true })
     : "just now";
@@ -110,7 +109,7 @@ function PostCard({
     // button never claims a like/unlike that didn't actually persist.
     const wasLiked = liked;
     setLiked(!wasLiked);
-    setLikeCount((c) => (wasLiked ? Math.max(0, c - 1) : c + 1));
+    setLikeCount((c) => (c === null ? null : wasLiked ? Math.max(0, c - 1) : c + 1));
     setIsLiking(true);
 
     try {
@@ -136,7 +135,7 @@ function PostCard({
     } catch (err) {
       console.error("[home] like error", err);
       setLiked(wasLiked);
-      setLikeCount((c) => (wasLiked ? c + 1 : Math.max(0, c - 1)));
+      setLikeCount((c) => (c === null ? null : wasLiked ? c + 1 : Math.max(0, c - 1)));
       toast.error("Failed to update like. Please try again.");
     } finally {
       setIsLiking(false);
@@ -148,13 +147,14 @@ function PostCard({
   };
 
   return (
-    <article
-      data-testid="post-card"
-      className="glass-card rounded-[var(--radius-lg)] overflow-hidden mb-4"
-    >
+    <article data-testid="post-card" className="neutral-post glass-card overflow-hidden mb-4">
       {/* Header */}
       <div className="flex items-center gap-2.5 px-3.5 py-3">
-        <Link href={`/creator/${post.creator_id}`} className="shrink-0">
+        <Link
+          href={`/creator/${post.creator_id}`}
+          className="neutral-avatar-link shrink-0"
+          aria-label={`View ${post.creator?.display_name || "creator"} profile`}
+        >
           <Avatar className="size-8 ring-1 ring-[var(--wine)]/30 ring-offset-1 ring-offset-bg-base">
             <AvatarImage src={post.creator?.avatar_url || DEFAULT_AVATAR_FAN} />
             <AvatarFallback className="text-[10px]">
@@ -167,7 +167,7 @@ function PostCard({
           <div className="flex items-center gap-1.5">
             <Link
               href={`/creator/${post.creator_id}`}
-              className="text-small font-semibold text-white hover:text-wine-text transition-colors truncate"
+              className="neutral-creator-name text-small font-semibold text-white hover:text-wine-text transition-colors truncate"
             >
               {post.creator?.display_name || "Unknown Creator"}
             </Link>
@@ -183,9 +183,7 @@ function PostCard({
               </Badge>
             )}
           </div>
-          <p className="text-tiny text-text-muted">
-            @{handle} · {postTimeLabel}
-          </p>
+          <p className="text-tiny text-text-muted">{postTimeLabel}</p>
         </div>
 
         {/* Free follow button — hidden for own posts */}
@@ -198,7 +196,7 @@ function PostCard({
             disabled={isFollowPending}
             data-testid="home-follow-btn"
             aria-label={isFollowing ? "Unfollow creator" : "Follow creator for free"}
-            className={`shrink-0 flex items-center gap-1 h-7 px-2.5 rounded-full text-tiny font-semibold transition-all ${
+            className={`neutral-follow shrink-0 flex items-center gap-1 h-7 px-2.5 rounded-full text-tiny font-semibold transition-all ${
               isFollowing
                 ? "bg-[var(--wine)]/15 border border-[var(--wine)]/30 text-wine-text"
                 : "bg-[var(--wine)]/90 hover:bg-[var(--wine)] text-white"
@@ -223,13 +221,13 @@ function PostCard({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="size-7 flex items-center justify-center rounded-full text-text-muted hover:text-white hover:bg-white/8 transition-colors"
+              className="neutral-more size-7 flex items-center justify-center rounded-full text-text-muted hover:text-white hover:bg-white/8 transition-colors"
               aria-label="More options"
             >
               <MoreHorizontal className="size-[14px]" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuContent align="end" className="gfs-v6 gfs-neutral w-44">
             <DropdownMenuItem onClick={() => router.push(`/creator/${post.creator_id}`)}>
               View creator
             </DropdownMenuItem>
@@ -241,30 +239,9 @@ function PostCard({
         </DropdownMenu>
       </div>
 
-      {/* Text content */}
-      {post.content && (
-        <div className="px-3.5 pb-2">
-          <p className="text-small text-text-secondary leading-relaxed">{post.content}</p>
-        </div>
-      )}
-
-      {/* Tags */}
-      {post.tags && post.tags.length > 0 && (
-        <div className="px-3.5 pb-2.5 flex flex-wrap gap-1">
-          {post.tags.map((tag) => (
-            <span
-              key={tag}
-              className="px-2 py-0.5 rounded-full bg-[var(--wine)]/10 border border-[var(--wine)]/20 text-[10px] text-wine-text"
-            >
-              #{tag}
-            </span>
-          ))}
-        </div>
-      )}
-
       {/* Media — render block for any locked post (even text-only) so the locked overlay is always visible */}
       {(mediaUrl || isLocked) && (
-        <div className="relative w-full bg-black overflow-hidden aspect-[4/5] md:aspect-[16/9] md:max-h-[560px]">
+        <div className="neutral-post-media relative w-full bg-black overflow-hidden aspect-[4/5] md:aspect-[16/9] md:max-h-[560px]">
           {isVideo ? (
             <div className="w-full h-full flex items-center justify-center bg-bg-elevated text-text-muted text-tiny">
               Video content
@@ -297,7 +274,7 @@ function PostCard({
               </div>
 
               <p className="text-small font-semibold text-white mb-0.5">Unlock Exclusive Content</p>
-              <p className="text-tiny text-white/50 mb-4">
+              <p className="text-tiny text-text-secondary mb-4">
                 {post.visibility === "subscribers"
                   ? "Subscribe for unlimited access"
                   : "One-time purchase"}
@@ -320,16 +297,40 @@ function PostCard({
         </div>
       )}
 
+      {/* Text content */}
+      {post.content && (
+        <div className="px-3.5 pb-2">
+          <p className="text-small text-text-secondary leading-relaxed">{post.content}</p>
+        </div>
+      )}
+
+      {/* Tags */}
+      {post.tags && post.tags.length > 0 && (
+        <div className="px-3.5 pb-2.5 flex flex-wrap gap-1">
+          {post.tags.map((tag) => (
+            <span
+              key={tag}
+              className="px-2 py-0.5 rounded-full bg-[var(--wine)]/10 border border-[var(--wine)]/20 text-[10px] text-wine-text"
+            >
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Action bar */}
-      <div className="flex items-center gap-1 px-3 py-2.5">
+      <div className="neutral-post-actions flex items-center gap-1 px-3 py-2.5">
         <button
           onClick={handleLike}
           disabled={isLiking}
           className={`flex items-center gap-1.5 h-8 px-2.5 rounded-full transition-all hover:bg-[var(--wine)]/10 disabled:opacity-70 ${liked ? "text-wine-text" : "text-text-muted hover:text-wine-text"}`}
           aria-label={liked ? "Unlike" : "Like"}
+          aria-pressed={liked}
         >
           <Heart className={`size-[15px] ${liked ? "fill-[var(--wine)]" : ""}`} />
-          <span className="text-tiny font-medium">{likeCount.toLocaleString()}</span>
+          <span className="text-tiny font-medium">
+            {likeCount === null ? (liked ? "Liked" : "Like") : likeCount.toLocaleString()}
+          </span>
         </button>
 
         <button
@@ -346,7 +347,7 @@ function PostCard({
           ) : (
             <MessageCircle className="size-[15px]" />
           )}
-          <span className="text-tiny font-medium">{commentCount}</span>
+          <span className="text-tiny font-medium">{commentCount ?? "Comments"}</span>
         </button>
 
         <button
@@ -406,10 +407,10 @@ export function HomeFeedClient({
   const [followPendingCreatorId, setFollowPendingCreatorId] = useState<string | null>(null);
   // Suggested creators (real data from the Alpha directory; replaces mock placeholders)
   const [suggestedCreators, setSuggestedCreators] = useState<
-    { id: string; name: string; handle: string; avatar?: string }[]
+    { id: string; name: string; avatar?: string }[]
   >([]);
 
-  const trendingTags = ["Art", "Photography", "Fitness", "Design", "Music", "Travel"];
+  const trendingTags = Array.from(new Set(posts.flatMap((post) => post.tags ?? []))).slice(0, 8);
 
   // Load the user's existing follows on mount
   useEffect(() => {
@@ -445,7 +446,6 @@ export function HomeFeedClient({
             .map((c) => ({
               id: c.id,
               name: c.display_name || "Creator",
-              handle: (c.display_name || "creator").toLowerCase().replace(/\s+/g, ""),
               avatar: c.avatar_url || undefined,
             }))
         );
@@ -526,6 +526,7 @@ export function HomeFeedClient({
 
   return (
     <PageShell
+      theme="neutral"
       user={
         currentUser
           ? {
@@ -547,7 +548,7 @@ export function HomeFeedClient({
               <div className="flex items-center gap-2 mb-3">
                 <Flame className="size-[14px] text-wine-text" />
                 <h3 className="text-tiny font-semibold text-white uppercase tracking-wider">
-                  Trending
+                  Explore tags
                 </h3>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -555,6 +556,7 @@ export function HomeFeedClient({
                   <button
                     key={tag}
                     onClick={() => handleTagClick(tag)}
+                    aria-pressed={selectedTag === tag}
                     className={`px-2.5 py-1 rounded-full border text-tiny transition-all ${
                       selectedTag === tag
                         ? "bg-[var(--wine)] border-[var(--wine)] text-white"
@@ -588,22 +590,27 @@ export function HomeFeedClient({
         </aside>
 
         {/* ── Main feed ──────────────────────────────────── */}
-        <main className="home-feed min-w-0">
+        <section className="home-feed min-w-0" aria-label="Feed">
+          <div className="neutral-feed-heading">
+            <h1>Feed</h1>
+            <p>Latest from your creators</p>
+          </div>
           {/* Feed tabs */}
           {/* Fully opaque — a semi-transparent backdrop-blur here let scrolled
               content show through, making the bar look like it was covering
               the first card's creator row underneath (F-002). */}
           <div
-            className="sticky top-[var(--nav-height)] bg-bg-base border-b border-border-subtle mb-6"
+            className="neutral-feed-filters sticky top-[var(--nav-height)] bg-bg-base border-b border-border-subtle mb-6"
             style={{ zIndex: "var(--z-sticky)" as unknown as number }}
           >
             {/* Trending tags scroll (mobile) */}
-            <div className="flex items-center gap-2 px-3 py-2 overflow-x-auto no-scrollbar lg:hidden">
+            <div className="neutral-mobile-tags flex items-center gap-2 px-3 py-2 overflow-x-auto no-scrollbar lg:hidden">
               <TrendingUp className="size-[13px] text-wine-text shrink-0" />
               {trendingTags.map((tag) => (
                 <button
                   key={tag}
                   onClick={() => handleTagClick(tag)}
+                  aria-pressed={selectedTag === tag}
                   className={`shrink-0 min-h-11 px-2.5 py-1 rounded-full border text-tiny transition-colors ${
                     selectedTag === tag
                       ? "bg-[var(--wine)] border-[var(--wine)] text-white"
@@ -616,11 +623,12 @@ export function HomeFeedClient({
             </div>
 
             {/* For You / Following tabs */}
-            <div className="flex">
+            <div className="neutral-feed-tabs" role="group" aria-label="Feed selection">
               {(["for-you", "following"] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveFeedTab(tab)}
+                  aria-pressed={activeFeedTab === tab}
                   className={`flex-1 min-h-11 text-tiny font-semibold relative transition-colors ${activeFeedTab === tab ? "text-white" : "text-text-muted hover:text-white"}`}
                 >
                   {tab === "for-you" ? "For You" : "Following"}
@@ -686,10 +694,10 @@ export function HomeFeedClient({
           ) : (
             <EmptyState
               icon={<Sparkles className="size-6" />}
-              title={activeFeedTab === "following" ? "No subscriptions yet" : "No posts yet"}
+              title={activeFeedTab === "following" ? "No followed creators yet" : "No posts yet"}
               description={
                 activeFeedTab === "following"
-                  ? "Follow creators to see their exclusive content here."
+                  ? "Follow creators to see their posts here."
                   : "Check back soon for fresh content from our creators."
               }
               action={
@@ -699,7 +707,7 @@ export function HomeFeedClient({
               }
             />
           )}
-        </main>
+        </section>
 
         {/* ── Right suggested sidebar (PC only) ─────────── */}
         <aside className="home-suggested hidden xl:block">
@@ -720,7 +728,12 @@ export function HomeFeedClient({
                       </Link>
                       <div className="flex-1 min-w-0">
                         <p className="text-tiny font-medium text-white truncate">{creator.name}</p>
-                        <p className="text-[10px] text-text-muted">@{creator.handle}</p>
+                        <Link
+                          href={`/creator/${creator.id}`}
+                          className="neutral-suggested-link text-tiny text-text-muted"
+                        >
+                          View profile
+                        </Link>
                       </div>
                       <Button
                         variant={followingCreatorIds.has(creator.id) ? "outline" : "default"}
@@ -745,6 +758,7 @@ export function HomeFeedClient({
       </div>
 
       <ShareModal
+        theme="neutral"
         open={!!sharePost}
         onClose={() => setSharePost(null)}
         url={
@@ -757,6 +771,7 @@ export function HomeFeedClient({
 
       {tipTarget && (
         <TipModal
+          theme="neutral"
           open={!!tipTarget}
           onOpenChange={(open) => !open && setTipTarget(null)}
           creatorId={tipTarget.creatorId}
@@ -767,6 +782,7 @@ export function HomeFeedClient({
 
       {paywallPost && (
         <PaywallModal
+          theme="neutral"
           open={!!paywallPost}
           onOpenChange={(open) => !open && setPaywallPost(null)}
           type={paywallPost.visibility === "subscribers" ? "subscribe" : "ppv"}

@@ -111,7 +111,7 @@
 
 /* Legacy Button aliases use a fixed light foreground. Override only opted-in
    primary fills so white capsules retain readable dark labels. */
-.gfs-neutral [data-slot="button"][class*="bg-[var(--wine)]"] {
+.gfs-neutral [data-slot="button"][class~="bg-[var(--wine)]"] {
   color: #101114;
   border-radius: 999px;
   min-height: 44px;
@@ -123,4 +123,168 @@
 .gfs-neutral [data-slot="sheet-close"] {
   min-width: 44px;
   min-height: 44px;
+}
+
+/* Feed: F5/screen 12 card hierarchy; desktop columns are supplementary. */
+.gfs-neutral .home-layout {
+  max-width: 1400px;
+  padding: 0 16px;
+  gap: 24px;
+}
+.gfs-neutral .neutral-feed-heading {
+  padding: 8px 4px 20px;
+}
+.gfs-neutral .neutral-feed-heading h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+.gfs-neutral .neutral-feed-heading p {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.gfs-neutral .neutral-feed-filters {
+  border: 0;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+.gfs-neutral .neutral-feed-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+.gfs-neutral .neutral-feed-tabs button {
+  flex: 0 1 160px;
+  min-height: 46px;
+  border-radius: 999px;
+  background: #1b1d21;
+  font-size: 13px;
+}
+.gfs-neutral .neutral-feed-tabs button[aria-pressed="true"] {
+  background: #f4f2ef;
+  color: #101114;
+}
+.gfs-neutral .neutral-feed-tabs button > span {
+  display: none;
+}
+.gfs-neutral .neutral-mobile-tags {
+  padding: 4px 0 12px;
+}
+.gfs-neutral .neutral-mobile-tags:has(> svg:only-child) {
+  display: none;
+}
+.gfs-neutral .home-layout :is(button, [data-slot="button"]) {
+  min-height: 44px;
+  min-width: 44px;
+  transition-property: color, background-color, border-color, opacity;
+}
+.gfs-neutral .home-sidebar a {
+  min-height: 44px;
+  font-size: 13px;
+}
+.gfs-neutral .home-sidebar button[aria-pressed="true"],
+.gfs-neutral .neutral-mobile-tags button[aria-pressed="true"] {
+  background: #f4f2ef;
+  color: #101114;
+}
+.gfs-neutral .neutral-post {
+  padding: 0 12px;
+  border-radius: 22px;
+  margin-bottom: 16px;
+}
+.gfs-neutral .neutral-post > div:first-child {
+  padding: 14px 0;
+  gap: 8px;
+}
+.gfs-neutral .neutral-avatar-link {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gfs-neutral .neutral-avatar-link [data-slot="avatar"] {
+  width: 40px;
+  height: 40px;
+  --tw-ring-color: #4b5057;
+}
+.gfs-neutral .neutral-creator-name {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+}
+.gfs-neutral .neutral-follow {
+  background: #f4f2ef;
+  color: #101114;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.gfs-neutral .neutral-follow:has(svg + span):not(:disabled) {
+  border-color: #32353b;
+}
+.gfs-neutral .neutral-more {
+  flex-shrink: 0;
+}
+.gfs-neutral .neutral-post-media {
+  border-radius: 14px;
+  aspect-ratio: 4 / 3;
+  max-height: 520px;
+  margin-bottom: 12px;
+}
+.gfs-neutral .neutral-post-media [data-testid="post-unlock-trigger"] {
+  min-height: 50px;
+  max-width: calc(100% - 32px);
+}
+.gfs-neutral .neutral-post > div:not(:first-child):not(.neutral-post-media) {
+  padding-left: 0;
+  padding-right: 0;
+}
+.gfs-neutral .neutral-post-actions {
+  flex-wrap: wrap;
+  padding-top: 4px;
+  padding-bottom: 10px;
+}
+.gfs-neutral .neutral-post-actions button {
+  padding-left: 9px;
+  padding-right: 9px;
+}
+.gfs-neutral .neutral-suggested-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.gfs-neutral .home-suggested h3 {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+@media (min-width: 768px) {
+  .gfs-neutral .neutral-post {
+    padding: 0 18px;
+  }
+}
+@media (min-width: 1024px) {
+  .gfs-neutral .home-layout {
+    grid-template-columns: 210px minmax(0, 680px);
+    padding: 0 24px;
+  }
+}
+@media (min-width: 1280px) {
+  .gfs-neutral .home-layout {
+    grid-template-columns: 210px minmax(0, 680px) minmax(240px, 1fr);
+    padding: 0 32px;
+  }
+}
+@media (max-width: 374px) {
+  .gfs-neutral .home-layout {
+    padding: 0 10px;
+  }
+  .gfs-neutral .neutral-post {
+    padding: 0 10px;
+  }
+  .gfs-neutral .neutral-follow {
+    padding: 0 8px;
+  }
 }
