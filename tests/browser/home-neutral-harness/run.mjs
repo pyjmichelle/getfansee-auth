@@ -229,6 +229,104 @@ const cases = [
     },
   ],
 ];
+async function headerTargets(page) {
+  const targets = await page
+    .locator('.neutral-header button:visible, .neutral-header [data-slot="button"]:visible')
+    .evaluateAll((elements) =>
+      elements.map((element) => ({
+        label: element.getAttribute("aria-label") || element.textContent,
+        width: element.getBoundingClientRect().width,
+        height: element.getBoundingClientRect().height,
+      }))
+    );
+  assert(targets.length > 0);
+  for (const target of targets)
+    assert(target.width >= 44 && target.height >= 44, JSON.stringify(target));
+  return targets;
+}
+cases.push([
+  "navigation-unread-search",
+  "navigation",
+  async (page, fixture, capture, width) => {
+    fixture.headerTargets = await headerTargets(page);
+    const badges = page.locator(".neutral-unread-badge:visible");
+    assert((await badges.count()) > 0);
+    for (const badge of await badges.all()) {
+      assert.equal((await styles(badge)).background, "rgb(244, 242, 239)");
+      assert.equal((await styles(badge)).color, "rgb(16, 17, 20)");
+      await expect(badge).toHaveText("3");
+    }
+    if (width >= 768) {
+      await page.getByTestId("search-button").click();
+      await page.getByTestId("search-input").fill("fixture");
+      await expect(page.getByText("No creators found", { exact: true })).toBeVisible();
+      const dropdown = page.locator(".neutral-search-results");
+      assert.equal((await styles(dropdown)).background, "rgb(16, 17, 20)");
+      assert.equal(
+        await dropdown.evaluate((element) => getComputedStyle(element).backdropFilter),
+        "none"
+      );
+      await headerTargets(page);
+      await capture("search-empty");
+      await page.getByRole("button", { name: "Close search", exact: true }).click();
+    }
+    await capture("unread");
+  },
+]);
+for (const kind of ["read", "mutation-success", "mutation-failure"]) {
+  cases.push([
+    `identity-late-${kind}`,
+    `identity-${kind}`,
+    async (page, fixture, capture) => {
+      const cards = page.getByTestId("post-card");
+      if (kind === "read") {
+        await expect.poll(() => fixture.delayed.length).toBe(2);
+      } else {
+        await expect
+          .poll(
+            () =>
+              fixture.requests.filter(
+                (request) => request.path === "/api/follow" && request.method === "GET"
+              ).length
+          )
+          .toBe(1);
+        await cards.first().getByRole("button", { name: "Follow creator for free" }).click();
+        await expect.poll(() => fixture.delayed.length).toBe(1);
+        await expect(cards.first().getByTestId("home-follow-btn")).toBeDisabled();
+      }
+      // Also prove keyed owner remount discards card-local optimistic like state.
+      await cards.first().getByRole("button", { name: "Unlike", exact: true }).click();
+      await expect(cards.first().getByRole("button", { name: "Like", exact: true })).toHaveText(
+        "6"
+      );
+      await page.evaluate(() => window.__homeSwitchUser("fixture-fan-b"));
+      await expect(cards.first().getByRole("button", { name: "Unlike", exact: true })).toHaveText(
+        "7"
+      );
+      await expect(cards.nth(1).getByRole("button", { name: "Unfollow creator" })).toBeEnabled();
+      await expect(
+        cards.first().getByRole("button", { name: "Follow creator for free" })
+      ).toBeEnabled();
+      await expect(page.getByText("Fresh B Creator", { exact: true })).toHaveCount(1);
+      await page.getByRole("button", { name: "Following", exact: true }).click();
+      await expect(cards).toHaveCount(1);
+      await expect(cards.first()).toContainText("Fixture locked post");
+      await Promise.all(fixture.delayed.splice(0).map((release) => release()));
+      await expect.poll(() => fixture.delivered).toBe(kind === "read" ? 2 : 1);
+      // Two rendering frames ensure any delivered response and React update has run.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      );
+      await expect(cards).toHaveCount(1);
+      await expect(cards.first()).toContainText("Fixture locked post");
+      await expect(page.getByText("Fresh B Creator", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Stale A Creator", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Following!", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Stale A mutation failure", { exact: true })).toHaveCount(0);
+      await capture("owner-b-after-late-a");
+    },
+  ]);
+}
 try {
   for (const width of [320, 375, 390, 430, 768, 1440])
     for (const [name, scenario, run] of cases) {
@@ -243,7 +341,20 @@ try {
         pageErrors: [],
         likeFails: false,
         followFails: false,
+        delayed: [],
+        delivered: 0,
       };
+      if (scenario === "identity-read") {
+        // Deliberately model a transport that still delivers after abort, so
+        // active/unmount guards are verified independently of fetch cancellation.
+        await page.addInitScript(() => {
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => {
+            const { signal: _signal, ...options } = init || {};
+            return originalFetch(input, options);
+          };
+        });
+      }
       page.on("pageerror", (error) => fixture.pageErrors.push(error.message));
       await context.route("**/*", async (route) => {
         const request = route.request(),
@@ -268,7 +379,33 @@ try {
           return route.fulfill({ contentType: "image/png", body: pixel });
         fixture.requests.push({ path: url.pathname, method: request.method() });
         if (url.pathname === "/api/follow") {
-          if (request.method() === "GET") return route.fulfill({ json: { followingIds: [] } });
+          if (request.method() === "GET") {
+            const ordinal = fixture.requests.filter(
+              (entry) => entry.path === "/api/follow" && entry.method === "GET"
+            ).length;
+            if (scenario === "identity-read" && ordinal === 1) {
+              await new Promise((resolve) => fixture.delayed.push(resolve));
+              await route.fulfill({ json: { followingIds: ["creator-free"] } });
+              fixture.delivered++;
+              return;
+            }
+            return route.fulfill({
+              json: {
+                followingIds:
+                  scenario.startsWith("identity-") && ordinal > 1 ? ["creator-locked"] : [],
+              },
+            });
+          }
+          if (scenario.startsWith("identity-mutation")) {
+            await new Promise((resolve) => fixture.delayed.push(resolve));
+            const success = scenario === "identity-mutation-success";
+            await route.fulfill({
+              status: success ? 200 : 503,
+              json: { success, following: true, error: "Stale A mutation failure" },
+            });
+            fixture.delivered++;
+            return;
+          }
           return route.fulfill({
             status: fixture.followFails ? 503 : 200,
             json: {
@@ -278,8 +415,29 @@ try {
             },
           });
         }
-        if (url.pathname === "/api/creators/suggested")
-          return route.fulfill({ json: { creators: [] } });
+        if (url.pathname === "/api/creators/suggested") {
+          const ordinal = fixture.requests.filter(
+            (entry) => entry.path === "/api/creators/suggested"
+          ).length;
+          if (scenario === "identity-read" && ordinal === 1) {
+            await new Promise((resolve) => fixture.delayed.push(resolve));
+            await route.fulfill({
+              json: { creators: [{ id: "stale-a", display_name: "Stale A Creator" }] },
+            });
+            fixture.delivered++;
+            return;
+          }
+          return route.fulfill({
+            json: {
+              creators:
+                scenario.startsWith("identity-") && ordinal > 1
+                  ? [{ id: "fresh-b", display_name: "Fresh B Creator" }]
+                  : [],
+            },
+          });
+        }
+        if (url.pathname === "/api/search")
+          return route.fulfill({ json: { success: true, creators: [] } });
         if (url.pathname === "/api/creator/creator-locked")
           return route.fulfill({ json: { creator: { external_links: [] } } });
         if (url.pathname.endsWith("/like"))
@@ -301,7 +459,12 @@ try {
       let result;
       try {
         await page.goto(`http://home-neutral.invalid/__qa?scenario=${scenario}`);
-        await expect(page.getByTestId("home-feed")).toBeVisible();
+        if (scenario === "navigation")
+          await expect(
+            page.getByText("Navigation fixture with unread notifications")
+          ).toBeVisible();
+        else await expect(page.getByTestId("home-feed")).toBeVisible();
+        await headerTargets(page);
         const shell = page.locator(".gfs-neutral").first();
         const computed = await styles(shell);
         assert.equal(computed.background, "rgb(0, 0, 0)");
@@ -310,15 +473,13 @@ try {
           const primary = await styles(page.getByTestId("post-unlock-trigger"));
           assert.equal(primary.background, "rgb(244, 242, 239)");
           assert.equal(primary.color, "rgb(16, 17, 20)");
-          const targets = await page
-            .locator(".home-layout button:visible")
-            .evaluateAll((buttons) =>
-              buttons.map((button) => ({
-                text: button.textContent,
-                w: button.getBoundingClientRect().width,
-                h: button.getBoundingClientRect().height,
-              }))
-            );
+          const targets = await page.locator(".home-layout button:visible").evaluateAll((buttons) =>
+            buttons.map((button) => ({
+              text: button.textContent,
+              w: button.getBoundingClientRect().width,
+              h: button.getBoundingClientRect().height,
+            }))
+          );
           for (const target of targets)
             assert(target.w >= 44 && target.h >= 44, JSON.stringify(target));
         }
@@ -339,6 +500,7 @@ try {
       await writeFile(path.join(evidence, `${width}-${name}.html`), await page.content());
       report.cases.push(result);
       await save();
+      for (const release of fixture.delayed.splice(0)) release();
       await context.close();
     }
   report.status = report.cases.every((test) => test.status === "PASS") ? "PASS" : "FAIL";

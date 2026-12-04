@@ -23,7 +23,7 @@ vi.mock("@/components/paywall-modal", () => ({ PaywallModal: () => null }));
 vi.mock("@/components/share-modal", () => ({ ShareModal: () => null }));
 vi.mock("@/lib/analytics", () => ({ Analytics: {} }));
 
-import { HomeFeedClient } from "@/app/home/components/HomeFeedClient";
+import { HomeFeedForOwner as HomeFeedClient } from "@/app/home/components/HomeFeedClient";
 import { HomeFeedUnavailable } from "@/app/home/components/HomeFeedUnavailable";
 
 beforeEach(() => {

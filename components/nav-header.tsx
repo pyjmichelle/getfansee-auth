@@ -299,7 +299,7 @@ export function NavHeader({
               </div>
               {/* data-testid matches QA gate selector for search modal */}
               {searchInput.length >= 2 && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 rounded-xl border border-white/8 bg-[#14141e]/96 backdrop-blur-xl shadow-2xl z-[var(--z-dropdown)] overflow-hidden">
+                <div className="neutral-search-results absolute top-full left-0 right-0 mt-1.5 rounded-xl border border-white/8 bg-[#14141e]/96 backdrop-blur-xl shadow-2xl z-[var(--z-dropdown)] overflow-hidden">
                   {isSearching && (
                     <p className="px-4 py-3 text-small text-text-muted">Searching…</p>
                   )}
@@ -426,7 +426,7 @@ export function NavHeader({
                   {notificationCount > 0 && (
                     <Badge
                       variant="purple"
-                      className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] flex items-center justify-center p-0 text-[10px] rounded-full bg-[var(--wine)] text-white border-none"
+                      className="neutral-unread-badge absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] flex items-center justify-center p-0 text-[10px] rounded-full bg-[var(--wine)] text-white border-none"
                     >
                       {notificationCount > 9 ? "9+" : notificationCount}
                     </Badge>
