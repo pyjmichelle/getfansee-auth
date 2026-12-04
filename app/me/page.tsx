@@ -52,24 +52,36 @@ export default function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [activeTab, setActiveTab] = useState("profile");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [savedCreators, setSavedCreators] = useState<
-    | {
-        id: string;
-        display_name: string | null;
-        avatar_url: string | null;
-        bio: string | null;
-        is_verified?: boolean;
-        is_founding_creator?: boolean;
-        category?: string | null;
-      }[]
-    | null
-  >(null);
-  const [savedError, setSavedError] = useState(false);
+  const [savedState, setSavedState] = useState<{
+    owner: string | null;
+    generation: number;
+    creators:
+      | {
+          id: string;
+          display_name: string | null;
+          avatar_url: string | null;
+          bio: string | null;
+          is_verified?: boolean;
+          is_founding_creator?: boolean;
+          category?: string | null;
+        }[]
+      | null;
+    error: boolean;
+  }>({ owner: null, generation: 0, creators: null, error: false });
+  const savedRequests = useRef({ owner: null as string | null, generation: 0 });
   const [savedReloadKey, setSavedReloadKey] = useState(0);
   useSkeletonMetric("me_page", isLoading);
 
   const authUserId = auth.user?.id;
   const writeOwner = auth.authenticated && authUserId ? authUserId : null;
+  // Hide the old owner's cache during render, before effects cancel their request.
+  if (savedRequests.current.owner !== writeOwner) {
+    savedRequests.current = { owner: writeOwner, generation: savedRequests.current.generation + 1 };
+  }
+  const savedStateIsCurrent =
+    savedState.owner === writeOwner && savedState.generation === savedRequests.current.generation;
+  const savedCreators = savedStateIsCurrent ? savedState.creators : null;
+  const savedError = savedStateIsCurrent && savedState.error;
   // Invalidate during the owner render, before passive effects or an old promise can run.
   profileWrites.current.syncOwner(writeOwner);
   useEffect(() => {
@@ -154,21 +166,45 @@ export default function ProfilePage() {
   // prevents the loading skeleton from hanging forever if the request never
   // settles (previously it could sit on a permanent grey skeleton).
   useEffect(() => {
-    if (activeTab !== "saved" || savedCreators !== null) return;
+    if (activeTab !== "saved" || savedCreators !== null || !writeOwner) return;
     let cancelled = false;
-    setSavedError(false);
-    fetch("/api/save/creator", { signal: AbortSignal.timeout(8000) })
+    const request = savedRequests.current;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const isCurrent = () => !cancelled && savedRequests.current === request;
+    setSavedState({
+      owner: writeOwner,
+      generation: request.generation,
+      creators: null,
+      error: false,
+    });
+    fetch("/api/save/creator", { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((json) => {
-        if (!cancelled) setSavedCreators(json?.creators ?? []);
+        if (isCurrent())
+          setSavedState({
+            owner: writeOwner,
+            generation: request.generation,
+            creators: json?.creators ?? [],
+            error: false,
+          });
       })
       .catch(() => {
-        if (!cancelled) setSavedError(true);
-      });
+        if (isCurrent())
+          setSavedState({
+            owner: writeOwner,
+            generation: request.generation,
+            creators: null,
+            error: true,
+          });
+      })
+      .finally(() => clearTimeout(timeout));
     return () => {
       cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
     };
-  }, [activeTab, savedCreators, savedReloadKey]);
+  }, [activeTab, savedCreators, savedReloadKey, writeOwner]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
@@ -553,8 +589,12 @@ export default function ProfilePage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        setSavedCreators(null);
-                        setSavedError(false);
+                        setSavedState({
+                          owner: writeOwner,
+                          generation: savedRequests.current.generation,
+                          creators: null,
+                          error: false,
+                        });
                         setSavedReloadKey((k) => k + 1);
                       }}
                     >
