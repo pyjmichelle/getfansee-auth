@@ -2,7 +2,7 @@
 
 # GetFanSee Design System — Noir Cabaret v5
 
-> **唯一真源。** 所有页面、组件、AI 生成代码均须遵守本文档。矛盾时以本文档为准。
+> **历史 v5 参考。** 下文只解释尚未迁移的旧页面。新版以原始 HTML、PRD 和 `docs/design/implementation-contract.md` 为依据；本文件不能覆盖它们。全站迁移清单见 `docs/planning/ui-rollout-2026-12-04.md`。
 > 废弃文档：`design-system/getfansee/MASTER.md`（蓝色系）、`docs/FIGMA_DESIGN_SPEC.md`（旧 OKLCH）、各 `docs/ui-*-complete.md` 历史报告。
 
 ---
