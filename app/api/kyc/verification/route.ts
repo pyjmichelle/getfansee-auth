@@ -1,24 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getUserVerification } from "@/lib/kyc-server";
-import { getCurrentUser } from "@/lib/auth-server";
+import { requireUser } from "@/lib/authz";
+import { getKycVerification } from "@/lib/kyc/kyc-service";
+import { kycError, kycJson } from "@/lib/kyc/http";
 
-/**
- * GET /api/kyc/verification
- * 获取当前用户的 KYC 验证状态
- */
-export async function GET(_request: NextRequest) {
+export async function GET() {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const verification = await getUserVerification(user.id);
-
-    return NextResponse.json({ verification });
-  } catch (err: unknown) {
-    console.error("[api] kyc verification GET error:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const { user } = await requireUser();
+    return kycJson({ verification: await getKycVerification(user.id) });
+  } catch (error) {
+    return kycError(error);
   }
 }

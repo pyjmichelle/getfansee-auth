@@ -1,173 +1,46 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/authz";
-import { getSupabaseAdminClient } from "@/lib/supabase-admin";
-import { jsonError } from "@/lib/http-errors";
+import { getKycVerificationsForAdmin } from "@/lib/kyc/kyc-service";
+import { kycError, kycJson } from "@/lib/kyc/http";
 
-/**
- * GET /api/admin/kyc
- * 获取待审核的 KYC 验证列表（仅限 admin）
- */
-export async function GET(_request: NextRequest) {
+export async function GET() {
   try {
     await requireAdmin();
-
-    const supabase = getSupabaseAdminClient();
-    const { data, error } = await supabase
-      .from("creator_verifications")
-      .select(
-        `
-        id,
-        user_id,
-        real_name,
-        birth_date,
-        country,
-        id_doc_urls,
-        status,
-        created_at,
-        kyc_provider,
-        kyc_session_id,
-        kyc_external_status,
-        kyc_started_at,
-        kyc_submitted_at,
-        kyc_decided_at,
-        kyc_age_verified,
-        kyc_last_error,
-        profiles!creator_verifications_user_id_fkey (
-          display_name,
-          avatar_url
-        )
-      `
-      )
-      .in("status", ["pending", "initiated", "in_progress", "submitted"])
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("[api/admin/kyc] GET error:", error);
-      return NextResponse.json({ error: "Failed to fetch verifications" }, { status: 500 });
-    }
-
-    type VerificationRow = {
-      id: string;
-      user_id: string;
-      real_name: string;
-      birth_date: string;
-      country: string;
-      id_doc_urls: string[];
-      status: string;
-      created_at: string;
-      kyc_provider?: string;
-      kyc_session_id?: string;
-      kyc_external_status?: string;
-      kyc_started_at?: string;
-      kyc_submitted_at?: string;
-      kyc_decided_at?: string;
-      kyc_age_verified?: boolean;
-      kyc_last_error?: string;
-      profiles?: { display_name?: string; avatar_url?: string } | null;
-    };
-
-    const verifications = ((data as VerificationRow[]) || []).map((v) => ({
-      id: v.id,
-      user_id: v.user_id,
-      real_name: v.real_name,
-      birth_date: v.birth_date,
-      country: v.country,
-      id_doc_urls: v.id_doc_urls,
-      status: v.status,
-      created_at: v.created_at,
-      kyc_provider: v.kyc_provider,
-      kyc_session_id: v.kyc_session_id,
-      kyc_external_status: v.kyc_external_status,
-      kyc_started_at: v.kyc_started_at,
-      kyc_submitted_at: v.kyc_submitted_at,
-      kyc_decided_at: v.kyc_decided_at,
-      kyc_age_verified: v.kyc_age_verified,
-      kyc_last_error: v.kyc_last_error,
-      user: v.profiles
-        ? { display_name: v.profiles.display_name, avatar_url: v.profiles.avatar_url }
-        : undefined,
-    }));
-
-    return NextResponse.json({ verifications });
+    return kycJson({
+      verifications: await getKycVerificationsForAdmin(),
+      manualReviewAvailable: false,
+    });
   } catch (error) {
-    return jsonError(error);
+    return kycError(error);
   }
 }
 
-/**
- * PATCH /api/admin/kyc
- * 审核 KYC 申请：批准或拒绝（仅限 admin）
- *
- * Body: { verificationId: string, approve: boolean, reason?: string }
- */
+const decisionSchema = z
+  .object({
+    verificationId: z.string().uuid(),
+    approve: z.boolean(),
+    reason: z.string().trim().min(1).max(1000).optional(),
+  })
+  .strict();
+
+/** Temporarily blocked until provider/age policy and atomic approval are implemented. */
 export async function PATCH(request: NextRequest) {
   try {
-    const { user } = await requireAdmin();
-
-    const body = await request.json();
-    const { verificationId, approve, reason } = body as {
-      verificationId: string;
-      approve: boolean;
-      reason?: string;
-    };
-
-    if (!verificationId || typeof approve !== "boolean") {
-      return NextResponse.json(
-        { error: "verificationId and approve are required" },
-        { status: 400 }
-      );
+    await requireAdmin();
+    const body: unknown = await request.json().catch(() => null);
+    if (!decisionSchema.safeParse(body).success) {
+      return kycJson({ error: "INVALID_KYC_DECISION", code: "INVALID_KYC_DECISION" }, 400);
     }
-
-    const supabase = getSupabaseAdminClient();
-
-    // Fetch user_id first so we can update both tables atomically in sequence.
-    // A separate SELECT before the UPDATE is safe here: the verification row
-    // is only modified by admin actions, so there is no meaningful TOCTOU risk.
-    const { data: verification, error: fetchError } = await supabase
-      .from("creator_verifications")
-      .select("user_id")
-      .eq("id", verificationId)
-      .single();
-
-    if (fetchError || !verification) {
-      console.error("[api/admin/kyc] PATCH fetch verification error:", fetchError);
-      return NextResponse.json({ error: "Verification not found" }, { status: 404 });
-    }
-
-    const { error: updateVerifError } = await supabase
-      .from("creator_verifications")
-      .update({
-        status: approve ? "approved" : "rejected",
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        rejection_reason: approve ? null : reason || null,
-      })
-      .eq("id", verificationId);
-
-    if (updateVerifError) {
-      console.error("[api/admin/kyc] PATCH update verification error:", updateVerifError);
-      return NextResponse.json({ error: "Failed to update verification" }, { status: 500 });
-    }
-
-    // Sync profiles.age_verified on approval — user_id already known, no extra SELECT
-    if (approve) {
-      const { error: updateProfileError } = await supabase
-        .from("profiles")
-        .update({ age_verified: true })
-        .eq("id", verification.user_id);
-
-      if (updateProfileError) {
-        console.error(
-          "[api/admin/kyc] PATCH update profile age_verified error:",
-          updateProfileError
-        );
-        // Verification status was already updated; log the inconsistency but don't
-        // return 500 (the KYC status is the source of truth; age_verified is derived).
-      }
-    }
-
-    return NextResponse.json({ success: true });
+    return kycJson(
+      {
+        error: "KYC_MANUAL_REVIEW_UNAVAILABLE",
+        code: "KYC_MANUAL_REVIEW_UNAVAILABLE",
+        message: "Manual identity verification review is temporarily unavailable.",
+      },
+      409
+    );
   } catch (error) {
-    return jsonError(error);
+    return kycError(error);
   }
 }

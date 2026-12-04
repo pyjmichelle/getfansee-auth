@@ -4,44 +4,19 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Check, X, Calendar, Globe, FileText } from "@/lib/icons";
+import { Check, X, Calendar } from "@/lib/icons";
 import { KycStatusBadge } from "@/components/kyc/kyc-status-badge";
 import type { KycStatus } from "@/lib/kyc/kyc-status";
 import { useAuth } from "@/contexts/auth-context";
 import { format } from "date-fns";
-import { toast } from "sonner";
-import { Analytics } from "@/lib/analytics";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { DEFAULT_AVATAR_FAN } from "@/lib/image-fallbacks";
 
 interface Verification {
   id: string;
   user_id: string;
-  real_name: string;
-  birth_date: string;
-  country: string;
-  id_doc_urls: string[];
   status: string;
   created_at: string;
   kyc_provider?: string;
-  kyc_session_id?: string;
-  kyc_external_status?: string;
-  kyc_started_at?: string;
-  kyc_submitted_at?: string;
-  kyc_decided_at?: string;
-  kyc_age_verified?: boolean;
-  kyc_last_error?: string;
   user?: {
     display_name?: string;
     avatar_url?: string;
@@ -53,82 +28,57 @@ export default function CreatorVerificationsPage() {
   const auth = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [verifications, setVerifications] = useState<Verification[]>([]);
-  const [reviewingId, setReviewingId] = useState<string | null>(null);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [isReviewing, setIsReviewing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const userId = auth.authenticated ? (auth.user?.id ?? null) : null;
+  const role = auth.profile?.role;
+  const adminId = role === "admin" ? userId : null;
 
   useEffect(() => {
+    if (!userId) {
+      router.push("/auth");
+      return;
+    }
+    if (role && role !== "admin") {
+      router.push("/home");
+      return;
+    }
+    if (!adminId) return;
+
+    const controller = new AbortController();
     const loadData = async () => {
       try {
         setIsLoading(true);
-
-        if (!auth.authenticated || !auth.user) {
-          router.push("/auth");
-          return;
-        }
-
-        if (auth.profile) {
-          if (auth.profile.role !== "admin") {
-            router.push("/home");
-            return;
-          }
-        }
-
-        // 加载待审核列表（通过安全的 API Route）
-        const res = await fetch("/api/admin/kyc");
-        if (res.ok) {
-          const data = await res.json();
-          setVerifications(data.verifications || []);
-        }
-      } catch (err) {
-        console.error("[admin-verifications] loadData error:", err);
+        setLoadError(false);
+        setVerifications([]);
+        const res = await fetch("/api/admin/kyc", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error("Failed to load verifications");
+        const data = await res.json();
+        if (!Array.isArray(data?.verifications)) throw new Error("Invalid verification response");
+        if (controller.signal.aborted) return;
+        setVerifications(data.verifications);
+      } catch {
+        if (controller.signal.aborted) return;
+        setLoadError(true);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadedFor(adminId);
+          setIsLoading(false);
+        }
       }
     };
 
     loadData();
-  }, [router, auth.authenticated, auth.user, auth.profile]);
+    return () => controller.abort();
+  }, [router, userId, role, adminId, retry]);
 
-  const handleReview = async (verificationId: string, approve: boolean) => {
-    try {
-      setIsReviewing(true);
+  if (!adminId) return null;
 
-      const response = await fetch("/api/admin/kyc", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          verificationId,
-          approve,
-          reason: approve ? undefined : rejectionReason.trim() || undefined,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        Analytics.adminKycReviewed(verificationId, approve ? "approved" : "rejected");
-        toast.success(approve ? "Verification approved" : "Verification rejected");
-        // 重新加载列表（通过安全的 API Route）
-        const res = await fetch("/api/admin/kyc");
-        if (res.ok) {
-          const data = await res.json();
-          setVerifications(data.verifications || []);
-        }
-        setReviewingId(null);
-        setRejectionReason("");
-      } else {
-        toast.error("Action failed. Please try again");
-      }
-    } catch (err) {
-      console.error("[admin-verifications] review error:", err);
-      toast.error("Action failed. Please try again");
-    } finally {
-      setIsReviewing(false);
-    }
-  };
-
-  if (isLoading) {
+  if (isLoading || loadedFor !== adminId) {
     return (
       <div className="animate-pulse space-y-4 max-w-4xl">
         {[1, 2, 3].map((i) => (
@@ -142,24 +92,26 @@ export default function CreatorVerificationsPage() {
     <div className="max-w-4xl">
       <div className="mb-8">
         <h1 className="text-h1 text-text-primary mb-2">Creator Verifications</h1>
-        <p className="text-text-tertiary">Review and approve creator identity verifications</p>
+        <p className="text-text-tertiary">
+          Manual approval and rejection are temporarily unavailable. Existing applications remain
+          visible.
+        </p>
       </div>
       <div className="bento-grid mb-6">
         <div className="bento-2x1 card-block p-5">
           <p className="text-small text-text-tertiary">Pending</p>
-          <p className="text-h2 text-wine-text">{verifications.length}</p>
-        </div>
-        <div className="card-block p-5">
-          <p className="text-small text-text-tertiary">Approved</p>
-          <p className="text-h2 text-success">0</p>
-        </div>
-        <div className="card-block p-5">
-          <p className="text-small text-text-tertiary">Rejected</p>
-          <p className="text-h2 text-error">0</p>
+          <p className="text-h2 text-wine-text">
+            {loadError ? "Unavailable" : verifications.length}
+          </p>
         </div>
       </div>
 
-      {verifications.length === 0 ? (
+      {loadError ? (
+        <div role="alert" className="text-error">
+          <p>Verification records are temporarily unavailable.</p>
+          <Button onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+        </div>
+      ) : verifications.length === 0 ? (
         <div className="card-block p-12 text-center">
           <p className="text-text-tertiary">No pending verifications</p>
         </div>
@@ -186,20 +138,6 @@ export default function CreatorVerificationsPage() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     <div className="flex items-center gap-2 text-small text-text-tertiary">
-                      <FileText className="w-4 h-4" />
-                      <span>Name: {verification.real_name}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-small text-text-tertiary">
-                      <Calendar className="w-4 h-4" />
-                      <span>
-                        Birth Date: {format(new Date(verification.birth_date), "MMM d, yyyy")}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-small text-text-tertiary">
-                      <Globe className="w-4 h-4" />
-                      <span>Country: {verification.country}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-small text-text-tertiary">
                       <Calendar className="w-4 h-4" />
                       <span>
                         Submitted: {format(new Date(verification.created_at), "MMM d, yyyy")}
@@ -207,89 +145,19 @@ export default function CreatorVerificationsPage() {
                     </div>
                   </div>
 
-                  {/* ID Documents (legacy manual uploads) */}
-                  {verification.id_doc_urls &&
-                    verification.id_doc_urls.length > 0 &&
-                    verification.id_doc_urls[0] !== "" && (
-                      <div className="mb-4">
-                        <Label className="text-small text-text-tertiary mb-2 block">
-                          ID Documents:
-                        </Label>
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                          {verification.id_doc_urls.map((url, index) => (
-                            <a
-                              key={index}
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="relative aspect-video bg-surface-raised rounded-xl overflow-hidden hover:opacity-80 transition-opacity"
-                            >
-                              <img
-                                src={url}
-                                alt={`ID Document ${index + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                  {/* Didit KYC Metadata */}
-                  {verification.kyc_provider === "didit" && (
-                    <div className="mb-4 p-3 bg-surface-raised rounded-xl">
-                      <Label className="text-small text-text-tertiary mb-2 block">
-                        Didit Verification
-                      </Label>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-small">
-                        {verification.kyc_session_id && (
-                          <div className="text-text-tertiary">
-                            <span className="text-text-secondary">Session:</span>{" "}
-                            <code className="text-tiny bg-surface-base px-1 py-0.5 rounded">
-                              {verification.kyc_session_id.slice(0, 12)}...
-                            </code>
-                          </div>
-                        )}
-                        {verification.kyc_external_status && (
-                          <div className="text-text-tertiary">
-                            <span className="text-text-secondary">External Status:</span>{" "}
-                            {verification.kyc_external_status}
-                          </div>
-                        )}
-                        {verification.kyc_started_at && (
-                          <div className="text-text-tertiary">
-                            <span className="text-text-secondary">Started:</span>{" "}
-                            {format(new Date(verification.kyc_started_at), "MMM d, yyyy HH:mm")}
-                          </div>
-                        )}
-                        {verification.kyc_decided_at && (
-                          <div className="text-text-tertiary">
-                            <span className="text-text-secondary">Decided:</span>{" "}
-                            {format(new Date(verification.kyc_decided_at), "MMM d, yyyy HH:mm")}
-                          </div>
-                        )}
-                        {verification.kyc_last_error && (
-                          <div className="text-error text-tiny col-span-2">
-                            Error: {verification.kyc_last_error}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Actions */}
                   <div className="flex gap-3 pt-4 border-t border-border-base">
                     <Button
-                      onClick={() => handleReview(verification.id, true)}
-                      disabled={isReviewing}
+                      disabled
+                      title="Manual review is temporarily unavailable"
                       className="flex-1 rounded-xl"
                     >
                       <Check className="w-4 h-4 mr-2" />
                       Approve
                     </Button>
                     <Button
-                      onClick={() => setReviewingId(verification.id)}
-                      disabled={isReviewing}
+                      disabled
+                      title="Manual review is temporarily unavailable"
                       variant="outline"
                       className="flex-1 border-error text-error hover:bg-error/10 rounded-xl"
                     >
@@ -303,45 +171,6 @@ export default function CreatorVerificationsPage() {
           ))}
         </div>
       )}
-
-      {/* Rejection Dialog */}
-      <AlertDialog
-        open={reviewingId !== null}
-        onOpenChange={(open) => !open && setReviewingId(null)}
-      >
-        <AlertDialogContent className="bg-surface-base border-border-base rounded-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-text-primary">Reject Verification</AlertDialogTitle>
-            <AlertDialogDescription className="text-text-tertiary">
-              Please provide a reason for rejection (optional but recommended).
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="rejection_reason">Rejection Reason</Label>
-              <Textarea
-                id="rejection_reason"
-                value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
-                placeholder="e.g., ID photos are unclear, information doesn't match, etc."
-                className="bg-surface-base border-border-base rounded-xl"
-                rows={4}
-              />
-            </div>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="border-border-base bg-surface-base hover:bg-surface-raised rounded-xl">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => reviewingId && handleReview(reviewingId, false)}
-              className="bg-error hover:bg-error/90 rounded-xl"
-            >
-              Reject
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
