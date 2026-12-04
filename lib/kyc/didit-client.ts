@@ -100,8 +100,7 @@ export async function createDiditSession(
   });
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => "Unknown error");
-    logger.error("[didit-client] Failed to create session", new Error(errorText), {
+    logger.error("[didit-client] Failed to create session", new Error("Didit request failed"), {
       status: response.status.toString(),
       vendorData: params.vendorData,
     });
@@ -140,11 +139,14 @@ export async function getDiditSessionDecision(
     if (response.status === 404) {
       return null;
     }
-    const errorText = await response.text().catch(() => "Unknown error");
-    logger.error("[didit-client] Failed to get session decision", new Error(errorText), {
-      sessionId,
-      status: response.status.toString(),
-    });
+    logger.error(
+      "[didit-client] Failed to get session decision",
+      new Error("Didit request failed"),
+      {
+        sessionId,
+        status: response.status.toString(),
+      }
+    );
     throw new Error(`Didit API error (${response.status}): Failed to retrieve session decision`);
   }
 

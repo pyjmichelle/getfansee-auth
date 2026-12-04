@@ -73,9 +73,10 @@ export async function getKycStatus(userId: string): Promise<KycStatusResponse> {
       .from("kyc_sessions")
       .select("verification_url")
       .eq("external_session_id", verification.kyc_session_id)
+      .eq("user_id", userId)
       .single();
-    if (sessionError) throw new Error("Failed to read KYC session");
-    verificationUrl = session?.verification_url ?? null;
+    if (sessionError || !session?.verification_url) throw new Error("Failed to read KYC session");
+    verificationUrl = session.verification_url;
   }
 
   return {
@@ -124,6 +125,7 @@ export async function createOrResumeSession(
       .from("kyc_sessions")
       .select("external_session_id, verification_url, session_token")
       .eq("external_session_id", verification.kyc_session_id)
+      .eq("user_id", userId)
       .single();
 
     if (existingSessionError) throw new Error("Failed to read existing KYC session");
