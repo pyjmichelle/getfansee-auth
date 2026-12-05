@@ -25,8 +25,8 @@ import {
 export type VendorAssuranceMethod = Extract<AssuranceMethod, "age_estimation" | "document">;
 
 /**
- * Prefix on Didit's `vendor_data` that tells the shared webhook this session is
- * a fan age check, not a creator KYC run. The suffix is our evidence row id.
+ * Correlation metadata sent to Didit. The suffix is our evidence row id;
+ * webhook routing always uses the persisted provider session binding.
  */
 export const AGE_VENDOR_DATA_PREFIX = "age:";
 
@@ -449,18 +449,39 @@ export async function finaliseVendorAgeCheck(
  * so a visitor whose decision lands after they close the tab is still recorded.
  */
 export async function applyVendorAgeDecision(
-  vendorData: string,
+  binding: { checkId: string; sessionId: string; provider: "didit" },
   status: string
 ): Promise<{ handled: boolean }> {
-  if (!vendorData.startsWith(AGE_VENDOR_DATA_PREFIX)) return { handled: false };
-
-  const checkId = vendorData.slice(AGE_VENDOR_DATA_PREFIX.length);
+  const admin = getSupabaseAdminClient();
+  const query = () =>
+    admin
+      .from("age_assurance_checks")
+      .select("id, status")
+      .eq("id", binding.checkId)
+      .eq("provider_session_id", binding.sessionId)
+      .eq("provider", binding.provider);
+  const { data: row, error: readError } = await query().maybeSingle();
+  if (readError || !row || row.id !== binding.checkId) return { handled: false };
   const outcome = interpretDiditAgeStatus(status);
-  if (outcome === "pending") return { handled: true };
+  if (outcome === "pending" || row.status === "passed" || row.status === "failed")
+    return { handled: true };
 
-  const row = await getAgeCheck(checkId);
-  if (!row || row.status === "passed" || row.status === "failed") return { handled: true };
-
-  await resolveAssuranceCheck({ checkId, passed: outcome === "passed" });
-  return { handled: true };
+  const now = new Date();
+  const passed = outcome === "passed";
+  const { data, error } = await admin
+    .from("age_assurance_checks")
+    .update({
+      status: passed ? "passed" : "failed",
+      verified_at: passed ? now.toISOString() : null,
+      expires_at: passed
+        ? new Date(now.getTime() + AGE_ASSURANCE_TTL_HOURS * 60 * 60 * 1000).toISOString()
+        : null,
+      updated_at: now.toISOString(),
+    })
+    .eq("id", binding.checkId)
+    .eq("provider_session_id", binding.sessionId)
+    .eq("provider", binding.provider)
+    .eq("status", "pending")
+    .select("id");
+  return { handled: !error && data?.length === 1 };
 }

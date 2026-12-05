@@ -13,8 +13,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { processWebhookEvent } from "@/lib/kyc/kyc-service";
-import { applyVendorAgeDecision, AGE_VENDOR_DATA_PREFIX } from "@/lib/compliance/age-assurance";
+import { processWebhookEvent, resolveDiditWebhookBinding } from "@/lib/kyc/kyc-service";
+import { applyVendorAgeDecision } from "@/lib/compliance/age-assurance";
 import type { DiditWebhookPayload } from "@/lib/kyc/didit-mapper";
 
 // ─── Signature Verification ──────────────────────────────
@@ -134,6 +134,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
     }
 
+    // Runtime validation precedes signature helpers and all database access.
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      typeof body.session_id !== "string" ||
+      !body.session_id.trim() ||
+      typeof body.status !== "string" ||
+      !body.status.trim() ||
+      typeof body.webhook_type !== "string" ||
+      !body.webhook_type.trim()
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Invalid webhook payload" },
+        { status: 400 }
+      );
+    }
+
     // Verify signature
     if (!webhookSecret) {
       if (process.env.NODE_ENV === "production") {
@@ -171,20 +189,32 @@ export async function POST(request: NextRequest) {
       sessionId: body.session_id,
       status: body.status,
       webhookType: body.webhook_type,
-      vendorData: body.vendor_data,
     });
 
-    // Fan age assurance and creator KYC share one Didit account and therefore
-    // one webhook endpoint. They are told apart by the vendor_data prefix —
-    // routing an age check through processWebhookEvent would try to update a
-    // creator KYC record that does not exist.
-    if (body.vendor_data?.startsWith(AGE_VENDOR_DATA_PREFIX)) {
-      await applyVendorAgeDecision(body.vendor_data, body.status);
+    // Signature variants do not all cover vendor_data. Only persisted session
+    // bindings may select the workflow or its subject.
+    const binding = await resolveDiditWebhookBinding(body.session_id);
+    if (binding.kind === "age") {
+      const result = await applyVendorAgeDecision(binding, body.status);
+      if (!result.handled) {
+        return NextResponse.json(
+          { success: false, error: "Failed to process event" },
+          { status: 503 }
+        );
+      }
       return NextResponse.json({ success: true, message: "Age assurance event processed" });
     }
 
     // Process the event
     const result = await processWebhookEvent(body);
+
+    if (result.skipped) {
+      return NextResponse.json({
+        success: true,
+        message: "Superseded session skipped",
+        skipped: result.skipped,
+      });
+    }
 
     if (result.isDuplicate) {
       return NextResponse.json({
@@ -197,14 +227,17 @@ export async function POST(request: NextRequest) {
     if (!result.processed) {
       return NextResponse.json(
         { success: false, error: "Failed to process event" },
-        { status: 500 }
+        { status: 503 }
       );
     }
 
     return NextResponse.json({ success: true, message: "Event processed" });
   } catch (err: unknown) {
     logger.error("[webhook/didit] Unhandled error", err);
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: "Webhook processing unavailable" },
+      { status: 503 }
+    );
   }
 }
 

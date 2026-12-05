@@ -231,45 +231,41 @@ export async function createOrResumeSession(
  */
 export async function processWebhookEvent(
   payload: DiditWebhookPayload
-): Promise<{ processed: boolean; isDuplicate: boolean }> {
+): Promise<{ processed: boolean; isDuplicate: boolean; skipped?: "superseded_session" }> {
   const supabase = getSupabaseAdminClient();
   const externalSessionId = payload.session_id;
   const eventId =
     payload.event_id ?? `${externalSessionId}-${payload.status}-${payload.timestamp ?? Date.now()}`;
 
-  // 1. Idempotency check via webhook_events
+  // Resolve and validate ownership before recording deduplication. Unknown or
+  // stale sessions must never consume an event intended for a current session.
+  const binding = await resolveDiditWebhookBinding(externalSessionId);
+  if (binding.kind !== "kyc") return { processed: false, isDuplicate: false };
+  const userId = binding.userId;
+  const { data: verification, error: verificationError } = await supabase
+    .from("creator_verifications")
+    .select("user_id, status, kyc_session_id")
+    .eq("user_id", userId)
+    .single();
+  if (verificationError || !verification || verification.user_id !== userId) {
+    return { processed: false, isDuplicate: false };
+  }
+  if (verification.kyc_session_id !== externalSessionId) {
+    return { processed: true, isDuplicate: false, skipped: "superseded_session" };
+  }
+  const currentStatus = parseStoredKycStatus(verification.status);
+  const newInternalStatus = mapDiditStatus(payload.status);
+
+  // This remains a non-transactional dedupe marker; binding checks above do not
+  // solve the separate multi-table atomicity/retry problem.
   const { error: dedupeError } = await supabase.from("webhook_events").insert({
     provider: "didit",
     event_id: eventId,
     payload_hash: simpleHash(JSON.stringify(payload)),
     status: "processed",
   });
-
-  if (dedupeError?.code === "23505") {
-    logger.info("[kyc-service] Duplicate webhook event", { eventId });
-    return { processed: true, isDuplicate: true };
-  }
-
-  // 2. Look up session to find user
-  const userId = payload.vendor_data ?? (await resolveUserFromSession(externalSessionId));
-  if (!userId) {
-    logger.warn("[kyc-service] Cannot resolve user for session", {
-      sessionId: externalSessionId,
-    });
-    return { processed: false, isDuplicate: false };
-  }
-
-  // 3. Map external status
-  const newInternalStatus = mapDiditStatus(payload.status);
-
-  // 4. Get current status
-  const { data: verification } = await supabase
-    .from("creator_verifications")
-    .select("status")
-    .eq("user_id", userId)
-    .single();
-
-  const currentStatus = (verification?.status as KycStatus) ?? KYC_STATUS.NOT_STARTED;
+  if (dedupeError?.code === "23505") return { processed: true, isDuplicate: true };
+  if (dedupeError) return { processed: false, isDuplicate: false };
 
   // 5. Check if transition is valid
   if (!shouldTransition(currentStatus, newInternalStatus)) {
@@ -307,20 +303,27 @@ export async function processWebhookEvent(
   }
 
   // 7. Update creator_verifications
-  const { error: updateError } = await supabase
+  const { data: updatedVerification, error: updateError } = await supabase
     .from("creator_verifications")
     .update(updateData)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .eq("kyc_session_id", externalSessionId)
+    .select("user_id");
 
-  if (updateError) {
-    logger.error("[kyc-service] Failed to update creator_verifications", updateError, { userId });
+  if (updateError || updatedVerification?.length !== 1) {
+    return { processed: false, isDuplicate: false };
   }
 
   // 8. Update kyc_sessions
-  await supabase
+  const { data: updatedSession, error: sessionUpdateError } = await supabase
     .from("kyc_sessions")
     .update({ status: newInternalStatus })
-    .eq("external_session_id", externalSessionId);
+    .eq("external_session_id", externalSessionId)
+    .eq("user_id", userId)
+    .select("user_id");
+  if (sessionUpdateError || updatedSession?.length !== 1) {
+    return { processed: false, isDuplicate: false };
+  }
 
   // 9. If approved: activate creator role + age_verified + is_verified badge
   if (newInternalStatus === KYC_STATUS.APPROVED) {
@@ -456,14 +459,35 @@ export async function getKycVerification(userId: string) {
 
 // ─── Helpers ─────────────────────────────────────────────
 
-async function resolveUserFromSession(externalSessionId: string): Promise<string | null> {
+export type DiditWebhookBinding =
+  | { kind: "kyc"; userId: string; sessionId: string }
+  | { kind: "age"; checkId: string; sessionId: string; provider: "didit" };
+
+/** No vendor metadata participates in routing or ownership. */
+export async function resolveDiditWebhookBinding(sessionId: string): Promise<DiditWebhookBinding> {
   const supabase = getSupabaseAdminClient();
-  const { data } = await supabase
+  const { data: session, error: sessionError } = await supabase
     .from("kyc_sessions")
-    .select("user_id")
-    .eq("external_session_id", externalSessionId)
-    .single();
-  return data?.user_id ?? null;
+    .select("user_id, external_session_id")
+    .eq("external_session_id", sessionId)
+    .maybeSingle();
+  const { data: check, error: checkError } = await supabase
+    .from("age_assurance_checks")
+    .select("id, provider_session_id, provider")
+    .eq("provider_session_id", sessionId)
+    .eq("provider", "didit")
+    .maybeSingle();
+  if (sessionError || checkError || Boolean(session) === Boolean(check)) {
+    throw new Error("Didit session binding unavailable");
+  }
+  if (session) {
+    if (!session.user_id || session.external_session_id !== sessionId)
+      throw new Error("Invalid KYC session binding");
+    return { kind: "kyc", userId: session.user_id, sessionId };
+  }
+  if (!check?.id || check.provider_session_id !== sessionId || check.provider !== "didit")
+    throw new Error("Invalid age session binding");
+  return { kind: "age", checkId: check.id, sessionId, provider: "didit" };
 }
 
 async function recordKycEvent(
