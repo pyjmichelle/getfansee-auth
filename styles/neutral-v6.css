@@ -302,3 +302,19 @@
   backdrop-filter: none;
   box-shadow: none;
 }
+
+/* Portal controls inherit these targets only after explicit neutral opt-in. */
+.gfs-neutral :is(button, [data-slot="button"]) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.gfs-neutral[data-slot="sheet-content"] nav a {
+  min-height: 44px;
+}
+.gfs-neutral .neutral-account-balance {
+  background: #1b1d21;
+  color: #f4f2ef;
+}
+.gfs-neutral .neutral-account-balance :is(p, a) {
+  color: #f4f2ef;
+}

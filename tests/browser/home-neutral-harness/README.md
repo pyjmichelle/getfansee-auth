@@ -35,3 +35,10 @@ ignores AbortSignal to test the active guard even when cancellation cannot stop
 delivery. This does not claim an already submitted mutation was undone.
 
 Total: 42 component cases; real service acceptance remains outside this fixture.
+
+The same 42 cases now assert Share/Paywall/side-menu Close targets, side-menu
+links, account menu items and Account Add are at least 44×44. Account balance
+text/background use actual computed colors and must meet 4.5:1 contrast, with no
+gradient. Snapshots wait for finite animations, fonts and naturally expiring
+toasts; no UI is hidden or forced opaque for screenshots. Tip remains disabled
+in this Alpha fixture, so its Cancel target is NOTRUN rather than accepted.
