@@ -42,3 +42,10 @@ text/background use actual computed colors and must meet 4.5:1 contrast, with no
 gradient. Snapshots wait for finite animations, fonts and naturally expiring
 toasts; no UI is hidden or forced opaque for screenshots. Tip remains disabled
 in this Alpha fixture, so its Cancel target is NOTRUN rather than accepted.
+
+Target measurements wait for finite animations before reading bounding boxes,
+including ancestor portal zoom transitions. Built-in Close controls are selected
+by their sheet-close/dialog-close data slots, with exactly one required for each
+visible portal. Other visible controls named Close (including Maybe later) are
+also measured, while actual dismissal clicks explicitly target the built-in
+control. The 44px threshold and all 42 cases remain unchanged.
