@@ -1,5 +1,11 @@
 # Sprint Plan – Current
 
+## Current checkpoint 2026-12-05
+
+Neutral Home/Me and safe KYC read candidate `61af08c1f3db3220d7f55d2a12957407b82d14d3`: [batch evidence and separate Fan/Creator/UI/Security audits](../reports/neutral-ui-kyc-2026-12-05.md). Full units 777 PASS / 14 SKIP, check-all, default build and 13 existing page browser regressions executed at unchanged product baseline `476f50d490030f5b62514fa6e7826bfb3aed1e7e`. Candidate Home42/Me26 rerun is BLOCKED at Chromium launch (EPERM), 0 cases; historical baseline fixture failures remain FAIL. No new database migration. Manual KYC decisions deliberately return 409 without writes. Global KYC webhook P0, real service bindings and remaining full-site UI/business/legal work still block the non-payment MVP. Current [35-screen/59-route inventory](ui-rollout-2026-12-04.md) remains the active scope, not merely two happy paths.
+
+Next: complete permitted browser execution; in parallel repair KYC transaction/session/authority boundaries, then real isolated Fan/Creator verification and continued full-site UI migration. Production migration, payment activation, merge and deployment remain unauthorized.
+
 ## Current checkpoint 2026-12-03
 
 Latest report-moderation candidate: `11dab11737833bcec855f357f2e95df2af785709`, [batch report](../reports/report-moderation-2026-12-03.md). Atomic target/report/audit persistence, safe source reads, client boundaries and admin recovery are integrated. Independent QA/Security/UI pass their local scopes; Fan and Creator have separate reports. Final SQL64/full-schema pass; full unit710/14skip and default build/browser10 evidence are mapped from unchanged app sources with original SHAs preserved. The earlier build EPERM is resolved for the actual verification command, not hidden by a different bundler. Reviewed report SQL was subsequently applied only to the confirmed isolated staging project as `20261203091738`, and its catalog checks pass; service-role binding and real dual-account/operations verification remain blockers. Full non-payment MVP is not launch-approved.
