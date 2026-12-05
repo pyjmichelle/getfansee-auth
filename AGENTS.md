@@ -153,3 +153,7 @@ Product SHA `fce6584fc4eeb797dc117cd735079194e0f7ec70` implements private media 
 ## Neutral UI / KYC read checkpoint 2026-12-05
 
 Candidate `61af08c1f3db3220d7f55d2a12957407b82d14d3` adds neutral Home/Me and safe nine-state KYC reads, with manual decisions explicitly unavailable (409, no writes). See [current scoped results and separate independent audits](docs/reports/neutral-ui-kyc-2026-12-05.md). Baseline unit777/14skip, check-all, default build and existing-page browser13 pass on unchanged product; new Home42/Me26 browser execution is BLOCKED at Chromium launch, not passed. Existing KYC webhook transaction/session/authority P0 and real integration remain open. Do not infer full35-screen or MVP completion. Follow the full route inventory and fix backend P0; no new migration is included in this checkpoint.
+
+## Backend session/privacy increment 2026-12-05
+
+Product `c0bda7f3b0f8b9067eaee5ac70c85910ed3db770` adds local-session webhook routing and an un-applied timestamped KYC-private/founding guard patch. [Latest evidence](docs/reports/kyc-binding-2026-12-05.md) supersedes older check totals: root unit805PASS/14SKIP and check-all PASS; independentKYC95/SQL75 local checks PASS. Default build remains BLOCKED at sandbox EPERM and candidate browsers NOT RUN. Do not silently reuse the old product build for this changed backend. Full transaction/receipt/authority and age callback P0 remain; no new remote migration or launch authorization.

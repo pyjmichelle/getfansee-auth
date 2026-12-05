@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Backend increment checkpoint 2026-12-05
+
+Product `c0bda7f3b0f8b9067eaee5ac70c85910ed3db770` implements local Didit session routing, conditional owner/session updates, and a new un-applied private-KYC/founding permission migration. [Actual checks and separate Fan/Creator/Security/UI audits](../reports/kyc-binding-2026-12-05.md): full unit805PASS/14SKIP, check-all PASS, independentKYC95 and SQL75 PASS. Default build actually failed at sandbox local-port EPERM (BLOCKED); current browser suite NOT RUN. No new remote migration. Early processed markers, transaction/TOCTOU, receipt identity, age callback concurrency, automatic eligibility and real integration remain release blockers. Freeze this candidate for the missing permitted build/browser gate rather than accumulating unverified product changes.
+
 ## Current checkpoint 2026-12-05
 
 Neutral Home/Me and safe KYC read candidate `61af08c1f3db3220d7f55d2a12957407b82d14d3`: [batch evidence and separate Fan/Creator/UI/Security audits](../reports/neutral-ui-kyc-2026-12-05.md). Full units 777 PASS / 14 SKIP, check-all, default build and 13 existing page browser regressions executed at unchanged product baseline `476f50d490030f5b62514fa6e7826bfb3aed1e7e`. Candidate Home42/Me26 rerun is BLOCKED at Chromium launch (EPERM), 0 cases; historical baseline fixture failures remain FAIL. No new database migration. Manual KYC decisions deliberately return 409 without writes. Global KYC webhook P0, real service bindings and remaining full-site UI/business/legal work still block the non-payment MVP. Current [35-screen/59-route inventory](ui-rollout-2026-12-04.md) remains the active scope, not merely two happy paths.
