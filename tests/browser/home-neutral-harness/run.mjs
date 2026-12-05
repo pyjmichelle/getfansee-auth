@@ -129,16 +129,45 @@ const styles = (locator) =>
       height: r.height,
     };
   });
+async function settleAnimations(scope) {
+  await scope.evaluate(async () => {
+    await document.fonts.ready;
+    for (let pass = 0; pass < 3; pass++) {
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter(
+            (animation) =>
+              animation.playState === "running" &&
+              animation.effect?.getTiming().iterations !== Infinity
+          )
+          .map((animation) => animation.finished.catch(() => {}))
+      );
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+  });
+}
+function builtInClose(dialog) {
+  return dialog.locator('[data-slot="sheet-close"]:visible, [data-slot="dialog-close"]:visible');
+}
 async function target44(locator) {
+  await expect(locator).toBeVisible();
+  await settleAnimations(locator);
   const box = await locator.boundingBox();
   assert(box, "Visible target needs a bounding box");
   assert(box.width >= 44 && box.height >= 44, JSON.stringify(box));
   return box;
 }
 async function closeTarget(dialog) {
-  const close = dialog.getByRole("button", { name: "Close", exact: true });
-  await expect(close).toBeVisible();
-  return target44(close);
+  const close = builtInClose(dialog);
+  await expect(close).toHaveCount(1);
+  const box = await target44(close);
+  // Paywall also exposes a separate "Maybe later" button named Close.
+  // Measure every visible Close control, but click only the built-in target.
+  for (const control of await dialog.getByRole("button", { name: "Close", exact: true }).all()) {
+    await target44(control);
+  }
+  return box;
 }
 async function balanceContrast(menu) {
   const evidence = await menu.locator(".neutral-account-balance").evaluate((block) => {
@@ -255,7 +284,7 @@ const cases = [
         await page.keyboard.press("Escape");
         await page.getByRole("button", { name: "Open menu" }).click();
         await closeTarget(dialog);
-        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await builtInClose(dialog).click();
         await expect(dialog).toHaveCount(0);
       } else {
         await page.getByRole("button", { name: "Account menu for Fixture Fan" }).click();
@@ -276,11 +305,11 @@ const cases = [
       // Keep existing Escape checks, and also exercise each real Close target.
       await free.getByRole("button", { name: "Share", exact: true }).click();
       await closeTarget(dialog);
-      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await builtInClose(dialog).click();
       await expect(dialog).toHaveCount(0);
       await locked.getByTestId("post-unlock-trigger").click();
       await closeTarget(dialog);
-      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await builtInClose(dialog).click();
       await expect(dialog).toHaveCount(0);
       assert.equal(await page.getByRole("button", { name: "Send tip" }).count(), 0);
       assert.equal(await page.getByText(/Peeks/).count(), 0);
@@ -312,6 +341,7 @@ const cases = [
   ],
 ];
 async function headerTargets(page) {
+  await settleAnimations(page);
   const targets = await page
     .locator('.neutral-header button:visible, .neutral-header [data-slot="button"]:visible')
     .evaluateAll((elements) =>
@@ -539,24 +569,7 @@ try {
         await expect(page.locator("[data-sonner-toast]:visible")).toHaveCount(0, {
           timeout: 15000,
         });
-        await page.evaluate(async () => {
-          await document.fonts.ready;
-          for (let pass = 0; pass < 3; pass++) {
-            await Promise.all(
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === "running" &&
-                    animation.effect?.getTiming().iterations !== Infinity
-                )
-                .map((animation) => animation.finished.catch(() => {}))
-            );
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(resolve))
-            );
-          }
-        });
+        await settleAnimations(page);
         for (const portal of await page
           .locator('[role="dialog"]:visible, [role="menu"]:visible')
           .all()) {
