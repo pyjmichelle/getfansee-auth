@@ -441,7 +441,29 @@ const cases = [
       assert(metrics.inputHeight >= 44);
       await page.getByRole("button", { name: "Edit Profile" }).focus();
       await page.keyboard.press("Enter");
-      await page.keyboard.press("Tab");
+      // The natural order includes the roving Settings tab and its focusable
+      // panel between the identity action and the avatar file input.
+      const focusTrace = { width: page.viewportSize().width, steps: [] };
+      (report.keyboardFocusTraces ||= []).push(focusTrace);
+      const recordFocus = () =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          return {
+            tag: el?.tagName,
+            role: el?.getAttribute("role"),
+            label: el?.getAttribute("aria-label"),
+            id: el?.id,
+            type: el?.getAttribute("type"),
+            text: el?.textContent?.trim().slice(0, 100),
+          };
+        });
+      focusTrace.steps.push(await recordFocus());
+      const avatarInput = page.getByLabel("Choose avatar file");
+      for (let step = 0; step < 8; step += 1) {
+        if (await avatarInput.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+        focusTrace.steps.push(await recordFocus());
+      }
       await expect(page.getByLabel("Choose avatar file")).toBeFocused();
       assert.equal(
         await page
