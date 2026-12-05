@@ -104,7 +104,7 @@ export function AccountPanel({ user, onSignOut, className, theme = "legacy" }: A
 
         {/* Wallet Balance */}
         <div className="px-2 py-1 mb-1">
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-gradient-primary text-white">
+          <div className="neutral-account-balance flex items-center justify-between px-2.5 py-2 rounded-lg bg-gradient-primary text-white">
             <div>
               <p className="text-white/70 text-[10px]">Balance</p>
               {isBalanceLoading ? (

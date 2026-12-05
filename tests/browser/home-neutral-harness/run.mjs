@@ -86,6 +86,9 @@ report.sourceHashes = Object.fromEntries(
       "components/nav-header.tsx",
       "components/page-shell.tsx",
       "components/wallet-balance-preview.tsx",
+      "components/account-panel.tsx",
+      "components/ui/sheet.tsx",
+      "components/ui/dialog.tsx",
       "components/share-modal.tsx",
       "components/paywall-modal.tsx",
     ].map(async (file) => [file, hash(await readFile(path.join(source, file)))])
@@ -126,6 +129,55 @@ const styles = (locator) =>
       height: r.height,
     };
   });
+async function target44(locator) {
+  const box = await locator.boundingBox();
+  assert(box, "Visible target needs a bounding box");
+  assert(box.width >= 44 && box.height >= 44, JSON.stringify(box));
+  return box;
+}
+async function closeTarget(dialog) {
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await expect(close).toBeVisible();
+  return target44(close);
+}
+async function balanceContrast(menu) {
+  const evidence = await menu.locator(".neutral-account-balance").evaluate((block) => {
+    const background = getComputedStyle(block);
+    return {
+      background: background.backgroundColor,
+      image: background.backgroundImage,
+      labels: Array.from(block.querySelectorAll("p, a")).map((element) => ({
+        text: element.textContent,
+        color: getComputedStyle(element).color,
+        opacity: getComputedStyle(element).opacity,
+      })),
+    };
+  });
+  assert.equal(evidence.background, "rgb(27, 29, 33)");
+  assert.equal(evidence.image, "none");
+  // WCAG relative luminance from the actual computed opaque colors.
+  const luminance = (color) => {
+    const channels = color
+      .match(/[\d.]+/g)
+      .slice(0, 3)
+      .map(Number)
+      .map((value) => {
+        const normalized = value / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const background = luminance(evidence.background);
+  for (const label of evidence.labels) {
+    assert.equal(label.opacity, "1", JSON.stringify(label));
+    assert.equal(label.color, "rgb(244, 242, 239)", JSON.stringify(label));
+    label.contrast =
+      (Math.max(luminance(label.color), background) + 0.05) /
+      (Math.min(luminance(label.color), background) + 0.05);
+    assert(label.contrast >= 4.5, JSON.stringify(label));
+  }
+  return evidence;
+}
 const cases = [
   [
     "feed-interactions",
@@ -170,12 +222,14 @@ const cases = [
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByText("Share this post")).toBeVisible();
       await expect(dialog).toHaveClass(/gfs-neutral/);
+      fixture.shareCloseBox = await closeTarget(dialog);
       await capture("share");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await locked.getByTestId("post-unlock-trigger").click();
       await expect(dialog.getByText("In-app unlock — coming soon")).toBeVisible();
       await expect(dialog).toHaveClass(/gfs-neutral/);
+      fixture.paywallCloseBox = await closeTarget(dialog);
       await capture("paywall");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
@@ -186,6 +240,12 @@ const cases = [
       if (width < 768) {
         await page.getByRole("button", { name: "Open menu" }).click();
         await expect(dialog).toHaveClass(/gfs-neutral/);
+        fixture.sideMenuCloseBox = await closeTarget(dialog);
+        const menuLinks = dialog.locator("nav a:visible");
+        fixture.sideMenuLinkBoxes = [];
+        for (const link of await menuLinks.all())
+          fixture.sideMenuLinkBoxes.push(await target44(link));
+        await capture("side-menu");
         await dialog.getByRole("button", { name: /Wallet balance:/ }).click();
         const wallet = page.getByRole("dialog").filter({ hasText: "Wallet top-ups coming soon" });
         await expect(wallet).toHaveClass(/gfs-neutral/);
@@ -193,13 +253,35 @@ const cases = [
         await capture("wallet-nested");
         await wallet.getByRole("button", { name: "Got it" }).click();
         await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Open menu" }).click();
+        await closeTarget(dialog);
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
       } else {
         await page.getByRole("button", { name: "Account menu for Fixture Fan" }).click();
         await expect(page.getByRole("menu")).toHaveClass(/gfs-neutral/);
         await expect(page.getByRole("menu")).toContainText("$12.34");
+        const menu = page.getByRole("menu");
+        fixture.balanceContrast = await balanceContrast(menu);
+        const add = menu.getByRole("link", { name: "Add", exact: true });
+        fixture.accountAddBox = await target44(add);
+        for (const item of await menu.getByRole("menuitem").all()) await target44(item);
         await capture("account");
+        await add.click();
+        await expect
+          .poll(() => page.evaluate(() => window.__homeNavigation.at(-1)))
+          .toBe("/me/wallet");
         await page.keyboard.press("Escape");
       }
+      // Keep existing Escape checks, and also exercise each real Close target.
+      await free.getByRole("button", { name: "Share", exact: true }).click();
+      await closeTarget(dialog);
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await locked.getByTestId("post-unlock-trigger").click();
+      await closeTarget(dialog);
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
       assert.equal(await page.getByRole("button", { name: "Send tip" }).count(), 0);
       assert.equal(await page.getByText(/Peeks/).count(), 0);
     },
@@ -451,11 +533,40 @@ try {
         fixture.unexpected.push(url.pathname);
         return route.abort();
       });
-      const capture = (suffix) =>
-        page.screenshot({
+      const capture = async (suffix) => {
+        // Let actual UI settle: no CSS hiding, forced opacity or disabled animations.
+        await page.mouse.move(0, 0);
+        await expect(page.locator("[data-sonner-toast]:visible")).toHaveCount(0, {
+          timeout: 15000,
+        });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          for (let pass = 0; pass < 3; pass++) {
+            await Promise.all(
+              document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    animation.effect?.getTiming().iterations !== Infinity
+                )
+                .map((animation) => animation.finished.catch(() => {}))
+            );
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+          }
+        });
+        for (const portal of await page
+          .locator('[role="dialog"]:visible, [role="menu"]:visible')
+          .all()) {
+          await expect(portal).toHaveCSS("opacity", "1");
+        }
+        return page.screenshot({
           path: path.join(evidence, `${width}-${name}-${suffix}.png`),
           fullPage: true,
         });
+      };
       let result;
       try {
         await page.goto(`http://home-neutral.invalid/__qa?scenario=${scenario}`);
@@ -492,7 +603,21 @@ try {
         );
         assert.deepEqual(fixture.unexpected, []);
         assert.deepEqual(fixture.pageErrors, []);
-        result = { width, name, status: "PASS", computed, requests: fixture.requests };
+        result = {
+          width,
+          name,
+          status: "PASS",
+          computed,
+          requests: fixture.requests,
+          targets: {
+            shareClose: fixture.shareCloseBox,
+            paywallClose: fixture.paywallCloseBox,
+            sideMenuClose: fixture.sideMenuCloseBox,
+            sideMenuLinks: fixture.sideMenuLinkBoxes,
+            accountAdd: fixture.accountAddBox,
+          },
+          balanceContrast: fixture.balanceContrast,
+        };
       } catch (error) {
         result = { width, name, status: "FAIL", error: error.stack, fixture };
       }

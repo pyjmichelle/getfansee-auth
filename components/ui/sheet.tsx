@@ -98,6 +98,7 @@ function SheetContent({
         )}
         {children}
         <SheetPrimitive.Close
+          data-slot="sheet-close"
           className={cn(
             "absolute top-4 right-4",
             "size-6 rounded-[var(--radius-xs)]",
