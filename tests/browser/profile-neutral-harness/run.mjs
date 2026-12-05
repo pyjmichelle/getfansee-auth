@@ -26,6 +26,18 @@ const fixtureImports = new Set([
   "@/hooks/use-wallet-balance",
   "@/hooks/use-skeleton-metric",
 ]);
+// Match the ordinary client build: public test/payment flags are off. Next does
+// not expose the server-only ALPHA_PHASE variable to client components.
+const clientDefines = {
+  "process.env.NODE_ENV": '"development"',
+  "process.env.NEXT_PUBLIC_TEST_MODE": '"false"',
+  "process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED": '"false"',
+  "process.env.ALPHA_PHASE": "undefined",
+  // No analytics connection is supplied by these synthetic fixtures.
+  "process.env.NEXT_PUBLIC_POSTHOG_KEY": "undefined",
+  "process.env.NEXT_PUBLIC_POSTHOG_HOST": "undefined",
+  "process.env.PLAYWRIGHT_TEST_MODE": "undefined",
+};
 const bundle = await build({
   entryPoints: [path.join(here, "entry.tsx")],
   bundle: true,
@@ -37,7 +49,7 @@ const bundle = await build({
   jsx: "automatic",
   target: "es2020",
   nodePaths: [path.join(deps, "node_modules")],
-  define: { "process.env.NODE_ENV": '"development"' },
+  define: clientDefines,
   plugins: [
     {
       name: "explicit-profile-fixtures",
@@ -66,6 +78,14 @@ const bundle = await build({
     },
   ],
 });
+const browserScript =
+  bundle.outputFiles.find((file) => file.path.endsWith(".js")).text +
+  "\n//# sourceURL=profile-neutral-harness.js\n";
+assert(
+  !/\bprocess\.env(?:\.|\[)/.test(browserScript),
+  "Unexpected client environment reference in bundle"
+);
+await writeFile(path.join(evidence, "profile.js"), browserScript);
 const productSources = [
   "app/me/page.tsx",
   "app/me/profile-load.ts",
@@ -88,6 +108,8 @@ const report = {
   scope:
     "Real React Settings page and shared shell; synthetic Auth/API/avatar/wallet/router fixtures, no real Auth/Storage/persistence acceptance",
   sourceSha,
+  clientDefines,
+  bundleSha256: createHash("sha256").update(browserScript).digest("hex"),
   cases: [],
   sourceHashes: {},
 };
@@ -130,14 +152,23 @@ assert(
   styles.length,
   "Real generated product CSS required via QA_CSS_FILE or QA_DEPS_ROOT/.next/static"
 );
+const styleContents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
 const css =
-  (await Promise.all(styles.map((file) => readFile(file, "utf8")))).join("\n") +
+  styleContents.join("\n") +
   "\n" +
   bundle.outputFiles
     .filter((file) => file.path.endsWith(".css"))
     .map((file) => file.text)
     .join("\n");
 report.cssFiles = styles;
+report.cssSourceHashes = Object.fromEntries(
+  styles.map((file, index) => [
+    file,
+    createHash("sha256").update(styleContents[index]).digest("hex"),
+  ])
+);
+report.injectedCssSha256 = createHash("sha256").update(css).digest("hex");
+await writeFile(path.join(evidence, "profile.css"), css);
 const { chromium, expect } = requireDeps("@playwright/test");
 const browser = await chromium.launch({ headless: true });
 const enqueue = (page, url, reply) =>
@@ -226,7 +257,7 @@ const cases = [
       await page.reload();
       await page.addStyleTag({ content: css });
       await page.addScriptTag({
-        content: bundle.outputFiles.find((f) => f.path.endsWith(".js")).text,
+        content: browserScript,
       });
       await expect(tab(page, "Saved")).toBeVisible();
       await enqueue(page, "/api/save/creator", {
@@ -432,7 +463,10 @@ try {
     for (const [name, config, run] of selected) {
       const page = await browser.newPage({ viewport: { width, height: 1000 } });
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("pageerror", (error) => {
+        errors.push({ name: error.name, message: error.message, stack: error.stack });
+        console.error(`[profile browser] ${width}/${name}: ${error.stack || error.message}`);
+      });
       await page.addInitScript((config) => {
         window.profileInitialFailure = config.initialFailure;
         window.profileCreator = config.creator;
@@ -449,7 +483,7 @@ try {
         await page.goto("http://profile.fixture/me");
         await page.addStyleTag({ content: css });
         await page.addScriptTag({
-          content: bundle.outputFiles.find((f) => f.path.endsWith(".js")).text,
+          content: browserScript,
         });
         if (!config.initialFailure) await expect(page.getByTestId("me-page-ready")).toBeVisible();
         await run(page);
