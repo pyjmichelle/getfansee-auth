@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { ArrowLeft } from "@/lib/icons";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -10,21 +9,14 @@ import { useAuth } from "@/contexts/auth-context";
 
 export default function KYCPage() {
   const auth = useAuth();
-  const [currentUser, setCurrentUser] = useState<{
-    username: string;
-    role: "fan" | "creator";
-    avatar?: string;
-  } | null>(null);
-
-  useEffect(() => {
-    if (auth.authenticated && auth.profile) {
-      setCurrentUser({
-        username: auth.profile.display_name || "user",
-        role: (auth.profile.role || "fan") as "fan" | "creator",
-        avatar: auth.profile.avatar_url || undefined,
-      });
-    }
-  }, [auth.authenticated, auth.profile]);
+  const currentUser =
+    auth.authenticated && auth.user && auth.profile
+      ? {
+          username: auth.profile.display_name || "user",
+          role: auth.profile.role === "creator" ? ("creator" as const) : ("fan" as const),
+          avatar: auth.profile.avatar_url || undefined,
+        }
+      : null;
 
   return (
     <PageShell user={currentUser} notificationCount={0} maxWidth="2xl">
@@ -37,9 +29,10 @@ export default function KYCPage() {
         </Button>
 
         <div className="mb-8">
-          <h1 className="text-h1 text-text-primary mb-2">Creator Verification</h1>
+          <h1 className="text-h1 text-text-primary mb-2">Identity Verification</h1>
           <p className="text-text-secondary">
-            Complete identity verification to unlock your creator account
+            Identity verification and Creator access are separate. Completing this check does not
+            activate a Creator account.
           </p>
         </div>
 
@@ -50,12 +43,17 @@ export default function KYCPage() {
           <ol className="text-small text-text-secondary space-y-2 list-decimal list-inside">
             <li>Click &quot;Start Verification&quot; to begin the secure identity check</li>
             <li>Follow the on-screen instructions to scan your ID and complete a selfie</li>
-            <li>Verification is usually completed within minutes</li>
-            <li>Once approved, your creator account will be activated</li>
+            <li>Your identity verification status will appear here when it is available</li>
+            <li>
+              Creator access requires separate review. Manual review is not currently available.
+            </li>
           </ol>
           <p className="text-tiny text-text-tertiary mt-3">
-            Your information is processed securely by our identity verification partner, Didit. We
-            never store raw identity documents on our servers.
+            Identity checks are handled by our verification partner, Didit. See our{" "}
+            <Link href="/privacy" className="underline">
+              Privacy Policy
+            </Link>{" "}
+            for information about data processing.
           </p>
         </div>
       </div>

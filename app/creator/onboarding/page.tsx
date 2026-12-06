@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,10 @@ export default function CreatorOnboardingPage() {
   const router = useRouter();
   const auth = useAuth();
   const [isLoading, setIsLoading] = useState(true);
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+  const ownerId = auth.authenticated ? (auth.user?.id ?? null) : null;
+  const ownerRef = useRef(ownerId);
+  ownerRef.current = ownerId;
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<{
@@ -37,6 +41,14 @@ export default function CreatorOnboardingPage() {
   const [currentStep, setCurrentStep] = useState<"profile" | "kyc">("profile");
 
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setIsLoading(true);
+    setProfile(null);
+    setFormData({ display_name: "", bio: "", avatar_url: "" });
+    setError(null);
+    setIsSaving(false);
+    setCurrentStep("profile");
     const loadProfile = async () => {
       try {
         if (!auth.authenticated || !auth.user) {
@@ -44,10 +56,10 @@ export default function CreatorOnboardingPage() {
           return;
         }
 
-        const profileResponse = await fetch("/api/profile");
+        const profileResponse = await fetch("/api/profile", { signal: controller.signal });
         if (profileResponse.ok) {
           const profileData = (await profileResponse.json()).profile;
-          if (profileData) {
+          if (active && profileData?.id === ownerId) {
             setProfile(profileData);
             setFormData({
               display_name: profileData.display_name || "",
@@ -56,30 +68,39 @@ export default function CreatorOnboardingPage() {
             });
 
             // Check if KYC is already in progress or completed
-            const kycResponse = await fetch("/api/kyc/status");
+            const kycResponse = await fetch("/api/kyc/status", { signal: controller.signal });
             if (kycResponse.ok) {
               const kycData = await kycResponse.json();
-              if (kycData.status && kycData.status !== "not_started") {
+              if (active && kycData.status && kycData.status !== "not_started") {
                 setCurrentStep("kyc");
               }
             }
           }
         }
       } catch (err) {
+        if (!active) return;
         console.error("[onboarding] loadProfile error", err);
         setError("Failed to load profile");
       } finally {
-        setIsLoading(false);
+        if (active) {
+          setLoadedOwner(ownerId);
+          setIsLoading(false);
+        }
       }
     };
 
-    loadProfile();
-  }, [router, auth.authenticated, auth.user]);
+    void loadProfile();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [router, ownerId, auth.authenticated, auth.user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!profile?.id) {
+    const submittingOwner = ownerId;
+    if (!submittingOwner || profile?.id !== submittingOwner) {
       setError("User not logged in");
       return;
     }
@@ -104,19 +125,23 @@ export default function CreatorOnboardingPage() {
         }),
       });
 
+      if (ownerRef.current !== submittingOwner) return;
       if (!updateResponse.ok) {
         setError("Update failed. Please try again");
         return;
       }
 
       const updateData = await updateResponse.json();
+      if (ownerRef.current !== submittingOwner) return;
       if (updateData.success) {
         toast.success("Profile updated successfully");
         // 重新加载 profile 以获取最新数据（包括 age_verified）
         const profileResponse = await fetch("/api/profile");
+        if (ownerRef.current !== submittingOwner) return;
         if (profileResponse.ok) {
           const profileData = (await profileResponse.json()).profile;
-          if (profileData) {
+          if (ownerRef.current !== submittingOwner) return;
+          if (profileData?.id === submittingOwner) {
             setProfile(profileData);
             // 如果用户还未完成 KYC，进入 KYC 步骤
             interface ProfileData {
@@ -127,7 +152,7 @@ export default function CreatorOnboardingPage() {
               setCurrentStep("kyc");
             } else {
               setTimeout(() => {
-                router.push("/home");
+                if (ownerRef.current === submittingOwner) router.push("/home");
               }, 500);
             }
           } else {
@@ -140,14 +165,15 @@ export default function CreatorOnboardingPage() {
         setError("Update failed. Please try again");
       }
     } catch (err) {
+      if (ownerRef.current !== submittingOwner) return;
       console.error("[onboarding] handleSubmit error", err);
       setError("Update failed. Please try again");
     } finally {
-      setIsSaving(false);
+      if (ownerRef.current === submittingOwner) setIsSaving(false);
     }
   };
 
-  if (isLoading) {
+  if (isLoading || loadedOwner !== ownerId) {
     return (
       <PageShell user={null} notificationCount={0} maxWidth="3xl">
         <LoadingState type="spinner" text="Loading profile..." />
@@ -167,13 +193,13 @@ export default function CreatorOnboardingPage() {
         <div className="mb-6">
           <h1 className="text-3xl font-bold text-text-primary mb-2">Become a Creator</h1>
           <p className="text-text-tertiary">
-            Set up your profile and start monetizing your content
+            Set up your profile and verify your identity. Creator access requires separate approval.
           </p>
         </div>
 
         <div className="card-block p-4 mb-6">
           <div className="flex items-center gap-3">
-            {["Profile", "KYC", "Complete"].map((label, index) => {
+            {["Profile", "Identity"].map((label, index) => {
               const isActive =
                 (currentStep === "profile" && index === 0) || (currentStep === "kyc" && index >= 1);
               return (
@@ -277,15 +303,7 @@ export default function CreatorOnboardingPage() {
             </form>
           ) : (
             <div className="space-y-6">
-              <KycStatusCard
-                approvedHref="/creator/studio"
-                onStatusChange={(newStatus) => {
-                  if (newStatus === "approved") {
-                    toast.success("Your creator account is now active!");
-                    setTimeout(() => router.push("/creator/studio"), 2000);
-                  }
-                }}
-              />
+              <KycStatusCard approvedHref="/creator/studio" />
               <div className="flex gap-4 pt-2">
                 <Button
                   type="button"

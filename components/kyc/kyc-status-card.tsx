@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore, useRef } from "react";
 import {
   Shield,
   Clock,
@@ -17,24 +17,13 @@ import { KycStatusBadge } from "./kyc-status-badge";
 import { KycVerificationButton } from "./kyc-verification-button";
 import { KYC_STATUS, type KycStatus, getKycStatusMeta } from "@/lib/kyc/kyc-status";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/auth-context";
+import { canEnterCreatorStudio, createIdentityReader } from "./identity-access";
 
 interface KycStatusCardProps {
   className?: string;
   onStatusChange?: (status: KycStatus) => void;
   approvedHref?: string;
-}
-
-interface KycApiResponse {
-  success: boolean;
-  status: KycStatus;
-  displayStatus: string;
-  message: string;
-  canRetry: boolean;
-  canContinue: boolean;
-  canStart: boolean;
-  sessionId: string | null;
-  verificationUrl: string | null;
-  decidedAt: string | null;
 }
 
 const STATUS_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -73,53 +62,66 @@ const STATUS_BG_COLOR: Record<string, string> = {
   [KYC_STATUS.ERROR]: "bg-red-500/10",
 };
 
-export function KycStatusCard({ className, onStatusChange, approvedHref }: KycStatusCardProps) {
-  const [data, setData] = useState<KycApiResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+export function KycStatusCard(props: KycStatusCardProps) {
+  const auth = useAuth();
+  const ownerId = auth.authenticated ? (auth.user?.id ?? null) : null;
+  return (
+    <OwnerIdentityCard
+      key={ownerId ?? "signed-out"}
+      {...props}
+      ownerId={ownerId}
+      canEnterStudio={canEnterCreatorStudio(auth, ownerId)}
+    />
+  );
+}
+
+function OwnerIdentityCard({
+  className,
+  onStatusChange,
+  approvedHref,
+  ownerId,
+  canEnterStudio,
+}: KycStatusCardProps & { ownerId: string | null; canEnterStudio: boolean }) {
+  const reader = useMemo(() => createIdentityReader(ownerId), [ownerId]);
+  const {
+    status: knownStatus,
+    loading,
+    error,
+  } = useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
   const prevStatusRef = useRef<KycStatus | null>(null);
-
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/kyc/status");
-      if (!res.ok) return;
-      const json = (await res.json()) as KycApiResponse;
-      setData(json);
-      if (
-        onStatusChange &&
-        prevStatusRef.current !== null &&
-        prevStatusRef.current !== json.status
-      ) {
-        onStatusChange(json.status);
-      }
-      prevStatusRef.current = json.status;
-    } catch {
-      // Silently fail — will retry on next poll
-    } finally {
-      setLoading(false);
-    }
-  }, [onStatusChange]);
+  const callbackRef = useRef(onStatusChange);
+  callbackRef.current = onStatusChange;
+  const activeRef = useRef(false);
+  const fetchStatus = useCallback(() => reader.refresh(), [reader]);
 
   useEffect(() => {
-    fetchStatus();
-  }, [fetchStatus]);
-
-  // Poll while in non-terminal states
-  useEffect(() => {
-    if (!data) return;
-    const meta = getKycStatusMeta(data.status);
-    if (meta.isPending) {
-      pollRef.current = setInterval(fetchStatus, 5000);
-    }
+    activeRef.current = true;
+    void fetchStatus();
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+      activeRef.current = false;
+      reader.cancel();
     };
-  }, [data, fetchStatus]);
+  }, [fetchStatus, reader]);
+
+  useEffect(() => {
+    if (!knownStatus || error) return;
+    if (prevStatusRef.current !== null && prevStatusRef.current !== knownStatus) {
+      callbackRef.current?.(knownStatus);
+    }
+    prevStatusRef.current = knownStatus;
+  }, [knownStatus, error]);
+
+  useEffect(() => {
+    if (!knownStatus || error || loading || !getKycStatusMeta(knownStatus).isPending) return;
+    const timer = setTimeout(() => void fetchStatus(), 5000);
+    return () => clearTimeout(timer);
+  }, [knownStatus, error, loading, fetchStatus]);
 
   const handleStartVerification = useCallback(async () => {
     try {
       const res = await fetch("/api/kyc/session", { method: "POST" });
       const json = await res.json();
+      if (!activeRef.current) return;
 
       if (!res.ok || !json.success) {
         toast.error(json.message ?? "Failed to start verification. Please try again.");
@@ -131,27 +133,29 @@ export function KycStatusCard({ className, onStatusChange, approvedHref }: KycSt
         try {
           const { DiditSdk } = await import("@didit-protocol/sdk-web");
 
+          if (!activeRef.current) return;
           DiditSdk.shared.onComplete = (result: { type: string }) => {
             if (result.type === "completed" || result.type === "dismissed") {
-              fetchStatus();
+              if (activeRef.current) void fetchStatus();
             }
           };
 
           DiditSdk.shared.startVerification({ url: json.verificationUrl });
         } catch {
           // SDK not available — fall back to redirect
-          window.location.href = json.verificationUrl;
+          if (activeRef.current) window.location.href = json.verificationUrl;
         }
       }
 
       // Refresh status after initiating
-      setTimeout(fetchStatus, 1000);
+      if (activeRef.current) void fetchStatus();
     } catch {
+      if (!activeRef.current) return;
       toast.error("Unable to connect. Please check your internet and try again.");
     }
   }, [fetchStatus]);
 
-  const status = data?.status ?? KYC_STATUS.NOT_STARTED;
+  const status = knownStatus ?? KYC_STATUS.NOT_STARTED;
   const meta = getKycStatusMeta(status);
   const IconComponent = STATUS_ICON_MAP[status] ?? Shield;
   const iconColor = STATUS_ICON_COLOR[status] ?? "text-wine-text";
@@ -162,14 +166,22 @@ export function KycStatusCard({ className, onStatusChange, approvedHref }: KycSt
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold text-text-primary">Identity Verification</h3>
-        {status !== KYC_STATUS.NOT_STARTED && <KycStatusBadge status={status} />}
+        {knownStatus && status !== KYC_STATUS.NOT_STARTED && <KycStatusBadge status={status} />}
       </div>
 
       {/* Content — flex-1 keeps the card height stable */}
       <div className="flex-1 flex flex-col items-center justify-center text-center px-2">
-        {loading ? (
+        {error && (
+          <div role="alert" className="text-small text-error mb-4">
+            <p>{error}</p>
+            {knownStatus && <p>Showing the last successfully loaded status.</p>}
+          </div>
+        )}
+        {!ownerId ? (
+          <p>Sign in to view your identity verification status.</p>
+        ) : loading && !knownStatus ? (
           <Loader2 className="w-8 h-8 text-text-tertiary mb-4" />
-        ) : (
+        ) : knownStatus ? (
           <>
             <div
               className={cn(
@@ -184,16 +196,26 @@ export function KycStatusCard({ className, onStatusChange, approvedHref }: KycSt
             </p>
             {status === KYC_STATUS.APPROVED && (
               <p className="text-tiny text-emerald-500 mt-2 font-medium">
-                Your creator account is now active.
+                Identity approval does not grant Creator access.
+                {!canEnterStudio &&
+                  " Creator access requires separate review. Manual review is not currently available."}
               </p>
             )}
           </>
-        )}
+        ) : null}
       </div>
 
       {/* Action — fixed height bottom area */}
       <div className="mt-4 flex justify-center min-h-[48px]">
-        {!loading && status === KYC_STATUS.APPROVED && approvedHref ? (
+        {error ? (
+          <Button onClick={() => void fetchStatus()} disabled={loading}>
+            Retry status
+          </Button>
+        ) : !loading &&
+          knownStatus &&
+          status === KYC_STATUS.APPROVED &&
+          approvedHref &&
+          canEnterStudio ? (
           <Button
             asChild
             variant="default"
@@ -201,10 +223,10 @@ export function KycStatusCard({ className, onStatusChange, approvedHref }: KycSt
             className="w-full sm:w-auto text-white shadow-glow hover-bold"
           >
             <a href={approvedHref}>
-              Continue Setup <ArrowRight className="w-4 h-4 ml-2" />
+              Open Creator Studio <ArrowRight className="w-4 h-4 ml-2" />
             </a>
           </Button>
-        ) : !loading ? (
+        ) : !loading && knownStatus ? (
           <KycVerificationButton
             status={status}
             onStartVerification={handleStartVerification}
