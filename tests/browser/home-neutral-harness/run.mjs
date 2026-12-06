@@ -420,16 +420,29 @@ cases.push([
       const textLayout = await searchButton.locator("span").evaluate((element) => {
         const range = document.createRange();
         range.selectNodeContents(element);
+        // Ellipsis can produce multiple fragments on the same line. Count
+        // distinct vertical positions rather than treating each fragment as a line.
+        const rects = [...range.getClientRects()].map((rect) => ({
+          top: rect.top,
+          height: rect.height,
+          left: rect.left,
+          width: rect.width,
+        }));
         return {
-          lines: range.getClientRects().length,
+          rects,
+          lines: new Set(rects.map((rect) => rect.top)).size,
           textHeight: range.getBoundingClientRect().height,
+          lineHeight: parseFloat(getComputedStyle(element).lineHeight),
           height: element.getBoundingClientRect().height,
           width: element.getBoundingClientRect().width,
         };
       });
+      fixture.searchTextLayout = textLayout;
       assert.equal(textLayout.lines, 1, JSON.stringify(textLayout));
       assert(
-        textLayout.width > 0 && textLayout.textHeight <= textLayout.height,
+        textLayout.width > 0 &&
+          textLayout.textHeight <= textLayout.height &&
+          textLayout.textHeight <= textLayout.lineHeight,
         JSON.stringify(textLayout)
       );
       await searchButton.focus();
@@ -695,6 +708,7 @@ try {
           },
           balanceContrast: fixture.balanceContrast,
           creationContrast: fixture.creationContrast,
+          searchTextLayout: fixture.searchTextLayout,
         };
       } catch (error) {
         result = { width, name, status: "FAIL", error: error.stack, fixture };
