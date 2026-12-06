@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * KYC Flow Verification Script
+ * BLOCKED LEGACY KYC Flow Verification Script
  *
  * Validates the full KYC integration chain without requiring a real Didit environment.
  * Uses Supabase admin client to simulate state transitions and verifies:
@@ -12,7 +12,11 @@
  *   6. Permission gating (creator/create requires KYC approval)
  *   7. Creator activation on approval
  *
- * Run:  pnpm tsx scripts/verify-kyc-flow.ts
+ * This retained historical implementation must not run against current
+ * environments: it confirms fixture emails, writes qualification flags and
+ * tests the obsolete receipt table. It is not a current release gate.
+ * Current local coverage: tests/sql/kyc-event-transaction.mjs and
+ * tests/unit/kyc/. Real integration remains a separate isolated acceptance.
  */
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -20,6 +24,16 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { createHmac, randomUUID } from "crypto";
 import { getBaseUrl } from "./_shared/env";
+
+function blockLegacyVerification(): never {
+  throw new Error(
+    "BLOCKED: legacy KYC verifier writes qualification fields and checks obsolete receipts. " +
+      "No environment file or database has been accessed. Use the current KYC unit/SQL regressions; " +
+      "real Auth/vendor verification requires the isolated current API flow."
+  );
+}
+
+blockLegacyVerification();
 
 // ── Env ────────────────────────────────────────────────────
 function loadEnv(): Record<string, string> {

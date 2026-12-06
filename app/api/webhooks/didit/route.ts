@@ -5,7 +5,7 @@
  *
  * Security:
  * - Verifies X-Signature-V2 (recommended) with fallback to X-Signature-Simple
- * - Idempotent via webhook_events table
+ * - Identity facts are idempotent via the versioned transactional receipt RPC
  * - No user session required (webhook auth is signature-based)
  */
 

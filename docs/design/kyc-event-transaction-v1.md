@@ -84,6 +84,21 @@ inferred legal rule. New local session creation is a separate lifecycle.
 
 ## Verification and limits
 
+Receipts are durable across ordinary webhook retries, not permanent audit
+records: `user_id` references `auth.users` with `ON DELETE CASCADE`, so Auth-user
+deletion can remove them. Retention, controlled deletion and operations-facing
+read DTOs require a separate privacy/operations contract; this migration does
+not approve a retention period or promise immutable lifetime storage.
+
+Session-only delivery is the supported scope. Entity events without a
+`session_id` still fail the route's required-field validation; new vendor
+statuses are explicitly skipped rather than claimed as supported. Real vendor
+delivery/workflow compatibility remains unverified. The historical
+`scripts/verify-kyc-flow.ts` is blocked: its direct qualification writes and old
+`webhook_events` uniqueness checks cannot validate this transaction. Use the
+current unit and SQL regressions for local evidence; genuine service acceptance
+requires isolated resources and the current production API path.
+
 The local SQL regression uses the complete reviewed 69-migration empty-schema
 bootstrap and all four earlier timestamped patches in PGlite. It injects raised
 and zero-row failures into verification/session/audit, checks complete rollback,
