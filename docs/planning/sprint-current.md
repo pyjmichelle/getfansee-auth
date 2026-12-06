@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Delivery and acceptance plan 2026-12-06
+
+The active forward schedule and release criteria are [the complete non-payment delivery plan](mvp-delivery-and-acceptance-2026-12-06.md). It retains all agreed non-payment modules and the full design/route inventory, specifies seven gated delivery nodes, separate Fan/Creator/UI/Security acceptance, and a conditional workload budget. Current product checkpoint remains `98dcd42343080377a55a36894e9fba67f52cbb75`; writing a plan does not resolve its build/browser or real-integration blockers, authorize pending policies, or approve production release.
+
 ## Backend increment checkpoint 2026-12-05
 
 Product `c0bda7f3b0f8b9067eaee5ac70c85910ed3db770` implements local Didit session routing, conditional owner/session updates, and a new un-applied private-KYC/founding permission migration. [Actual checks and separate Fan/Creator/Security/UI audits](../reports/kyc-binding-2026-12-05.md): full unit805PASS/14SKIP, check-all PASS, independentKYC95 and SQL75 PASS. Default build actually failed at sandbox local-port EPERM (BLOCKED); current browser suite NOT RUN. No new remote migration. Early processed markers, transaction/TOCTOU, receipt identity, age callback concurrency, automatic eligibility and real integration remain release blockers. Freeze this candidate for the missing permitted build/browser gate rather than accumulating unverified product changes.
