@@ -157,3 +157,7 @@ Candidate `61af08c1f3db3220d7f55d2a12957407b82d14d3` adds neutral Home/Me and sa
 ## Backend session/privacy increment 2026-12-05
 
 Product `c0bda7f3b0f8b9067eaee5ac70c85910ed3db770` adds local-session webhook routing and an un-applied timestamped KYC-private/founding guard patch. [Latest evidence](docs/reports/kyc-binding-2026-12-05.md) supersedes older check totals: root unit805PASS/14SKIP and check-all PASS; independentKYC95/SQL75 local checks PASS. Default build remains BLOCKED at sandbox EPERM and candidate browsers NOT RUN. Do not silently reuse the old product build for this changed backend. Full transaction/receipt/authority and age callback P0 remain; no new remote migration or launch authorization.
+
+## Default build and age CAS recovery 2026-12-06
+
+Candidate `f43206325892494a2be88a9b8e53ecd0b4f729d4` closes the localbuild blocker and passes Home42/Me26/pages13 with explicit executionSHA provenance;8e source also passed837units/14skip and check-all. DefaultTurbopack persists failed process/socket results: if changing command permissions after EPERM, stop builds and quarantine `.next/cache/turbopack` before a single fresh default retry. Do not switchbundlers or clear everycache routinely. Agecallback/webhook now share boundpendingCAS, so the oldcheckId-only overwrite description is historical; KYC multitable/receipt/authority issues remainP0. Staging-only privacy applyreceipt exists, readback stillpending; do not reapply or infer fullRLS acceptance. [Current evidence](docs/reports/local-validation-and-age-cas-2026-12-06.md).

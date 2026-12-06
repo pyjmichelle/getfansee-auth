@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Local validation recovery checkpoint 2026-12-06
+
+Frozen product/test candidate `f43206325892494a2be88a9b8e53ecd0b4f729d4`: [actual results and independent Fan/Creator/UI/Security audits](../reports/local-validation-and-age-cas-2026-12-06.md). Local defaultbuild now PASS after quarantining persisted EPERM cache; Home42 PASS, Me26 PASS, existingpages13 PASS. Productbaseline8e actually passed837units/14skip and check-all; finaldriver-only provenance is explicit. Three visible neutralUI defects and agecallback terminal-race handling are corrected within localscope. Isolatedstaging privacy patch returned applysuccess; ACL/version independentreadback pending. Node0real-service readiness remainsBLOCKED by safe runtimebindings; KYC transaction/authority and remaining fullsite/business/legal work continue. No productionmigration or deployment.
+
 ## Delivery and acceptance plan 2026-12-06
 
 The active forward schedule and release criteria are [the complete non-payment delivery plan](mvp-delivery-and-acceptance-2026-12-06.md). It retains all agreed non-payment modules and the full design/route inventory, specifies seven gated delivery nodes, separate Fan/Creator/UI/Security acceptance, and a conditional workload budget. Current product checkpoint remains `98dcd42343080377a55a36894e9fba67f52cbb75`; writing a plan does not resolve its build/browser or real-integration blockers, authorize pending policies, or approve production release.
