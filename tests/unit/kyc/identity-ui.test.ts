@@ -9,7 +9,11 @@ const h = vi.hoisted(() => ({
   key: null as string | null,
   effects: [] as (() => void)[],
   cleanups: [] as (() => void)[],
-  auth: { authenticated: true, user: { id: "owner-a" }, profile: { role: "fan" } },
+  auth: {
+    authenticated: true,
+    user: { id: "owner-a" },
+    profile: { id: "owner-a" as string | undefined, role: "fan" },
+  },
   fetch: vi.fn(),
   toast: vi.fn(),
   changed: vi.fn(),
@@ -93,7 +97,11 @@ beforeEach(() => {
   h.key = null;
   h.effects = [];
   h.cleanups = [];
-  h.auth = { authenticated: true, user: { id: "owner-a" }, profile: { role: "fan" } };
+  h.auth = {
+    authenticated: true,
+    user: { id: "owner-a" },
+    profile: { id: "owner-a" as string | undefined, role: "fan" },
+  };
   vi.clearAllMocks();
   vi.stubGlobal("fetch", h.fetch);
   vi.useFakeTimers();
@@ -125,6 +133,20 @@ describe("identity approval UI and owner isolation", () => {
     expect(renderToStaticMarkup(await settle())).toContain('href="/creator/studio"');
     expect(canEnterCreatorStudio(h.auth, "another-owner")).toBe(false);
     expect(canEnterCreatorStudio({ ...h.auth, authenticated: false }, "owner-a")).toBe(false);
+  });
+  it.each([
+    ["a stale Creator profile from another owner", "owner-a"],
+    ["a Creator profile without an owner id", undefined],
+  ])("hides Studio for %s in the new user's session", async (_label, profileId) => {
+    h.auth.user.id = "owner-b";
+    h.auth.profile = { id: profileId, role: "creator" };
+    h.fetch.mockResolvedValue(ok("approved"));
+    render();
+    const html = renderToStaticMarkup(await settle());
+    expect(html).not.toContain('href="/creator/studio"');
+    expect(html).toContain("Creator access requires separate review");
+    expect(canEnterCreatorStudio(h.auth, "owner-b")).toBe(false);
+    expect(h.toast).not.toHaveBeenCalled();
   });
   it("hides prior approved identity immediately when the owner changes", async () => {
     h.fetch.mockResolvedValueOnce(ok("approved"));

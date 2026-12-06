@@ -8,11 +8,19 @@ export interface IdentitySnapshot {
 
 /** Auth profile comes from the current server bootstrap; API authorization remains authoritative. */
 export function canEnterCreatorStudio(
-  auth: { authenticated: boolean; user: { id: string } | null; profile: { role: string } | null },
+  auth: {
+    authenticated: boolean;
+    user: { id: string } | null;
+    profile: { id?: string; role: string } | null;
+  },
   ownerId: string | null
 ): boolean {
   return Boolean(
-    ownerId && auth.authenticated && auth.user?.id === ownerId && auth.profile?.role === "creator"
+    ownerId &&
+    auth.authenticated &&
+    auth.user?.id === ownerId &&
+    auth.profile?.id === ownerId &&
+    auth.profile.role === "creator"
   );
 }
 
