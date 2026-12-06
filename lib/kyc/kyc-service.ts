@@ -7,11 +7,13 @@
 
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { HttpError } from "@/lib/http-errors";
 import { logger } from "@/lib/logger";
 import { createDiditSession, type CreateSessionParams } from "./didit-client";
-import { mapDiditStatus, shouldTransition, type DiditWebhookPayload } from "./didit-mapper";
+import type { DiditWebhookPayload } from "./didit-mapper";
 import {
   KYC_STATUS,
   ACTIVE_SESSION_STATUSES,
@@ -20,8 +22,6 @@ import {
   getKycStatusMeta,
   parseStoredKycStatus,
 } from "./kyc-status";
-import { transitionToKycVerified } from "@/lib/ambassador/bind";
-import { isAlphaPhase } from "@/lib/constants/alpha";
 
 // ─── Types ───────────────────────────────────────────────
 
@@ -223,181 +223,49 @@ export async function createOrResumeSession(
 
 // ─── Webhook Processing ──────────────────────────────────
 
-/**
- * Process a Didit webhook event. Handles idempotency, status mapping,
- * event recording, and database updates.
- *
- * Returns true if the event was processed (or already processed).
- */
+/** Versioned, UTF-8 byte-length-prefixed signed core. This identifies a fact,
+ * not an individual vendor notification. Unsigned extras never participate. */
+export function diditIdentityFactKey(payload: DiditWebhookPayload): string {
+  const core = [payload.session_id, payload.status, payload.webhook_type]
+    .map((value) => `${Buffer.byteLength(value, "utf8")}:${value}`)
+    .join("");
+  return createHash("sha256").update(`didit-identity-fact:v1:${core}`).digest("hex");
+}
+
+type IdentitySkip =
+  | "superseded_session"
+  | "unsupported_event"
+  | "unknown_status"
+  | "invalid_transition";
+const IDENTITY_SKIPS: IdentitySkip[] = [
+  "superseded_session",
+  "unsupported_event",
+  "unknown_status",
+  "invalid_transition",
+];
+
+/** The RPC re-resolves and locks local ownership; no external subject is accepted.
+ * Any database error or unrecognized response is retryable failure, never success. */
 export async function processWebhookEvent(
   payload: DiditWebhookPayload
-): Promise<{ processed: boolean; isDuplicate: boolean; skipped?: "superseded_session" }> {
+): Promise<{ processed: boolean; isDuplicate: boolean; skipped?: IdentitySkip }> {
   const supabase = getSupabaseAdminClient();
-  const externalSessionId = payload.session_id;
-  const eventId =
-    payload.event_id ?? `${externalSessionId}-${payload.status}-${payload.timestamp ?? Date.now()}`;
-
-  // Resolve and validate ownership before recording deduplication. Unknown or
-  // stale sessions must never consume an event intended for a current session.
-  const binding = await resolveDiditWebhookBinding(externalSessionId);
-  if (binding.kind !== "kyc") return { processed: false, isDuplicate: false };
-  const userId = binding.userId;
-  const { data: verification, error: verificationError } = await supabase
-    .from("creator_verifications")
-    .select("user_id, status, kyc_session_id")
-    .eq("user_id", userId)
-    .single();
-  if (verificationError || !verification || verification.user_id !== userId) {
-    return { processed: false, isDuplicate: false };
-  }
-  if (verification.kyc_session_id !== externalSessionId) {
-    return { processed: true, isDuplicate: false, skipped: "superseded_session" };
-  }
-  const currentStatus = parseStoredKycStatus(verification.status);
-  const newInternalStatus = mapDiditStatus(payload.status);
-
-  // This remains a non-transactional dedupe marker; binding checks above do not
-  // solve the separate multi-table atomicity/retry problem.
-  const { error: dedupeError } = await supabase.from("webhook_events").insert({
-    provider: "didit",
-    event_id: eventId,
-    payload_hash: simpleHash(JSON.stringify(payload)),
-    status: "processed",
+  const factKey = diditIdentityFactKey(payload);
+  const { data, error } = await supabase.rpc("apply_didit_identity_fact_v1", {
+    p_session_id: payload.session_id,
+    p_external_status: payload.status,
+    p_webhook_type: payload.webhook_type,
   });
-  if (dedupeError?.code === "23505") return { processed: true, isDuplicate: true };
-  if (dedupeError) return { processed: false, isDuplicate: false };
-
-  // 5. Check if transition is valid
-  if (!shouldTransition(currentStatus, newInternalStatus)) {
-    logger.info("[kyc-service] Skipping invalid status transition", {
-      userId,
-      currentStatus,
-      newInternalStatus,
-      externalStatus: payload.status,
-    });
-    await recordKycEvent(userId, payload.webhook_type, externalSessionId, {
-      statusBefore: currentStatus,
-      statusAfter: currentStatus,
-      skipped: true,
-      payload: payload,
-    });
-    return { processed: true, isDuplicate: false };
+  const failure = { processed: false, isDuplicate: false };
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) return failure;
+  const result = data as Record<string, unknown>;
+  if (result.fact_key !== factKey) return failure;
+  if (result.outcome === "applied") return { processed: true, isDuplicate: false };
+  if (result.outcome === "duplicate") return { processed: true, isDuplicate: true };
+  if (result.outcome === "skipped" && IDENTITY_SKIPS.includes(result.reason as IdentitySkip)) {
+    return { processed: true, isDuplicate: false, skipped: result.reason as IdentitySkip };
   }
-
-  // 6. Build update payload
-  const now = new Date().toISOString();
-  const updateData: Record<string, unknown> = {
-    status: newInternalStatus,
-    kyc_external_status: payload.status,
-    kyc_raw_payload: payload,
-  };
-
-  if (newInternalStatus === KYC_STATUS.APPROVED || newInternalStatus === KYC_STATUS.DECLINED) {
-    updateData.kyc_decided_at = now;
-  }
-  if (newInternalStatus === KYC_STATUS.SUBMITTED) {
-    updateData.kyc_submitted_at = now;
-  }
-  if (newInternalStatus === KYC_STATUS.APPROVED) {
-    updateData.kyc_age_verified = true;
-  }
-
-  // 7. Update creator_verifications
-  const { data: updatedVerification, error: updateError } = await supabase
-    .from("creator_verifications")
-    .update(updateData)
-    .eq("user_id", userId)
-    .eq("kyc_session_id", externalSessionId)
-    .select("user_id");
-
-  if (updateError || updatedVerification?.length !== 1) {
-    return { processed: false, isDuplicate: false };
-  }
-
-  // 8. Update kyc_sessions
-  const { data: updatedSession, error: sessionUpdateError } = await supabase
-    .from("kyc_sessions")
-    .update({ status: newInternalStatus })
-    .eq("external_session_id", externalSessionId)
-    .eq("user_id", userId)
-    .select("user_id");
-  if (sessionUpdateError || updatedSession?.length !== 1) {
-    return { processed: false, isDuplicate: false };
-  }
-
-  // 9. If approved: activate creator role + age_verified + is_verified badge
-  if (newInternalStatus === KYC_STATUS.APPROVED) {
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .update({ age_verified: true, role: "creator", is_verified: true })
-      .eq("id", userId);
-
-    if (profileError) {
-      logger.error("[kyc-service] Failed to activate creator profile", profileError, { userId });
-    }
-
-    // Pre-Payment Alpha: creators who complete KYC during Alpha become
-    // Founding Creators (permanent badge + Beta 0% commission window).
-    // Separate best-effort update so environments without migration 046
-    // don't break creator activation.
-    if (isAlphaPhase()) {
-      const { error: foundingError } = await supabase
-        .from("profiles")
-        .update({ is_founding_creator: true })
-        .eq("id", userId);
-      if (foundingError) {
-        logger.warn("[kyc-service] Failed to grant Founding Creator badge (migration 046?)", {
-          userId,
-          error: foundingError.message,
-        });
-      } else {
-        logger.info("[kyc-service] Founding Creator badge granted", { userId });
-      }
-    }
-
-    // Ensure creators record exists so the user appears in creator listings
-    const { data: existingProfile } = await supabase
-      .from("profiles")
-      .select("display_name, email")
-      .eq("id", userId)
-      .single();
-
-    const fallbackName =
-      existingProfile?.display_name ?? existingProfile?.email?.split("@")[0] ?? "creator";
-    const { error: creatorsError } = await supabase
-      .from("creators")
-      .upsert({ id: userId, display_name: fallbackName }, { onConflict: "id" });
-
-    if (creatorsError) {
-      logger.error("[kyc-service] Failed to upsert creators record", creatorsError, { userId });
-    }
-
-    logger.info("[kyc-service] Creator activated via KYC approval", { userId });
-
-    // Ambassador: transition attribution to kyc_verified + evaluate qualification.
-    // Best-effort — never throws; KYC flow must not be blocked.
-    transitionToKycVerified(userId).catch((err) => {
-      logger.warn("[kyc-service] ambassador transitionToKycVerified failed (non-fatal)", {
-        userId,
-        err,
-      });
-    });
-  }
-
-  // 10. Record audit event
-  await recordKycEvent(userId, payload.webhook_type, externalSessionId, {
-    statusBefore: currentStatus,
-    statusAfter: newInternalStatus,
-    payload,
-  });
-
-  logger.info("[kyc-service] Webhook processed", {
-    userId,
-    sessionId: externalSessionId,
-    transition: `${currentStatus} -> ${newInternalStatus}`,
-  });
-
-  return { processed: true, isDuplicate: false };
+  return failure;
 }
 
 // ─── Admin Operations ────────────────────────────────────
@@ -511,14 +379,4 @@ async function recordKycEvent(
     logger.warn("[kyc-service] Failed to record kyc_event", { userId, error: error.message });
   }
   return !error;
-}
-
-function simpleHash(input: string): string {
-  let hash = 0;
-  for (let i = 0; i < input.length; i++) {
-    const char = input.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return hash.toString(16);
 }

@@ -211,7 +211,7 @@ export async function POST(request: NextRequest) {
     if (result.skipped) {
       return NextResponse.json({
         success: true,
-        message: "Superseded session skipped",
+        message: "Identity fact skipped",
         skipped: result.skipped,
       });
     }

@@ -24,6 +24,40 @@ vi.mock("@/lib/kyc/didit-client", () => ({
 }));
 vi.mock("@/lib/supabase-admin", () => ({
   getSupabaseAdminClient: () => ({
+    async rpc(_name: string, args: Record<string, string>) {
+      const session = state.rows.kyc_sessions.find(
+        (row) => row.external_session_id === args.p_session_id
+      );
+      const current = state.rows.creator_verifications.find(
+        (row) => row.user_id === session?.user_id
+      );
+      if (!session || !current || state.failures.has("creator_verifications:read"))
+        return { data: null, error: { message: "binding unavailable" } };
+      const fact_key = diditIdentityFactKey({
+        session_id: args.p_session_id,
+        status: args.p_external_status,
+        webhook_type: args.p_webhook_type,
+      });
+      if (current.kyc_session_id !== args.p_session_id)
+        return {
+          data: { outcome: "skipped", reason: "superseded_session", fact_key },
+          error: null,
+        };
+      if (
+        state.failures.has("creator_verifications:update") ||
+        state.zero.has("creator_verifications")
+      )
+        return { data: null, error: { message: "update failed" } };
+      current.status = "approved";
+      session.status = "approved";
+      state.writes.push({
+        table: "creator_verifications",
+        op: "update",
+        filters: [["user_id", session.user_id]],
+        value: { status: "approved" },
+      });
+      return { data: { outcome: "applied", fact_key }, error: null };
+    },
     from(table: string) {
       let op = "read";
       let value: Record<string, unknown> = {};
@@ -77,7 +111,7 @@ vi.mock("@/lib/supabase-admin", () => ({
 }));
 
 import { POST } from "@/app/api/webhooks/didit/route";
-import { processWebhookEvent } from "@/lib/kyc/kyc-service";
+import { processWebhookEvent, diditIdentityFactKey } from "@/lib/kyc/kyc-service";
 import { applyVendorAgeDecision } from "@/lib/compliance/age-assurance";
 const payload = (vendor_data = "B") => ({
   session_id: "session-A",

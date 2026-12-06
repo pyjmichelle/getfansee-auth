@@ -89,25 +89,25 @@ export interface DiditCreateSessionResponse {
   callback?: string;
 }
 
-/**
- * Determine if a status transition is valid/should be applied.
- * Prevents backwards transitions (e.g. approved -> in_progress from a stale webhook).
- */
-const STATUS_PRIORITY: Record<KycStatus, number> = {
-  [KYC_STATUS.NOT_STARTED]: 0,
-  [KYC_STATUS.INITIATED]: 1,
-  [KYC_STATUS.IN_PROGRESS]: 2,
-  [KYC_STATUS.SUBMITTED]: 3,
-  [KYC_STATUS.APPROVED]: 10,
-  [KYC_STATUS.DECLINED]: 10,
-  [KYC_STATUS.EXPIRED]: 5,
-  [KYC_STATUS.RESUBMISSION_REQUIRED]: 5,
-  [KYC_STATUS.ERROR]: 4,
+/** Conservative identity-only transitions. Terminal facts are immutable for
+ * this session. Any reconsideration requires a separately reviewed policy. */
+const TRANSITIONS: Partial<Record<KycStatus, readonly KycStatus[]>> = {
+  [KYC_STATUS.INITIATED]: [
+    KYC_STATUS.IN_PROGRESS,
+    KYC_STATUS.SUBMITTED,
+    KYC_STATUS.APPROVED,
+    KYC_STATUS.DECLINED,
+    KYC_STATUS.EXPIRED,
+  ],
+  [KYC_STATUS.IN_PROGRESS]: [
+    KYC_STATUS.SUBMITTED,
+    KYC_STATUS.APPROVED,
+    KYC_STATUS.DECLINED,
+    KYC_STATUS.EXPIRED,
+  ],
+  [KYC_STATUS.SUBMITTED]: [KYC_STATUS.APPROVED, KYC_STATUS.DECLINED, KYC_STATUS.EXPIRED],
 };
 
 export function shouldTransition(currentStatus: KycStatus, newStatus: KycStatus): boolean {
-  if (currentStatus === newStatus) return false;
-  // Terminal approved/declined can only be overridden by another terminal status
-  if (currentStatus === KYC_STATUS.APPROVED) return false;
-  return STATUS_PRIORITY[newStatus] >= STATUS_PRIORITY[currentStatus];
+  return TRANSITIONS[currentStatus]?.includes(newStatus) ?? false;
 }
