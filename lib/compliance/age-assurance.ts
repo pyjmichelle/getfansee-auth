@@ -177,36 +177,76 @@ export async function recordAssuranceStart(params: {
     console.error("[age-assurance] failed to record start:", error);
     return null;
   }
-  return data.id as string;
+  return typeof data?.id === "string" ? data.id : null;
 }
 
-/** Marks an evidence row terminal. Returns the row's expiry when it passed. */
-export async function resolveAssuranceCheck(params: {
-  checkId: string;
-  passed: boolean;
-  method?: AssuranceMethod;
-}): Promise<{ expiresAt: Date } | null> {
-  const admin = getSupabaseAdminClient();
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + AGE_ASSURANCE_TTL_HOURS * 60 * 60 * 1000);
+type AgeCheckBinding = { checkId: string; sessionId: string | null; provider: "didit" };
 
-  const { error } = await admin
+const AGE_CHECK_COLUMNS =
+  "id, method, status, country, provider, provider_session_id, expires_at, claimed_at";
+
+function boundAgeQuery(binding: AgeCheckBinding) {
+  const query = getSupabaseAdminClient()
+    .from("age_assurance_checks")
+    .select(AGE_CHECK_COLUMNS)
+    .eq("id", binding.checkId)
+    .eq("provider", binding.provider);
+  return binding.sessionId === null
+    ? query.is("provider_session_id", null)
+    : query.eq("provider_session_id", binding.sessionId);
+}
+
+async function readBoundAgeCheck(binding: AgeCheckBinding): Promise<AgeCheckRow> {
+  const { data, error } = await boundAgeQuery(binding).maybeSingle();
+  if (error || !data || data.id !== binding.checkId) {
+    throw new Error("Age verification evidence is unavailable");
+  }
+  if (!["pending", "passed", "failed"].includes(data.status)) {
+    throw new Error("Age verification evidence has an invalid status");
+  }
+  return data as AgeCheckRow;
+}
+
+/** The first bound pending-to-terminal write wins, including concurrent retries. */
+export async function resolveAssuranceCheck(
+  params: AgeCheckBinding & { passed: boolean }
+): Promise<AgeCheckRow> {
+  if (params.passed && !params.sessionId) {
+    throw new Error("Age verification session binding is missing");
+  }
+  const row = await readBoundAgeCheck(params);
+  if (row.status !== "pending") return row;
+
+  const now = new Date();
+  const query = getSupabaseAdminClient()
     .from("age_assurance_checks")
     .update({
       status: params.passed ? "passed" : "failed",
-      ...(params.method ? { method: params.method } : {}),
       verified_at: params.passed ? now.toISOString() : null,
-      expires_at: params.passed ? expiresAt.toISOString() : null,
+      expires_at: params.passed
+        ? new Date(now.getTime() + AGE_ASSURANCE_TTL_HOURS * 60 * 60 * 1000).toISOString()
+        : null,
       updated_at: now.toISOString(),
     })
-    .eq("id", params.checkId);
-
-  if (error) {
-    console.error("[age-assurance] failed to resolve check:", error);
-    return null;
+    .eq("id", params.checkId)
+    .eq("provider", params.provider)
+    .eq("status", "pending");
+  const { data, error } = await (
+    params.sessionId === null
+      ? query.is("provider_session_id", null)
+      : query.eq("provider_session_id", params.sessionId)
+  ).select("id");
+  if (error || !data || data.length > 1 || (data.length === 1 && data[0].id !== params.checkId)) {
+    throw new Error("Could not persist age verification decision");
   }
 
-  return params.passed ? { expiresAt } : null;
+  // A zero-row CAS can mean another writer won. Only a bound persisted terminal
+  // row proves that; an unchanged pending row or missing binding is an error.
+  const settled = await readBoundAgeCheck(params);
+  if (settled.status === "pending") {
+    throw new Error("Age verification decision was not persisted");
+  }
+  return settled;
 }
 
 /**
@@ -230,6 +270,7 @@ export async function claimPassedAgeCheck(checkId: string, secret: string): Prom
     .eq("status", "passed")
     .eq("claim_secret_hash", sha256Hex(secret))
     .is("claimed_at", null)
+    .gt("expires_at", now)
     .select("id");
 
   if (error) {
@@ -237,7 +278,7 @@ export async function claimPassedAgeCheck(checkId: string, secret: string): Prom
     return false;
   }
 
-  return (data?.length ?? 0) > 0;
+  return data?.length === 1;
 }
 
 /**
@@ -348,15 +389,20 @@ export async function startVendorAgeCheck(params: {
     });
   } catch (err) {
     console.error("[age-assurance] vendor session creation failed:", err);
-    await resolveAssuranceCheck({ checkId, passed: false });
+    await resolveAssuranceCheck({ checkId, sessionId: null, provider: "didit", passed: false });
     return { error: "Verification provider is unavailable" };
   }
 
   const admin = getSupabaseAdminClient();
-  await admin
+  const { data, error } = await admin
     .from("age_assurance_checks")
     .update({ provider_session_id: session.session_id, updated_at: new Date().toISOString() })
-    .eq("id", checkId);
+    .eq("id", checkId)
+    .eq("provider", "didit")
+    .eq("status", "pending")
+    .is("provider_session_id", null)
+    .select("id");
+  if (error || data?.length !== 1) return { error: "Could not start verification" };
 
   return { checkId, url: session.verification_url, claimSecret };
 }
@@ -386,7 +432,9 @@ interface AgeCheckRow {
   method: AssuranceMethod;
   status: string;
   country: string | null;
+  provider: string | null;
   provider_session_id: string | null;
+  claimed_at: string | null;
   expires_at: string | null;
 }
 
@@ -394,13 +442,12 @@ export async function getAgeCheck(checkId: string): Promise<AgeCheckRow | null> 
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("age_assurance_checks")
-    .select("id, method, status, country, provider_session_id, expires_at")
+    .select(AGE_CHECK_COLUMNS)
     .eq("id", checkId)
     .maybeSingle();
 
   if (error) {
-    console.error("[age-assurance] failed to load check:", error);
-    return null;
+    throw new Error("Age verification evidence is unavailable");
   }
   return (data as AgeCheckRow | null) ?? null;
 }
@@ -416,32 +463,53 @@ export async function finaliseVendorAgeCheck(
   checkId: string
 ): Promise<{ outcome: AgeDecisionOutcome; method: AssuranceMethod; country: string | null }> {
   const row = await getAgeCheck(checkId);
-  if (!row) return { outcome: "failed", method: "age_estimation", country: null };
-
-  if (row.status === "passed") {
-    return { outcome: "passed", method: row.method, country: row.country };
+  if (
+    !row ||
+    row.id !== checkId ||
+    row.provider !== "didit" ||
+    !["pending", "passed", "failed"].includes(row.status)
+  ) {
+    throw new Error("Age verification evidence is unavailable");
   }
-  if (row.status === "failed") {
-    return { outcome: "failed", method: row.method, country: row.country };
-  }
-  if (!row.provider_session_id) {
-    return { outcome: "pending", method: row.method, country: row.country };
-  }
+  const result = (persisted: AgeCheckRow) => {
+    if (
+      persisted.status === "passed" &&
+      (!persisted.provider_session_id ||
+        !persisted.expires_at ||
+        !Number.isFinite(Date.parse(persisted.expires_at)) ||
+        Date.parse(persisted.expires_at) <= Date.now() ||
+        persisted.claimed_at)
+    ) {
+      throw new Error("Age verification check is expired or already claimed");
+    }
+    return {
+      outcome: persisted.status as AgeDecisionOutcome,
+      method: persisted.method,
+      country: persisted.country,
+    };
+  };
+  if (row.status !== "pending") return result(row);
+  if (!row.provider_session_id) return result(row);
+  const binding: AgeCheckBinding = {
+    checkId,
+    sessionId: row.provider_session_id,
+    provider: "didit",
+  };
 
   let decision: Record<string, unknown> | null;
   try {
     decision = await getDiditSessionDecision(row.provider_session_id);
   } catch (err) {
     console.error("[age-assurance] decision fetch failed:", err);
-    return { outcome: "pending", method: row.method, country: row.country };
+    return result(await readBoundAgeCheck(binding));
   }
 
   const outcome = interpretDiditAgeStatus(decision?.status as string | undefined);
-  if (outcome !== "pending") {
-    await resolveAssuranceCheck({ checkId, passed: outcome === "passed" });
-  }
-
-  return { outcome, method: row.method, country: row.country };
+  const persisted =
+    outcome === "pending"
+      ? await readBoundAgeCheck(binding)
+      : await resolveAssuranceCheck({ ...binding, passed: outcome === "passed" });
+  return result(persisted);
 }
 
 /**
@@ -452,36 +520,12 @@ export async function applyVendorAgeDecision(
   binding: { checkId: string; sessionId: string; provider: "didit" },
   status: string
 ): Promise<{ handled: boolean }> {
-  const admin = getSupabaseAdminClient();
-  const query = () =>
-    admin
-      .from("age_assurance_checks")
-      .select("id, status")
-      .eq("id", binding.checkId)
-      .eq("provider_session_id", binding.sessionId)
-      .eq("provider", binding.provider);
-  const { data: row, error: readError } = await query().maybeSingle();
-  if (readError || !row || row.id !== binding.checkId) return { handled: false };
-  const outcome = interpretDiditAgeStatus(status);
-  if (outcome === "pending" || row.status === "passed" || row.status === "failed")
+  try {
+    const outcome = interpretDiditAgeStatus(status);
+    if (outcome === "pending") await readBoundAgeCheck(binding);
+    else await resolveAssuranceCheck({ ...binding, passed: outcome === "passed" });
     return { handled: true };
-
-  const now = new Date();
-  const passed = outcome === "passed";
-  const { data, error } = await admin
-    .from("age_assurance_checks")
-    .update({
-      status: passed ? "passed" : "failed",
-      verified_at: passed ? now.toISOString() : null,
-      expires_at: passed
-        ? new Date(now.getTime() + AGE_ASSURANCE_TTL_HOURS * 60 * 60 * 1000).toISOString()
-        : null,
-      updated_at: now.toISOString(),
-    })
-    .eq("id", binding.checkId)
-    .eq("provider_session_id", binding.sessionId)
-    .eq("provider", binding.provider)
-    .eq("status", "pending")
-    .select("id");
-  return { handled: !error && data?.length === 1 };
+  } catch {
+    return { handled: false };
+  }
 }
