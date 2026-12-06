@@ -275,14 +275,22 @@ const cases = [
         for (const link of await menuLinks.all())
           fixture.sideMenuLinkBoxes.push(await target44(link));
         await capture("side-menu");
-        await dialog.getByRole("button", { name: /Wallet balance:/ }).click();
+        const walletTrigger = dialog.getByRole("button", { name: /Wallet balance:/ });
+        await walletTrigger.click();
         const wallet = page.getByRole("dialog").filter({ hasText: "Wallet top-ups coming soon" });
         await expect(wallet).toHaveClass(/gfs-neutral/);
         assert.equal((await styles(wallet)).background, "rgb(16, 17, 20)");
         await capture("wallet-nested");
         await wallet.getByRole("button", { name: "Got it" }).click();
+        // The exiting wallet remains Radix's top dismissable layer until unmount.
+        // Wait for its real dismissal and focus return before escaping the Sheet.
+        await expect(wallet).toHaveCount(0);
+        await expect(walletTrigger).toBeFocused();
         await page.keyboard.press("Escape");
-        await page.getByRole("button", { name: "Open menu" }).click();
+        await expect(dialog).toHaveCount(0);
+        const menuTrigger = page.getByRole("button", { name: "Open menu" });
+        await expect(menuTrigger).toBeFocused();
+        await menuTrigger.click();
         await closeTarget(dialog);
         await builtInClose(dialog).click();
         await expect(dialog).toHaveCount(0);
