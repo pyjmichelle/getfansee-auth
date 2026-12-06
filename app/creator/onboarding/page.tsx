@@ -19,6 +19,7 @@ export default function CreatorOnboardingPage() {
   const router = useRouter();
   const auth = useAuth();
   const [isLoading, setIsLoading] = useState(true);
+  const [profileReadAttempt, setProfileReadAttempt] = useState(0);
   const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
   const ownerId = auth.authenticated ? (auth.user?.id ?? null) : null;
   const ownerRef = useRef(ownerId);
@@ -57,24 +58,23 @@ export default function CreatorOnboardingPage() {
         }
 
         const profileResponse = await fetch("/api/profile", { signal: controller.signal });
-        if (profileResponse.ok) {
-          const profileData = (await profileResponse.json()).profile;
-          if (active && profileData?.id === ownerId) {
-            setProfile(profileData);
-            setFormData({
-              display_name: profileData.display_name || "",
-              bio: profileData.bio || "",
-              avatar_url: profileData.avatar_url || "",
-            });
+        if (!profileResponse.ok) throw new Error("Profile read failed");
+        const profileData = (await profileResponse.json()).profile;
+        if (!active) return;
+        if (!profileData || profileData.id !== ownerId) throw new Error("Profile owner mismatch");
+        setProfile(profileData);
+        setFormData({
+          display_name: profileData.display_name || "",
+          bio: profileData.bio || "",
+          avatar_url: profileData.avatar_url || "",
+        });
 
-            // Check if KYC is already in progress or completed
-            const kycResponse = await fetch("/api/kyc/status", { signal: controller.signal });
-            if (kycResponse.ok) {
-              const kycData = await kycResponse.json();
-              if (active && kycData.status && kycData.status !== "not_started") {
-                setCurrentStep("kyc");
-              }
-            }
+        // Check if KYC is already in progress or completed
+        const kycResponse = await fetch("/api/kyc/status", { signal: controller.signal });
+        if (kycResponse.ok) {
+          const kycData = await kycResponse.json();
+          if (active && kycData.status && kycData.status !== "not_started") {
+            setCurrentStep("kyc");
           }
         }
       } catch (err) {
@@ -94,7 +94,7 @@ export default function CreatorOnboardingPage() {
       active = false;
       controller.abort();
     };
-  }, [router, ownerId, auth.authenticated, auth.user]);
+  }, [router, ownerId, auth.authenticated, auth.user, profileReadAttempt]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,6 +177,21 @@ export default function CreatorOnboardingPage() {
     return (
       <PageShell user={null} notificationCount={0} maxWidth="3xl">
         <LoadingState type="spinner" text="Loading profile..." />
+      </PageShell>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <PageShell user={null} notificationCount={0} maxWidth="3xl">
+        <div className="card-block p-6 my-6">
+          <p role="alert" className="text-error mb-4">
+            {error || "Failed to load profile"}
+          </p>
+          <Button onClick={() => setProfileReadAttempt((attempt) => attempt + 1)}>
+            Retry loading profile
+          </Button>
+        </div>
       </PageShell>
     );
   }

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   fetch: vi.fn(),
   toast: vi.fn(),
   changed: vi.fn(),
+  push: vi.fn(),
 }));
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
@@ -42,7 +43,16 @@ vi.mock("react", async (original) => {
         });
       }, deps);
     },
-    useState: (initial: unknown) => [initial, vi.fn()],
+    useState: (initial: unknown) => {
+      const index = h.cursor++;
+      if (!(index in h.slots)) h.slots[index] = initial;
+      return [
+        h.slots[index],
+        (value: unknown) => {
+          h.slots[index] = typeof value === "function" ? value(h.slots[index]) : value;
+        },
+      ];
+    },
   };
 });
 vi.mock("@/contexts/auth-context", () => ({ useAuth: () => h.auth }));
@@ -60,6 +70,12 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean;
   }) => (asChild ? children : createElement("button", { onClick, disabled }, children)),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/components/page-shell", () => ({
+  PageShell: ({ children }: { children: ReactNode }) => children,
+}));
+import CreatorOnboardingPage from "@/app/creator/onboarding/page";
+const router = { push: h.push };
 import { KycStatusCard } from "@/components/kyc/kyc-status-card";
 import { canEnterCreatorStudio, createIdentityReader } from "@/components/kyc/identity-access";
 
@@ -83,12 +99,12 @@ async function settle() {
   h.effects.splice(0).forEach((effect) => effect());
   return view;
 }
-function retry(node: ReactNode): (() => Promise<void>) | undefined {
-  if (Array.isArray(node)) return node.map(retry).find(Boolean);
+function retry(node: ReactNode, label = "Retry status"): (() => Promise<void>) | undefined {
+  if (Array.isArray(node)) return node.map((child) => retry(child, label)).find(Boolean);
   if (!node || typeof node !== "object" || !("props" in node)) return;
   const element = node as ReactElement<{ children?: ReactNode; onClick?: () => Promise<void> }>;
-  if (element.props.children === "Retry status") return element.props.onClick;
-  return retry(element.props.children);
+  if (element.props.children === label) return element.props.onClick;
+  return retry(element.props.children, label);
 }
 const ok = (status: string) => ({ ok: true, json: async () => ({ success: true, status }) });
 beforeEach(() => {
@@ -207,4 +223,59 @@ describe("identity approval UI and owner isolation", () => {
     expect(reader.getSnapshot().status).toBeNull();
     expect(createIdentityReader("owner-b").getSnapshot().status).toBeNull();
   });
+});
+
+describe("onboarding profile read recovery", () => {
+  function renderPage() {
+    h.cursor = 0;
+    return CreatorOnboardingPage();
+  }
+  async function settlePage() {
+    h.effects.splice(0).forEach((effect) => effect());
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    return renderPage();
+  }
+  it.each(["503", "wrong owner"])(
+    "blocks the form after %s and retries the real owner read",
+    async (failure) => {
+      h.fetch.mockResolvedValueOnce(
+        failure === "503"
+          ? { ok: false, status: 503 }
+          : {
+              ok: true,
+              json: async () => ({
+                profile: { id: "another-owner", display_name: "Private other name" },
+              }),
+            }
+      );
+      renderPage();
+      const failed = await settlePage();
+      const html = renderToStaticMarkup(failed);
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("Failed to load profile");
+      expect(html).toContain("Retry loading profile");
+      expect(html).not.toContain("<form");
+      expect(html).not.toContain("Private other name");
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(h.fetch).toHaveBeenCalledTimes(1);
+      h.fetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            profile: { id: "owner-a", role: "fan", display_name: "Current owner" },
+          }),
+        })
+        .mockResolvedValueOnce(ok("not_started"));
+      const click = retry(failed, "Retry loading profile");
+      expect(click).toBeTypeOf("function");
+      click?.();
+      renderPage();
+      const restored = renderToStaticMarkup(await settlePage());
+      expect(restored).toContain('data-testid="onboarding-ready"');
+      expect(restored).toContain("<form");
+      expect(restored).toContain("Current owner");
+      expect(h.fetch).toHaveBeenCalledTimes(3);
+      expect(h.toast).not.toHaveBeenCalled();
+    }
+  );
 });
