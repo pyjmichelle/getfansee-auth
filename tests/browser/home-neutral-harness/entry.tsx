@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { createRoot } from "react-dom/client";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import { HomeFeedClient } from "@/app/home/components/HomeFeedClient";
 import { UnlockProvider } from "@/contexts/unlock-context";
 import type { Post } from "@/lib/types";
@@ -59,7 +59,7 @@ function Fixture() {
           currentUser={{ id: userId, email: "fixture@example.invalid", role: "fan" }}
         />
       )}
-      <Toaster />
+      <Toaster richColors position="top-center" />
     </UnlockProvider>
   );
 }

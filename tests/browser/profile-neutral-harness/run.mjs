@@ -117,6 +117,7 @@ for (const file of [
   ...productSources,
   "app/me/me-v6.css",
   "components/page-shell.tsx",
+  "components/ui/sonner.tsx",
   "styles/neutral-v6.css",
 ]) {
   report.sourceHashes[file] = createHash("sha256")
@@ -439,6 +440,28 @@ const cases = [
       assert.match(metrics.font, /Segoe UI/);
       assert(metrics.targets.every((height) => height >= 44));
       assert(metrics.inputHeight >= 44);
+      const biography = await page.getByLabel("Bio", { exact: true }).evaluate((element) => {
+        const style = getComputedStyle(element),
+          box = element.getBoundingClientRect();
+        const radius = Math.min(
+          parseFloat(style.borderTopLeftRadius),
+          box.width / 2,
+          box.height / 2
+        );
+        const x = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+        const y = parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth);
+        // The content's top-left must lie inside the rounded clipping boundary.
+        return {
+          firstGlyphUnclipped:
+            x >= radius || y >= radius || (radius - x) ** 2 + (radius - y) ** 2 <= radius ** 2,
+          overflowing: element.scrollWidth > element.clientWidth,
+          radius,
+          x,
+          y,
+        };
+      });
+      assert(biography.firstGlyphUnclipped, JSON.stringify(biography));
+      assert.equal(biography.overflowing, false);
       await page.getByRole("button", { name: "Edit Profile" }).focus();
       await page.keyboard.press("Enter");
       // The natural order includes the roving Settings tab and its focusable
@@ -497,7 +520,7 @@ try {
         route.request().resourceType() === "document"
           ? route.fulfill({
               contentType: "text/html",
-              body: '<!doctype html><html><body><div id="root"></div></body></html>',
+              body: '<!doctype html><html lang="en" class="dark"><body><div id="root"></div></body></html>',
             })
           : route.abort()
       );

@@ -318,3 +318,8 @@
 .gfs-neutral .neutral-account-balance :is(p, a) {
   color: #f4f2ef;
 }
+
+/* The sheet CTA uses the neutral light fill through --wine. */
+.gfs-neutral[data-slot="sheet-content"] .neutral-creation-link {
+  color: #101114;
+}

@@ -84,6 +84,7 @@ report.sourceHashes = Object.fromEntries(
     [
       "app/home/components/HomeFeedClient.tsx",
       "components/nav-header.tsx",
+      "components/ui/sonner.tsx",
       "components/page-shell.tsx",
       "components/wallet-balance-preview.tsx",
       "components/account-panel.tsx",
@@ -207,6 +208,40 @@ async function balanceContrast(menu) {
   }
   return evidence;
 }
+async function creationContrast(link) {
+  const colors = await link.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      foreground: style.color,
+      background: style.backgroundImage,
+      opacity: style.opacity,
+      icon: getComputedStyle(element.querySelector("svg")).color,
+    };
+  });
+  const luminance = (color) => {
+    const channels = color
+      .match(/[\d.]+/g)
+      .slice(0, 3)
+      .map(Number)
+      .map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const stops = colors.background.match(/rgba?\([^)]+\)/g);
+  assert(stops?.length, `Expected visible CTA gradient: ${JSON.stringify(colors)}`);
+  assert.equal(colors.opacity, "1");
+  for (const foreground of [colors.foreground, colors.icon]) {
+    for (const stop of stops) {
+      const light = luminance(foreground),
+        dark = luminance(stop);
+      const contrast = (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05);
+      assert(contrast >= 4.5, `CTA text/icon contrast ${contrast}: ${JSON.stringify(colors)}`);
+    }
+  }
+  return colors;
+}
 const cases = [
   [
     "feed-interactions",
@@ -274,6 +309,9 @@ const cases = [
         fixture.sideMenuLinkBoxes = [];
         for (const link of await menuLinks.all())
           fixture.sideMenuLinkBoxes.push(await target44(link));
+        const creationLink = dialog.getByRole("link", { name: "Start Creating", exact: true });
+        await target44(creationLink);
+        fixture.creationContrast = await creationContrast(creationLink);
         await capture("side-menu");
         const walletTrigger = dialog.getByRole("button", { name: /Wallet balance:/ });
         await walletTrigger.click();
@@ -377,7 +415,25 @@ cases.push([
       await expect(badge).toHaveText("3");
     }
     if (width >= 768) {
-      await page.getByTestId("search-button").click();
+      const searchButton = page.getByTestId("search-button");
+      await expect(searchButton).toHaveAccessibleName("Search creators, tags...");
+      const textLayout = await searchButton.locator("span").evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return {
+          lines: range.getClientRects().length,
+          textHeight: range.getBoundingClientRect().height,
+          height: element.getBoundingClientRect().height,
+          width: element.getBoundingClientRect().width,
+        };
+      });
+      assert.equal(textLayout.lines, 1, JSON.stringify(textLayout));
+      assert(
+        textLayout.width > 0 && textLayout.textHeight <= textLayout.height,
+        JSON.stringify(textLayout)
+      );
+      await searchButton.focus();
+      await page.keyboard.press("Enter");
       await page.getByTestId("search-input").fill("fixture");
       await expect(page.getByText("No creators found", { exact: true })).toBeVisible();
       const dropdown = page.locator(".neutral-search-results");
@@ -486,7 +542,7 @@ try {
         if (url.pathname === "/__qa")
           return route.fulfill({
             contentType: "text/html",
-            body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/__qa.css"></head><body><div id="root"></div><script src="/__qa.js"></script></body></html>',
+            body: '<!doctype html><html lang="en" class="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/__qa.css"></head><body><div id="root"></div><script src="/__qa.js"></script></body></html>',
           });
         if (url.pathname === "/__qa.js")
           return route.fulfill({
@@ -638,6 +694,7 @@ try {
             accountAdd: fixture.accountAddBox,
           },
           balanceContrast: fixture.balanceContrast,
+          creationContrast: fixture.creationContrast,
         };
       } catch (error) {
         result = { width, name, status: "FAIL", error: error.stack, fixture };

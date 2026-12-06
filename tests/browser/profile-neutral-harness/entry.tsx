@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import ProfilePage from "@/app/me/page";
 import { AuthFixture, initialIdentity, secondIdentity, installTransport } from "./fixtures";
 
@@ -16,7 +16,7 @@ function Harness() {
       <AuthFixture.Provider value={identity}>
         <ProfilePage />
       </AuthFixture.Provider>
-      <Toaster />
+      <Toaster richColors position="top-center" />
     </>
   );
 }

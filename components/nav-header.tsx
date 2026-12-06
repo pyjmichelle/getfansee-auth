@@ -264,7 +264,13 @@ export function NavHeader({
         </Link>
 
         {/* Desktop search bar — inline expandable */}
-        <div ref={searchContainerRef} className="hidden md:flex flex-1 max-w-[420px] mx-6 relative">
+        <div
+          ref={searchContainerRef}
+          className={cn(
+            "hidden md:flex flex-1 max-w-[420px] mx-6 relative",
+            theme === "neutral" && "min-w-0"
+          )}
+        >
           {searchActive ? (
             <div data-testid="search-modal" className="w-full">
               <div className="w-full relative">
@@ -365,7 +371,9 @@ export function NavHeader({
               onMouseEnter={() => warmRoute("/search")}
             >
               <Search className="size-[14px] shrink-0" aria-hidden="true" />
-              <span>Search creators, tags...</span>
+              <span className={theme === "neutral" ? "min-w-0 truncate text-left" : undefined}>
+                Search creators, tags...
+              </span>
             </button>
           )}
         </div>
@@ -646,7 +654,7 @@ export function NavHeader({
                         <Separator className="my-2" />
                         <Link
                           href="/creator/upgrade"
-                          className="flex items-center gap-2 w-full h-9 px-3 rounded-[var(--radius-sm)] bg-gradient-to-r from-[var(--wine)] to-[var(--wine)] text-white text-small font-medium  hover:brightness-110 transition-[filter] duration-150"
+                          className="neutral-creation-link flex items-center gap-2 w-full h-9 px-3 rounded-[var(--radius-sm)] bg-gradient-to-r from-[var(--wine)] to-[var(--wine)] text-white text-small font-medium  hover:brightness-110 transition-[filter] duration-150"
                           onMouseEnter={() => warmRoute("/creator/upgrade")}
                           onTouchStart={() => warmRoute("/creator/upgrade")}
                           onClick={() => {

@@ -153,7 +153,9 @@
   font-size: 16px;
   box-shadow: none;
 }
-.gfs-settings textarea {
+/* Outrank the shared glass-input capsule in generated CSS as well. */
+.gfs-neutral .gfs-settings textarea {
+  border-radius: 12px;
   min-height: 120px;
   resize: vertical;
 }
