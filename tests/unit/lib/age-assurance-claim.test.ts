@@ -12,6 +12,7 @@ const updateChain = {
   update: vi.fn().mockReturnThis(),
   eq: vi.fn().mockReturnThis(),
   is: vi.fn().mockReturnThis(),
+  gt: vi.fn().mockReturnThis(),
   select: vi.fn(),
 };
 
@@ -52,6 +53,7 @@ describe("claimPassedAgeCheck", () => {
     updateChain.update.mockReturnThis();
     updateChain.eq.mockReturnThis();
     updateChain.is.mockReturnThis();
+    updateChain.gt.mockReturnThis();
   });
 
   // Every guard lives in one UPDATE's WHERE clause on purpose: reading the row
@@ -70,6 +72,7 @@ describe("claimPassedAgeCheck", () => {
       createHash("sha256").update("s3cret").digest("hex")
     );
     expect(updateChain.is).toHaveBeenCalledWith("claimed_at", null);
+    expect(updateChain.gt).toHaveBeenCalledWith("expires_at", expect.any(String));
   });
 
   // A replay updates nothing, and "nothing updated" has to read as a refusal.
