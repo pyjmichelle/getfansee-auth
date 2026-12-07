@@ -8,6 +8,9 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const fixtureSourceURL = new URL("http://kyc.fixture/test");
+const viewports = [390, 1440];
+const compileOnly = process.argv.includes("--compile-only");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.resolve(process.env.QA_SOURCE_ROOT || process.cwd());
 const deps = path.resolve(process.env.QA_DEPS_ROOT || source);
@@ -91,11 +94,17 @@ const productInputs = Object.keys(bundle.metafile.inputs)
       !input.includes("/node_modules/") &&
       !input.includes("/tests/")
   );
+const placeholderSourcePath = path.join(source, "public/placeholder.svg");
+const placeholder = await readFile(placeholderSourcePath);
 const report = {
   status: "NOTRUN",
   browserStatus: "NOTRUN",
   sourceSha,
   expectedCases: 20,
+  fixtureSourceURL: fixtureSourceURL.href,
+  staticAssets: {
+    "/placeholder.svg": { sourcePath: placeholderSourcePath, sha256: sha(placeholder) },
+  },
   scope:
     "Real KycStatusCard, onboarding page and production Toaster; synthetic Auth/fetch/router/PageShell/theme and SDK trap. No real service, SDK, supplier, account, persistence or Creator provisioning acceptance.",
   sourceHashes: Object.fromEntries(
@@ -117,20 +126,6 @@ const report = {
 };
 const reportFile = path.join(evidence, "report.json");
 const save = () => writeFile(reportFile, JSON.stringify(report, null, 2));
-await writeFile(path.join(evidence, "kyc.js"), script);
-await save();
-if (process.argv.includes("--compile-only")) {
-  console.log(
-    JSON.stringify({
-      status: "COMPILE_OK",
-      browserStatus: "NOTRUN",
-      sourceSha,
-      expectedCases: report.expectedCases,
-      reportFile,
-    })
-  );
-  process.exit(0);
-}
 async function cssFiles(dir) {
   const files = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -140,24 +135,6 @@ async function cssFiles(dir) {
   }
   return files.sort();
 }
-const styles = process.env.QA_CSS_FILE
-  ? [path.resolve(process.env.QA_CSS_FILE)]
-  : await cssFiles(path.join(deps, ".next/static"));
-assert(styles.length, "Default build CSS is required via QA_CSS_FILE or QA_DEPS_ROOT/.next/static");
-const contents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
-const css =
-  contents.join("\n") +
-  "\n" +
-  bundle.outputFiles
-    .filter((file) => file.path.endsWith(".css"))
-    .map((file) => file.text)
-    .join("\n");
-report.cssSourceHashes = Object.fromEntries(
-  styles.map((file, index) => [file, sha(contents[index])])
-);
-report.injectedCssSha256 = sha(css);
-await writeFile(path.join(evidence, "kyc.css"), css);
-await save();
 const { chromium, expect } = requireDeps("@playwright/test");
 const reply = (status, extra = {}) => ({
   body: {
@@ -363,11 +340,52 @@ const cases = [
     },
   ],
 ];
+const caseFilter = process.env.QA_CASE_FILTER;
+assert(
+  caseFilter === undefined || (caseFilter.length > 0 && cases.some(([name]) => name === caseFilter)),
+  `Unknown or empty QA_CASE_FILTER: ${JSON.stringify(caseFilter)}`
+);
+const selectedCases = cases.filter(([name]) => caseFilter === undefined || name === caseFilter);
+assert(selectedCases.length > 0, "At least one scenario must be selected");
+report.selectedCaseNames = selectedCases.map(([name]) => name);
+report.expectedCases = selectedCases.length * viewports.length;
+await writeFile(path.join(evidence, "kyc.js"), script);
+await save();
+if (compileOnly) {
+  console.log(
+    JSON.stringify({
+      status: "COMPILE_OK",
+      browserStatus: "NOTRUN",
+      sourceSha,
+      expectedCases: report.expectedCases,
+      reportFile,
+    })
+  );
+  process.exit(0);
+}
+const styles = process.env.QA_CSS_FILE
+  ? [path.resolve(process.env.QA_CSS_FILE)]
+  : await cssFiles(path.join(deps, ".next/static"));
+assert(styles.length, "Default build CSS is required via QA_CSS_FILE or QA_DEPS_ROOT/.next/static");
+const contents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
+const css =
+  contents.join("\n") +
+  "\n" +
+  bundle.outputFiles
+    .filter((file) => file.path.endsWith(".css"))
+    .map((file) => file.text)
+    .join("\n");
+report.cssSourceHashes = Object.fromEntries(
+  styles.map((file, index) => [file, sha(contents[index])])
+);
+report.injectedCssSha256 = sha(css);
+await writeFile(path.join(evidence, "kyc.css"), css);
+await save();
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
-  for (const width of [390, 1440])
-    for (const [name, config, run] of cases) {
+  for (const width of viewports)
+    for (const [name, config, run] of selectedCases) {
       const page = await browser.newPage({ viewport: { width, height: 1000 } });
       const errors = [],
         unexpected = [];
@@ -378,10 +396,11 @@ try {
       await page.addInitScript((config) => {
         window.kycConfig = config;
       }, config);
-      // Every actual network request is trapped. Only the initial fixture document is permitted.
+      // Every actual request is trapped; permitted resources are fulfilled from local bytes.
       await page.route("**/*", (route) => {
         if (
-          route.request().url() === "http://kyc.fixture/test" &&
+          route.request().url() === fixtureSourceURL.href &&
+          route.request().method() === "GET" &&
           route.request().isNavigationRequest() &&
           route.request().resourceType() === "document"
         ) {
@@ -390,11 +409,20 @@ try {
             body: '<!doctype html><html class="dark" lang="en"><body><div id="root"></div></body></html>',
           });
         }
+        const requestURL = new URL(route.request().url());
+        if (
+          requestURL.origin === fixtureSourceURL.origin &&
+          route.request().method() === "GET" &&
+          requestURL.pathname === "/placeholder.svg" &&
+          requestURL.search === ""
+        ) {
+          return route.fulfill({ contentType: "image/svg+xml", body: placeholder });
+        }
         unexpected.push(route.request().url());
         return route.abort();
       });
       try {
-        await page.goto("http://kyc.fixture/test");
+        await page.goto(fixtureSourceURL.href);
         await page.addStyleTag({ content: css });
         await page.addScriptTag({ content: script });
         await run(page);
