@@ -78,7 +78,27 @@
   flex: 1;
   min-width: 44px;
   min-height: 44px;
+  border: 1px solid #a1a1aa;
+  border-radius: 999px;
+  background: #27272a;
+  color: #fafafa;
   font-size: 14px;
+}
+
+.actions button:hover {
+  border-color: #fafafa;
+  background: #3f3f46;
+}
+
+.actions button:first-child {
+  border-color: #fafafa;
+  background: #fafafa;
+  color: #18181b;
+}
+
+.actions button:first-child:hover {
+  border-color: #e4e4e7;
+  background: #e4e4e7;
 }
 
 .panel :is(button, a):focus-visible {
