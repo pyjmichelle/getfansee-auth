@@ -2,11 +2,15 @@ import type { ComponentProps } from "react";
 
 export const creatorId = "11111111-1111-4111-8111-111111111111";
 export const viewerId = "22222222-2222-4222-8222-222222222222";
-export const useAuth = () => ({
+// Match AuthContext: identity references remain stable between unchanged renders.
+const fixtureUser = { id: viewerId, email: "fixture@example.invalid" };
+const fixtureProfile = { role: "fan", display_name: "Fixture Fan", avatar_url: null };
+const fixtureAuth = {
   authenticated: true,
-  user: { id: viewerId, email: "fixture@example.invalid" },
-  profile: { role: "fan", display_name: "Fixture Fan", avatar_url: null },
-});
+  user: fixtureUser,
+  profile: fixtureProfile,
+};
+export const useAuth = () => fixtureAuth;
 export const useParams = () => ({ id: creatorId });
 export const usePathname = () => `/creator/${creatorId}`;
 export const useRouter = () => ({
@@ -199,7 +203,7 @@ export async function signOut() {
   window.creatorFixture.routes.push("sign-out");
 }
 export async function getCurrentUser() {
-  return { id: viewerId, email: "fixture@example.invalid" };
+  return fixtureUser;
 }
 export async function getWalletBalance() {
   return 0;
