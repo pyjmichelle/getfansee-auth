@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Auth / Creator UI checkpoint 2026-12-07
+
+Frozen product75e8b6b9b679bb57ba4bd321e5d5acabbd3b160c: scoped synthetic UI accepted; [evidence and four independent reports](../reports/auth-creator-ui-2026-12-07.md). Final default build and lastCreator2 PASS; cumulative uniqueAuth9/Creator16/recovery3 retain actual executionSHAs, not one finalSHA suite. Cookie/OAuth screenshot occlusion and closing-animation screenshot limits remain explicit. No unchanged full suite rerun. Creator content library and session lifecycle recovery are next isolated batches. Real services/full35screens/business/legal release remain unaccepted.
+
 ## Identity transaction acceptance 2026-12-07
 
 Frozen candidate `9566f8a217184879e6cfbe5ee702316bc7e5d97f` passes scoped local identitytransaction/permission/UI acceptance: [actual evidence and independent Fan/Creator/UI/Security reports](../reports/identity-transaction-2026-12-07.md). NewRPC closes prior earlyreceipt/multitable identityevent partialwrites and automaticqualifications; owner-correct UI is truthful. Defaultbuild,869unit/14resource skips,SQL106 and Home42/Me26/pages13 actuallypassed ata315; newidentity20 accepted via18original+2targeted retry, with originalFAIL retained. Do not repeat passed suites for a fixture-only correction or report14existing resource skips as newprogress. Sessioncreation recovery/manualreview/realresources/nativeconcurrency remain incomplete; no productionlaunch acceptance. Next independentwriters are delivering the Auth family and publicCreator page; these are pending relevantbrowser validation.

@@ -165,3 +165,7 @@ Candidate `f43206325892494a2be88a9b8e53ecd0b4f729d4` closes the localbuild block
 ## Identity event transaction checkpoint 2026-12-07
 
 Candidate `9566f8a217184879e6cfbe5ee702316bc7e5d97f` replaces identitywebhook partialwrites with a service-only invokerfactRPC and removes identity-triggered age/Creator/award/referral writes; old eventP0 text in historical reports is superseded within this scope. Newmigration is not yet appliedremotely; currentcode needs it before realenvironment integration. The legacy verify-kyc-flow script is intentionallyblocked because its directgrants/oldreceipt checks are not validacceptance; do not bypass its guard. [Currentevidence](docs/reports/identity-transaction-2026-12-07.md). Resource-limitedintegration checks remainseparate; reuse unchangedpassed scopes with originalSHA rather than rerunningwhole suites. No productionmigration/deployment is authorized.
+
+## Auth / Creator UI checkpoint 2026-12-07
+
+Product75e8b6b9b679bb57ba4bd321e5d5acabbd3b160c passes scoped synthetic Auth/Creator UI acceptance with original per-case executionSHA and preserved FAIL histories. Defaultbuild and finalCreator2 actually passed here; unchanged suites were not repeated. See [evidence and separate Fan/Creator/UI/Security conclusions](docs/reports/auth-creator-ui-2026-12-07.md). This does not prove real Auth/Storage, all35screens or full MVP. Next independent writers own Creator library route-local files, posts field projection and newKYC session lifecycle; migration writer is serialized.
