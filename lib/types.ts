@@ -38,7 +38,7 @@ export type Post = {
   price_cents?: number | null;
   preview_enabled?: boolean;
   watermark_enabled?: boolean | null;
-  likes_count?: number;
+  likes_count?: number | null;
   comments_count?: number;
   created_at?: string;
   creator?: {

@@ -291,10 +291,10 @@ export async function listCreatorPosts(
       media_url: null,
       is_locked: post.is_locked || post.visibility !== "free",
       visibility: post.visibility ?? "",
-      price_cents: post.price_cents || null,
+      price_cents: post.price_cents ?? null,
       preview_enabled: post.preview_enabled || false,
       watermark_enabled: post.watermark_enabled !== undefined ? post.watermark_enabled : true,
-      likes_count: post.likes_count || 0,
+      likes_count: post.likes_count ?? null,
       created_at: post.created_at,
     }));
 
