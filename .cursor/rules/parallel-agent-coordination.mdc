@@ -27,6 +27,14 @@ Never run two file-editing agents in the same checkout. Give each its own:
 - **Worktrees** (local): editor `/worktree`, `/best-of-n`, `/apply-worktree`, or the Agents Window. Init is configured in `.cursor/worktrees.json`. Each agent = its own checkout + branch; merge via PR.
 - **Cloud Agents** / `best-of-n-runner` subagent: isolated VM/worktree + branch + PR.
 
+## Hooks in a newly created or sparse worktree
+
+Git can share `core.hooksPath=.husky/_` across worktrees while the ignored `.husky/_` helper directory is absent in a new worktree. A successful commit alone therefore does not prove hooks ran.
+
+Before the first commit, initialize Husky through the project's already installed, lockfile-matching local CLI, then verify both the configured hooks path and executable helpers in this worktree. Normal frozen installation may already run the prepare step; verify its result. When reusing existing dependencies in a sparse checkout, do not assume prepare ran, install unrelated dependencies, or copy environment files. Never disable hooks to compensate.
+
+Keep the actual lint-staged and commit hook output as evidence. If hooks were absent, preserve that fact and run a normal commit with the actual files staged after fixing initialization; an amend with no staged files is not a substitute for the staged-file checks. Keep this correction confined to the agent's own branch and preserve product file hashes when reusing earlier passing test evidence.
+
 ## Layer 2 — Decomposition with disjoint file ownership
 
 A **lead/orchestrator** (Planner → Implementer → Verifier) splits work so domains do not overlap. Default ownership map for this repo:
