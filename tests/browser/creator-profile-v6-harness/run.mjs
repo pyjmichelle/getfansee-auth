@@ -116,6 +116,11 @@ for (const file of [
   "components/page-shell.tsx",
   "components/ui/sonner.tsx",
   "styles/neutral-v6.css",
+  "tests/browser/creator-profile-v6-harness/run.mjs",
+  "tests/browser/creator-profile-v6-harness/fixtures.tsx",
+  "tests/browser/creator-profile-v6-harness/granted-sample.webm",
+  "public/images/avatars/creator-default.jpg",
+  "public/images/avatars/fan-default.jpg",
 ]) {
   report.sourceHashes[file] = createHash("sha256")
     .update(await readFile(path.join(source, file)))
@@ -123,52 +128,7 @@ for (const file of [
 }
 const reportFile = path.join(evidence, "report.json");
 await writeFile(reportFile, JSON.stringify(report, null, 2));
-if (process.argv.includes("--compile-only")) {
-  console.log(
-    JSON.stringify({
-      status: "COMPILE_OK",
-      browserStatus: "NOTRUN",
-      sourceSha,
-      bundleBytes: bundle.outputFiles[0].contents.length,
-    })
-  );
-  process.exit(0);
-}
-async function cssFiles(dir) {
-  const files = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await cssFiles(full)));
-    else if (entry.name.endsWith(".css")) files.push(full);
-  }
-  return files;
-}
-const styles = process.env.QA_CSS_FILE
-  ? [process.env.QA_CSS_FILE]
-  : await cssFiles(path.join(deps, ".next/static"));
-assert(
-  styles.length,
-  "Real generated product CSS required via QA_CSS_FILE or QA_DEPS_ROOT/.next/static"
-);
-const styleContents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
-const css =
-  styleContents.join("\n") +
-  "\n" +
-  bundle.outputFiles
-    .filter((file) => file.path.endsWith(".css"))
-    .map((file) => file.text)
-    .join("\n");
-report.cssFiles = styles;
-report.cssSourceHashes = Object.fromEntries(
-  styles.map((file, index) => [
-    file,
-    createHash("sha256").update(styleContents[index]).digest("hex"),
-  ])
-);
-report.injectedCssSha256 = createHash("sha256").update(css).digest("hex");
-await writeFile(path.join(evidence, "creator-profile.css"), css);
 const { chromium, expect } = requireDeps("@playwright/test");
-const browser = await chromium.launch({ headless: true });
 const creatorId = "11111111-1111-4111-8111-111111111111";
 const ready = (page) =>
   expect(page.getByRole("heading", { name: "Fixture Creator", exact: true })).toBeVisible();
@@ -178,22 +138,23 @@ const cases = [
     {},
     async (page) => {
       await ready(page);
-      const layout = await page
-        .locator(".cp-layout")
-        .evaluate((el) => ({
-          width: el.getBoundingClientRect().width,
-          viewport: innerWidth,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          background: getComputedStyle(el.closest(".creator-profile-v6")).backgroundColor,
-          targets: [...el.querySelectorAll("button")]
-            .filter((button) => button.getBoundingClientRect().height > 0)
-            .map((button) => button.getBoundingClientRect().height),
-        }));
+      const layout = await page.locator(".cp-layout").evaluate((el) => ({
+        width: el.getBoundingClientRect().width,
+        viewport: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        background: getComputedStyle(el.closest(".creator-profile-v6")).backgroundColor,
+        targets: [...el.querySelectorAll("button")]
+          .filter((button) => button.getBoundingClientRect().height > 0)
+          .map((button) => {
+            const { width, height } = button.getBoundingClientRect();
+            return { width, height };
+          }),
+      }));
       assert(!layout.overflow, JSON.stringify(layout));
       assert(layout.width <= layout.viewport);
       assert.equal(layout.background, "rgb(0, 0, 0)");
       assert(
-        layout.targets.every((height) => height >= 44),
+        layout.targets.every(({ width, height }) => width >= 44 && height >= 44),
         JSON.stringify(layout)
       );
       const posts = page.getByRole("tab", { name: "Posts", exact: true });
@@ -344,51 +305,187 @@ const cases = [
     },
   ],
 ];
+const availableCases = [390, 1440, 320, 768].flatMap((width) =>
+  ([390, 1440].includes(width)
+    ? cases
+    : cases.filter(([name]) => name === "layout-keyboard-share-navigation")
+  ).map(([name, config, run]) => ({ key: `${width}/${name}`, width, name, config, run }))
+);
+const args = process.argv.slice(2);
+assert(
+  args.every((arg) => arg === "--compile-only" || arg.startsWith("--case=")),
+  "Use --case=<width>/<exact-case-name> or --compile-only"
+);
+const selectedKeys = args.filter((arg) => arg.startsWith("--case=")).map((arg) => arg.slice(7));
+assert(
+  new Set(selectedKeys).size === selectedKeys.length,
+  "Duplicate case selectors are not allowed"
+);
+for (const key of selectedKeys)
+  assert(
+    availableCases.some((entry) => entry.key === key),
+    `Unknown or empty case selector: ${JSON.stringify(key)}`
+  );
+const selectedCases = selectedKeys.length
+  ? availableCases.filter((entry) => selectedKeys.includes(entry.key))
+  : availableCases;
+assert(selectedCases.length > 0, "No cases selected");
+report.selectedCases = selectedCases.map((entry) => entry.key);
+await writeFile(reportFile, JSON.stringify(report, null, 2));
+if (process.argv.includes("--compile-only")) {
+  console.log(
+    JSON.stringify({
+      status: "COMPILE_OK",
+      browserStatus: "NOTRUN",
+      sourceSha,
+      bundleBytes: bundle.outputFiles[0].contents.length,
+      selectedCases: report.selectedCases,
+    })
+  );
+  process.exit(0);
+}
+async function cssFiles(dir) {
+  const files = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...(await cssFiles(full)));
+    else if (entry.name.endsWith(".css")) files.push(full);
+  }
+  return files;
+}
+const styles = process.env.QA_CSS_FILE
+  ? [process.env.QA_CSS_FILE]
+  : await cssFiles(path.join(deps, ".next/static"));
+assert(
+  styles.length,
+  "Real generated product CSS required via QA_CSS_FILE or QA_DEPS_ROOT/.next/static"
+);
+const styleContents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
+const css =
+  styleContents.join("\n") +
+  "\n" +
+  bundle.outputFiles
+    .filter((file) => file.path.endsWith(".css"))
+    .map((file) => file.text)
+    .join("\n");
+report.cssFiles = styles;
+report.cssSourceHashes = Object.fromEntries(
+  styles.map((file, index) => [
+    file,
+    createHash("sha256").update(styleContents[index]).digest("hex"),
+  ])
+);
+report.injectedCssSha256 = createHash("sha256").update(css).digest("hex");
+await writeFile(path.join(evidence, "creator-profile.css"), css);
+const browser = await chromium.launch({ headless: true });
 try {
-  for (const width of [390, 1440, 320, 768]) {
-    for (const [name, config, run] of [390, 1440].includes(width)
-      ? cases
-      : cases.filter(([name]) => name === "layout-keyboard-share-navigation")) {
-      const page = await browser.newPage({ viewport: { width, height: 1000 } });
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(String(error)));
-      await page.addInitScript((config) => {
-        window.creatorConfig = config;
-      }, config);
-      await page.route("http://creator.fixture/**", (route) =>
-        route.request().resourceType() === "document"
-          ? route.fulfill({
-              contentType: "text/html",
-              body: '<!doctype html><html lang="en" class="dark"><body><div id="root"></div></body></html>',
-            })
-          : route.abort()
-      );
-      try {
-        await page.goto(`http://creator.fixture/creator/${creatorId}`);
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: browserScript });
-        await run(page);
-        assert.deepEqual(errors, [], "No browser page errors");
-        const screenshot = `${width}-${name}.png`;
-        await page.screenshot({ path: path.join(evidence, screenshot), fullPage: true });
-        report.cases.push({ width, name, status: "PASS", screenshot });
-      } catch (error) {
-        report.cases.push({
-          width,
-          name,
-          status: "FAIL",
-          error: String(error),
-          pageErrors: errors,
+  for (const { width, name, config, run } of selectedCases) {
+    const page = await browser.newPage({ viewport: { width, height: 1000 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.addInitScript((config) => {
+      window.creatorConfig = config;
+    }, config);
+    const networkRequests = [];
+    const unknownNetworkRequests = [];
+    const staticAssets = new Map([
+      [
+        "/images/avatars/creator-default.jpg",
+        path.join(source, "public/images/avatars/creator-default.jpg"),
+      ],
+      [
+        "/images/avatars/fan-default.jpg",
+        path.join(source, "public/images/avatars/fan-default.jpg"),
+      ],
+    ]);
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const record = {
+        url: request.url(),
+        method: request.method(),
+        resourceType: request.resourceType(),
+      };
+      networkRequests.push(record);
+      const ownOrigin = url.origin === "http://creator.fixture" && !url.search && !url.hash;
+      if (
+        ownOrigin &&
+        request.method() === "GET" &&
+        url.pathname === `/creator/${creatorId}` &&
+        request.resourceType() === "document"
+      ) {
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html lang="en" class="dark"><body><div id="root"></div></body></html>',
         });
-        await page.screenshot({
-          path: path.join(evidence, `${width}-${name}-failure.png`),
-          fullPage: true,
-        });
-      } finally {
-        await page.close();
       }
-      await writeFile(reportFile, JSON.stringify(report, null, 2));
+      if (
+        ownOrigin &&
+        request.method() === "GET" &&
+        request.resourceType() === "image" &&
+        staticAssets.has(url.pathname)
+      ) {
+        return route.fulfill({
+          contentType: "image/jpeg",
+          body: await readFile(staticAssets.get(url.pathname)),
+        });
+      }
+      // Synthetic decoding sample at the exact granted gateway locator. This
+      // tests native MediaAsset mounting, not real SDK/Storage acceptance.
+      if (
+        ownOrigin &&
+        request.method() === "GET" &&
+        request.resourceType() === "media" &&
+        url.pathname === "/api/media/cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+      ) {
+        return route.fulfill({
+          contentType: "video/webm",
+          body: await readFile(path.join(here, "granted-sample.webm")),
+        });
+      }
+      unknownNetworkRequests.push(record);
+      return route.abort("blockedbyclient");
+    });
+    try {
+      await page.goto(`http://creator.fixture/creator/${creatorId}`);
+      await page.addStyleTag({ content: css });
+      await page.addScriptTag({ content: browserScript });
+      await run(page);
+      assert.deepEqual(errors, [], "No browser page errors");
+      assert.deepEqual(unknownNetworkRequests, [], "No unexpected browser network requests");
+      assert.deepEqual(
+        await page.evaluate(() => window.creatorFixture.unknownRequests),
+        [],
+        "No unexpected fetch fixture requests"
+      );
+      const screenshot = `${width}-${name}.png`;
+      await page.screenshot({ path: path.join(evidence, screenshot), fullPage: true });
+      report.cases.push({ width, name, status: "PASS", screenshot });
+    } catch (error) {
+      report.cases.push({
+        width,
+        name,
+        status: "FAIL",
+        error: String(error),
+        pageErrors: errors,
+      });
+      await page.screenshot({
+        path: path.join(evidence, `${width}-${name}-failure.png`),
+        fullPage: true,
+      });
+    } finally {
+      const result = report.cases.at(-1);
+      result.networkRequests = networkRequests;
+      result.unknownNetworkRequests = unknownNetworkRequests;
+      result.fixtureRequests = await page.evaluate(() => window.creatorFixture?.requests || []);
+      result.unknownFixtureRequests = await page.evaluate(
+        () => window.creatorFixture?.unknownRequests || []
+      );
+      if (unknownNetworkRequests.length || result.unknownFixtureRequests.length)
+        result.status = "FAIL";
+      await page.close();
     }
+    await writeFile(reportFile, JSON.stringify(report, null, 2));
   }
   report.status = report.cases.every((entry) => entry.status === "PASS") ? "PASS" : "FAIL";
 } finally {

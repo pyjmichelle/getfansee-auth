@@ -24,7 +24,8 @@ export default function Link({
 }
 
 type Fixture = {
-  requests: { path: string; method: string }[];
+  requests: { path: string; method: string; body: unknown }[];
+  unknownRequests: { path: string; method: string; reason: string }[];
   routes: string[];
   creatorStatus: number;
   postsStatus: number;
@@ -42,6 +43,7 @@ declare global {
 export function installTransport() {
   const fixture: Fixture = {
     requests: [],
+    unknownRequests: [],
     routes: [],
     creatorStatus: 200,
     postsStatus: 200,
@@ -61,14 +63,56 @@ export function installTransport() {
       },
     },
   });
-  const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const path = String(input);
-    if (!path.startsWith("/api/")) return original(input, init);
-    const method = init?.method || "GET";
-    fixture.requests.push({ path, method });
+    const path = input instanceof Request ? input.url : String(input);
+    const method = (
+      init?.method || (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+    const rawBody =
+      init?.body ??
+      (input instanceof Request && method !== "GET" ? await input.clone().text() : undefined);
+    let requestBody: unknown = rawBody ?? null;
+    const reject = (reason: string): never => {
+      fixture.unknownRequests.push({ path, method, reason });
+      throw new Error(`Unexpected fixture request: ${method} ${path}: ${reason}`);
+    };
+    if (typeof rawBody === "string") {
+      try {
+        requestBody = JSON.parse(rawBody);
+      } catch {
+        requestBody = rawBody;
+      }
+    }
+    fixture.requests.push({ path, method, body: requestBody });
+    const noBody = rawBody == null || rawBody === "";
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined)
+    );
+    const validFollowBody =
+      typeof requestBody === "object" &&
+      requestBody !== null &&
+      !Array.isArray(requestBody) &&
+      Object.keys(requestBody).length === 1 &&
+      (requestBody as { creatorId?: unknown }).creatorId === creatorId &&
+      headers.get("Content-Type") === "application/json";
+    const followQuery = `/api/follow?creatorId=${creatorId}`;
+    const readPaths = [
+      `/api/creator/${creatorId}`,
+      `/api/creator/${creatorId}/posts`,
+      followQuery,
+      `/api/subscription/status?creatorId=${creatorId}`,
+      `/api/save/creator?creatorId=${creatorId}`,
+    ];
+    if (
+      !(method === "GET" && readPaths.includes(path) && noBody) &&
+      !(method === "POST" && path === `/api/creators/${creatorId}/view` && noBody) &&
+      !(method === "POST" && path === "/api/follow" && validFollowBody) &&
+      !(method === "DELETE" && path === followQuery && noBody)
+    ) {
+      return reject("Endpoint, method or request body is outside this scenario's allowlist");
+    }
     let status = 200;
-    let body: unknown = { success: true };
+    let body: unknown;
     if (path === `/api/creator/${creatorId}`) {
       status = fixture.creatorStatus;
       body = {
@@ -131,7 +175,7 @@ export function installTransport() {
         ],
         unlockedStates: { granted: true },
       };
-    } else if (path.startsWith("/api/follow")) {
+    } else if (path === followQuery || path === "/api/follow") {
       if (method !== "GET") {
         status = fixture.followStatus;
         if (status === 200) fixture.following = method === "POST";
@@ -142,8 +186,12 @@ export function installTransport() {
         ...(!fixture.unknown ? { count: fixture.following ? 1 : 0 } : {}),
         error: status === 200 ? undefined : "Follow failed. Try again.",
       };
-    } else if (path.startsWith("/api/subscription/status")) body = { isSubscribed: false };
-    else if (path.startsWith("/api/save/creator")) body = { success: true, saved: false };
+    } else if (path === `/api/subscription/status?creatorId=${creatorId}`)
+      body = { isSubscribed: false };
+    else if (path === `/api/save/creator?creatorId=${creatorId}`)
+      body = { success: true, saved: false };
+    else if (path === `/api/creators/${creatorId}/view`) body = { success: true };
+    else return reject("Allowlisted endpoint has no explicit response");
     return Response.json(body, { status });
   };
 }

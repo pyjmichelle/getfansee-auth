@@ -21,6 +21,7 @@
 }
 .creator-profile-v6 :is(button, .cp-tags a, .cp-external a) {
   min-height: 44px;
+  min-width: 44px;
 }
 .creator-profile-v6 button {
   gap: 8px;
