@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Lock, Check, X, CreditCard, Loader2, ExternalLink } from "@/lib/icons";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -30,6 +30,8 @@ interface PaywallModalProps {
   theme?: "legacy" | "neutral";
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** External opener for controlled dialogs without a Radix DialogTrigger. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
   type: "subscribe" | "ppv";
   creatorName: string;
   creatorAvatar?: string;
@@ -67,6 +69,7 @@ export function PaywallModal({
   theme = "legacy",
   open,
   onOpenChange,
+  returnFocusRef,
   type,
   creatorName,
   creatorAvatar,
@@ -659,6 +662,20 @@ export function PaywallModal({
   );
 
   const body = WALLET_PATH_ACTIVE ? content : alphaContent;
+  const restoreOpenerFocus = (event: Event) => {
+    const target = returnFocusRef?.current;
+    if (
+      !target?.isConnected ||
+      target.matches(":disabled, [aria-disabled='true']") ||
+      target.closest("[inert]") ||
+      target.getClientRects().length === 0 ||
+      getComputedStyle(target).visibility === "hidden"
+    )
+      return;
+    target.focus({ preventScroll: true });
+    // Keep Radix's default behavior if this target could not receive focus.
+    if (document.activeElement === target) event.preventDefault();
+  };
 
   if (isMobile) {
     return (
@@ -673,6 +690,7 @@ export function PaywallModal({
         }}
       >
         <SheetContent
+          onCloseAutoFocus={returnFocusRef ? restoreOpenerFocus : undefined}
           side="bottom"
           className={`max-h-[85vh] overflow-y-auto px-5 py-4 rounded-t-[var(--radius-lg)] ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         >
@@ -685,6 +703,7 @@ export function PaywallModal({
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
+        onCloseAutoFocus={returnFocusRef ? restoreOpenerFocus : undefined}
         className={`sm:max-w-[400px] p-5 ${theme === "neutral" ? "gfs-v6 gfs-neutral" : ""}`}
         showCloseButton={paymentState !== "processing"}
         onPointerDownOutside={(event) => {

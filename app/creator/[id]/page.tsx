@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import "./creator-profile-v6.css";
 import { CreatorPostCard } from "./creator-post-card";
@@ -110,6 +110,7 @@ export default function CreatorProfilePage() {
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
+  const subscribeButtonRef = useRef<HTMLButtonElement>(null);
   const [subscriptionPrice, setSubscriptionPrice] = useState<number | null>(null);
   const [postViewStates, setPostViewStates] = useState<Map<string, boolean>>(new Map());
   const [activeTab, setActiveTab] = useState<"posts" | "about">("posts");
@@ -618,6 +619,7 @@ export default function CreatorProfilePage() {
               </Button>
             ) : (
               <Button
+                ref={subscribeButtonRef}
                 onClick={handleSubscribe}
                 disabled={isSubscribing || subscriptionPrice === null}
                 data-testid="subscribe-button"
@@ -760,6 +762,7 @@ export default function CreatorProfilePage() {
           theme="neutral"
           open={showSubscribeModal}
           onOpenChange={setShowSubscribeModal}
+          returnFocusRef={subscribeButtonRef}
           type="subscribe"
           creatorName={creatorProfile.display_name || "Creator"}
           creatorAvatar={creatorProfile.avatar_url}
