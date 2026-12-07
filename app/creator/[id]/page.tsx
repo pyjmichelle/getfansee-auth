@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import "./creator-profile-v6.css";
+import { CreatorPostCard } from "./creator-post-card";
 import { useParams, useRouter } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -8,21 +11,7 @@ import { type Post } from "@/lib/types";
 import { useAuth } from "@/contexts/auth-context";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
-import {
-  FileText,
-  Share2,
-  ChevronLeft,
-  Users,
-  Star,
-  CheckCircle2,
-  MoreVertical,
-  Plus,
-  DollarSign,
-  ExternalLink,
-  Heart,
-  Bookmark,
-} from "@/lib/icons";
+import { FileText, Share2, ChevronLeft, Heart, Bookmark, ExternalLink } from "@/lib/icons";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { FoundingCreatorBadge } from "@/components/founding-creator-badge";
 import { NewsletterSignup } from "@/components/newsletter-signup";
@@ -30,24 +19,16 @@ import type { PublicExternalLink } from "@/lib/external-links";
 import { PaywallModal } from "@/components/paywall-modal";
 import { TipModal } from "@/components/tip-modal";
 import { SupportBlock } from "@/components/support-block";
-import { PostGridItem } from "@/components/post-grid-item";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { Analytics } from "@/lib/analytics";
 import { ErrorState } from "@/components/error-state";
 import { DEFAULT_AVATAR_CREATOR } from "@/lib/image-fallbacks";
-import { useCountUp } from "@/hooks/use-count-up";
 import { formatUsd, formatCountCompact } from "@/lib/format";
 
 /* -------------------------------------------------------------------------- */
 /* Constants (outside component to avoid re-creation on every render)          */
 /* -------------------------------------------------------------------------- */
-const CONTENT_FILTERS = ["All", "Photos", "Videos", "Behind the Scenes", "Exclusive", "Collab"];
+const CONTENT_FILTERS = ["All", "Photos", "Videos"] as const;
 
 // Alpha: mirrors PaywallModal — no wallet top-up path exists in production,
 // so Tip (spends wallet balance) is hidden outside test/dev (server also
@@ -71,9 +52,9 @@ function CreatorProfileSkeleton() {
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
           <div className="flex items-end gap-4">
             <Skeleton className="w-24 h-24 md:w-28 md:h-28 rounded-2xl flex-shrink-0" />
-            <div className="pb-2 space-y-2">
+            <div className="pb-2 space-y-2 min-w-0 flex-1">
               <Skeleton className="h-6 w-40 rounded" />
-              <Skeleton className="h-4 w-64 rounded" />
+              <Skeleton className="h-4 w-full max-w-64 rounded" />
             </div>
           </div>
           <Skeleton className="h-10 w-36 rounded-xl hidden md:block" />
@@ -129,12 +110,6 @@ export default function CreatorProfilePage() {
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
-  const [showPpvModal, setShowPpvModal] = useState(false);
-  const [selectedPpvPost, setSelectedPpvPost] = useState<{
-    id: string;
-    price: number;
-    title?: string;
-  } | null>(null);
   const [subscriptionPrice, setSubscriptionPrice] = useState<number | null>(null);
   const [postViewStates, setPostViewStates] = useState<Map<string, boolean>>(new Map());
   const [activeTab, setActiveTab] = useState<"posts" | "about">("posts");
@@ -149,32 +124,12 @@ export default function CreatorProfilePage() {
   const [isSavePending, setIsSavePending] = useState(false);
 
   const totalPosts = posts.length;
-  const totalLikes = posts.reduce((sum, post) => sum + (post.likes_count || 0), 0);
-  const animatedLikes = useCountUp(totalLikes, { duration: 800, decimals: 0 });
-
   const filteredPosts = useMemo(() => {
     if (selectedFilter === "All") return posts;
     if (selectedFilter === "Photos")
-      return posts.filter(
-        (p) => !p.media || p.media.length === 0 || p.media[0]?.media_type === "image"
-      );
+      return posts.filter((p) => p.media?.some((media) => media.media_type === "image"));
     if (selectedFilter === "Videos")
-      return posts.filter((p) => p.media && p.media[0]?.media_type === "video");
-    if (selectedFilter === "Exclusive") return posts.filter((p) => p.visibility === "subscribers");
-    if (selectedFilter === "Behind the Scenes")
-      return posts.filter(
-        (p) =>
-          p.tags?.includes("behindthescenes") ||
-          p.tags?.includes("behind-the-scenes") ||
-          p.title?.toLowerCase().includes("behind the scenes")
-      );
-    if (selectedFilter === "Collab")
-      return posts.filter(
-        (p) =>
-          p.tags?.includes("collab") ||
-          p.tags?.includes("collaboration") ||
-          p.title?.toLowerCase().includes("collab")
-      );
+      return posts.filter((p) => p.media?.some((media) => media.media_type === "video"));
     return posts;
   }, [posts, selectedFilter]);
 
@@ -243,7 +198,13 @@ export default function CreatorProfilePage() {
         if (controller.signal.aborted) return;
         setIsSubscribed(statusData?.isSubscribed === true);
         setIsFollowing(followData?.following === true);
-        setFollowersCount(typeof followData?.count === "number" ? followData.count : null);
+        setFollowersCount(
+          typeof followData?.count === "number" &&
+            Number.isFinite(followData.count) &&
+            followData.count >= 0
+            ? followData.count
+            : null
+        );
         setIsSaved(savedData?.saved === true);
         if (postsResponse.ok && Array.isArray(postsData?.posts)) {
           setPosts(postsData.posts);
@@ -331,7 +292,7 @@ export default function CreatorProfilePage() {
         body: JSON.stringify({ creatorId }),
       });
       const data = await response.json();
-      if (data.success) {
+      if (response.ok && data.success) {
         setIsSubscribed(true);
         toast.success(`Subscribed to ${creatorProfile?.display_name || "creator"}!`);
         await reloadPosts();
@@ -356,11 +317,14 @@ export default function CreatorProfilePage() {
         body: JSON.stringify({ creatorId }),
       });
       const data = await response.json();
-      if (data.success) {
+      if (response.ok && data.success) {
         setIsSubscribed(false);
         await reloadPosts();
+      } else {
+        toast.error(data.error || "Could not cancel subscription. Please try again.");
       }
     } catch (err) {
+      toast.error("Could not cancel subscription. Please try again.");
       console.error("[creator] cancelSubscription error", err);
     } finally {
       setIsSubscribing(false);
@@ -404,10 +368,10 @@ export default function CreatorProfilePage() {
             body: JSON.stringify({ creatorId }),
           });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success && typeof data.following === "boolean") {
         setIsFollowing(data.following);
         setFollowersCount((prev) =>
-          typeof data.count === "number"
+          typeof data.count === "number" && Number.isFinite(data.count) && data.count >= 0
             ? data.count
             : prev === null
               ? null
@@ -442,7 +406,7 @@ export default function CreatorProfilePage() {
             body: JSON.stringify({ creatorId }),
           });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success && typeof data.saved === "boolean") {
         setIsSaved(data.saved);
         if (data.saved) {
           Analytics.track("creator_saved", { creator_id: creatorId });
@@ -462,7 +426,13 @@ export default function CreatorProfilePage() {
 
   if (isLoading) {
     return (
-      <PageShell user={currentUser} notificationCount={0} noPadding>
+      <PageShell
+        theme="neutral"
+        className="creator-profile-v6"
+        user={currentUser}
+        notificationCount={0}
+        noPadding
+      >
         <CreatorProfileSkeleton />
       </PageShell>
     );
@@ -470,7 +440,13 @@ export default function CreatorProfilePage() {
 
   if (error || !creatorProfile) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="2xl">
+      <PageShell
+        theme="neutral"
+        className="creator-profile-v6"
+        user={currentUser}
+        notificationCount={0}
+        maxWidth="2xl"
+      >
         <div className="py-8">
           <ErrorState
             title={error === "Creator not found" ? "Creator Not Found" : "Unable to load creator"}
@@ -485,245 +461,106 @@ export default function CreatorProfilePage() {
     );
   }
 
+  const switchTab = (tab: "posts" | "about") => {
+    setActiveTab(tab);
+    document.getElementById(`creator-tab-${tab}`)?.focus();
+  };
+
   return (
-    <PageShell user={currentUser} notificationCount={0} noPadding>
-      {/* Mobile-only Fixed Header */}
-      <header
-        className="fixed top-0 left-0 right-0 glass-strong border-b border-border-subtle md:hidden"
-        style={{ zIndex: "var(--z-nav)" as unknown as number }}
-      >
-        <div className="flex items-center justify-between px-4 h-14 max-w-3xl mx-auto">
+    <PageShell
+      theme="neutral"
+      className="creator-profile-v6"
+      user={currentUser}
+      notificationCount={0}
+      noPadding
+    >
+      <div className="cp-layout">
+        <div className="cp-topbar">
+          <Button variant="ghost" size="icon" onClick={() => router.back()} aria-label="Go back">
+            <ChevronLeft size={20} />
+          </Button>
+          <span>Creator profile</span>
           <Button
             variant="ghost"
-            size="icon-sm"
-            onClick={() => router.back()}
-            aria-label="Go back"
-            className="text-text-primary active:scale-[0.98]"
+            size="icon"
+            onClick={handleShare}
+            aria-label="Share profile"
+            data-testid="creator-share-btn"
           >
-            <ChevronLeft className="w-6 h-6" aria-hidden="true" />
+            <Share2 size={18} />
           </Button>
-          <span className="font-semibold text-text-primary truncate max-w-[220px] flex items-center gap-1.5 text-body">
-            {creatorProfile.display_name || "Creator"}
-            {creatorProfile.is_verified && <VerifiedBadge size={15} />}
-          </span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More options"
-                data-testid="creator-more-btn"
-                className="text-text-primary active:scale-[0.98]"
-              >
-                <MoreVertical className="w-5 h-5" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" data-testid="creator-more-menu">
-              <DropdownMenuItem data-testid="creator-copy-link" onClick={handleShare}>
-                Copy link
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="creator-report" onClick={handleReport}>
-                Report
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
-      </header>
-
-      {/* Banner */}
-      <div className="relative mt-14 md:mt-0 h-40 md:h-52 overflow-hidden">
-        <div className="w-full h-full bg-[var(--bg-raised)]" />
-        <div className="absolute inset-0 bg-gradient-to-br from-[var(--info)]/40 via-[var(--wine)]/20 to-transparent" />
-        {/* Stronger bottom fade to eliminate harsh transition with background */}
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-bg-base to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-bg-base/20 to-bg-base" />
-      </div>
-
-      {/* Profile Section */}
-      <div className="max-w-3xl mx-auto px-4 md:px-6 pb-40">
-        {/* Desktop inline back row */}
-        <div className="hidden md:flex items-center gap-3 pt-4 mb-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => router.back()}
-            aria-label="Go back"
-            className="text-text-muted hover:text-text-primary active:scale-[0.98]"
-          >
-            <ChevronLeft className="w-5 h-5" aria-hidden="true" />
-          </Button>
-          <span className="text-small text-text-muted">Back</span>
-        </div>
-        {/* Avatar + Subscribe Row */}
-        <div className="flex items-end justify-between -mt-14 md:-mt-10 mb-4">
-          <Avatar className="w-24 h-24 md:w-28 md:h-28 border-4 border-bg-base rounded-full ring-2 ring-white/10 shadow-xl flex-shrink-0">
-            <AvatarImage
-              src={creatorProfile.avatar_url || DEFAULT_AVATAR_CREATOR}
-              alt={creatorProfile.display_name || "Creator"}
-              className="object-cover"
-            />
-            <AvatarFallback className="text-2xl font-bold bg-[var(--wine)]/20 text-wine-text rounded-full">
-              {creatorProfile.display_name?.[0]?.toUpperCase() || "C"}
-            </AvatarFallback>
-          </Avatar>
-          {/* PC Follow + Save + Subscribe + Tip buttons */}
-          {!isOwnProfile && (
-            <div className="hidden md:flex items-center gap-2 pb-1">
-              <Button
-                variant={isFollowing ? "outline" : "default"}
-                size="sm"
-                className="rounded-full px-4 gap-1.5 active:scale-[0.98]"
-                onClick={handleToggleFollow}
-                disabled={isFollowPending}
-                data-testid="follow-button"
-                aria-label={isFollowing ? "Unfollow this creator" : "Follow this creator for free"}
-              >
-                <Heart size={13} />
-                {isFollowing ? "Following" : "Follow"}
-              </Button>
+        <section className="cp-profile" aria-label="Creator profile">
+          <div className="cp-portrait">
+            <Avatar className="cp-avatar">
+              <AvatarImage
+                src={creatorProfile.avatar_url || DEFAULT_AVATAR_CREATOR}
+                alt={creatorProfile.display_name || "Creator"}
+                className="object-cover"
+              />
+              <AvatarFallback className="cp-avatar-fallback">
+                {creatorProfile.display_name?.[0]?.toUpperCase() || "C"}
+              </AvatarFallback>
+            </Avatar>
+            {!isOwnProfile && (
               <Button
                 variant="outline"
-                size="icon-sm"
-                className="rounded-full active:scale-[0.98]"
-                onClick={handleToggleSave}
-                disabled={isSavePending}
-                data-testid="save-creator-button"
-                aria-label={isSaved ? "Remove from saved" : "Save this creator"}
+                className="cp-follow"
+                onClick={handleToggleFollow}
+                disabled={isFollowPending}
+                aria-pressed={isFollowing}
+                aria-label={isFollowing ? "Unfollow this creator" : "Follow this creator for free"}
+                data-testid="follow-button"
               >
-                <Bookmark size={14} className={isSaved ? "text-[var(--premium)]" : undefined} />
+                <Heart size={18} fill={isFollowing ? "currentColor" : "none"} />
+                {isFollowPending ? "Updating…" : isFollowing ? "Following" : "Follow"}
               </Button>
-              {WALLET_PATH_ACTIVE && (
-                <Button
-                  size="sm"
-                  className="rounded-full px-4 gap-1.5 active:scale-[0.98]"
-                  onClick={() => setShowTipModal(true)}
-                  aria-label="Send a tip"
-                >
-                  <DollarSign size={13} />
-                  Tip
-                </Button>
+            )}
+          </div>
+          <div className="cp-identity">
+            <div className="cp-name">
+              <h1>{creatorProfile.display_name || "Creator"}</h1>
+              {creatorProfile.is_verified && <VerifiedBadge size={20} />}
+              {creatorProfile.is_founding_creator && <FoundingCreatorBadge size={12} withLabel />}
+            </div>
+            <div className="cp-metadata">
+              {creatorProfile.username && (
+                <span data-testid="creator-handle">@{creatorProfile.username}</span>
               )}
-              {isSubscribed ? (
-                <Button
-                  variant="outline"
-                  onClick={handleCancelSubscription}
-                  disabled={isSubscribing}
-                  className="rounded-full px-5 active:scale-[0.98]"
-                >
-                  {isSubscribing ? (
-                    "…"
-                  ) : (
-                    <>
-                      <CheckCircle2 size={14} className="mr-1.5" aria-hidden="true" />
-                      Subscribed
-                    </>
-                  )}
-                </Button>
-              ) : (
-                <Button
-                  onClick={handleSubscribe}
-                  disabled={isSubscribing || subscriptionPrice === null}
-                  className="rounded-full px-5 gap-1.5 active:scale-[0.98]"
-                  data-testid="subscribe-button"
-                  aria-label="Subscribe to this creator"
-                >
-                  <Plus size={14} />
-                  {WALLET_PATH_ACTIVE && subscriptionPrice !== null
-                    ? `Subscribe for ${formatUsd(Math.round(subscriptionPrice * 100))}/month`
-                    : "View Options"}
-                </Button>
+              {creatorProfile.category && (
+                <span className="cp-category">{creatorProfile.category}</span>
               )}
             </div>
-          )}
-          {isOwnProfile && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="hidden md:flex rounded-full px-5"
-              onClick={() => router.push("/me")}
-            >
-              Edit Profile
-            </Button>
-          )}
-        </div>
-
-        {/* Creator Info */}
-        <div className="mb-5">
-          <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-            <h1 className="text-h2 font-bold text-text-primary leading-tight">
-              {creatorProfile.display_name || "Creator"}
-            </h1>
-            {creatorProfile.is_verified && <VerifiedBadge size={18} />}
-            {creatorProfile.is_founding_creator && <FoundingCreatorBadge size={12} withLabel />}
-          </div>
-          <p className="text-small text-text-muted mb-3">
-            {creatorProfile.username && (
-              <span data-testid="creator-handle">@{creatorProfile.username}</span>
+            <dl className="cp-stats">
+              <div>
+                <dd>{postsError ? "—" : totalPosts}</dd>
+                <dt>posts</dt>
+              </div>
+              <div data-testid="followers-count">
+                <dd>{followersCount === null ? "—" : formatCountCompact(followersCount)}</dd>
+                <dt>followers</dt>
+              </div>
+              <div data-testid="subscribers-count">
+                <dd>{subscribersCount === null ? "—" : formatCountCompact(subscribersCount)}</dd>
+                <dt>subscribers</dt>
+              </div>
+            </dl>
+            {creatorProfile.bio && <p className="cp-bio">{creatorProfile.bio}</p>}
+            {!!creatorProfile.tags?.length && (
+              <div className="cp-tags">
+                {creatorProfile.tags.map((tag) => (
+                  <Link key={tag} href={`/tags/${encodeURIComponent(tag)}`}>
+                    #{tag}
+                  </Link>
+                ))}
+              </div>
             )}
-            {creatorProfile.category && (
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-surface-raised border border-border-subtle text-tiny text-text-secondary">
-                {creatorProfile.category}
-              </span>
-            )}
-          </p>
-
-          {/* Inline Stats */}
-          <div className="flex items-center gap-4 text-small mb-3 flex-wrap">
-            <span>
-              <strong className="text-text-primary font-bold">
-                {postsError ? "—" : totalPosts}
-              </strong>{" "}
-              <span className="text-text-muted">posts</span>
-            </span>
-            <span data-testid="followers-count">
-              <strong className="text-text-primary font-bold">
-                {followersCount === null ? "—" : formatCountCompact(followersCount)}
-              </strong>{" "}
-              <span className="text-text-muted">followers</span>
-            </span>
-            <span data-testid="subscribers-count">
-              <strong className="text-text-primary font-bold">
-                {subscribersCount === null ? "—" : formatCountCompact(subscribersCount)}
-              </strong>{" "}
-              <span className="text-text-muted">subscribers</span>
-            </span>
-            <span>
-              <strong className="text-text-primary font-bold">
-                {postsError ? "—" : formatCountCompact(Math.round(animatedLikes))}
-              </strong>{" "}
-              <span className="text-text-muted">likes</span>
-            </span>
-          </div>
-
-          {/* Bio */}
-          {creatorProfile.bio && (
-            <p className="text-small text-text-secondary leading-relaxed mb-4">
-              {creatorProfile.bio}
-            </p>
-          )}
-
-          {/* Creator Tags */}
-          {creatorProfile.tags && creatorProfile.tags.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap mb-4">
-              {creatorProfile.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="px-2.5 py-1 rounded-full bg-[var(--wine)]/10 text-wine-text text-tiny font-medium"
-                >
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Official External Links (admin-approved) */}
-          {creatorProfile.external_links && creatorProfile.external_links.length > 0 && (
-            <div className="mb-4" data-testid="creator-external-links">
-              <div className="flex items-center gap-2 flex-wrap">
+            {!!creatorProfile.external_links?.length && (
+              <div className="cp-external" data-testid="creator-external-links">
                 {creatorProfile.external_links.map((link) => (
                   <a
                     key={link.id}
-                    href={`/api/link/out?id=${link.id}`}
+                    href={`/api/link/out?id=${encodeURIComponent(link.id)}`}
                     target="_blank"
                     rel="noopener noreferrer nofollow"
                     onClick={() =>
@@ -733,259 +570,194 @@ export default function CreatorProfilePage() {
                         label: link.label,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-raised border border-border-default text-tiny font-medium text-text-secondary hover:text-text-primary hover:border-[var(--wine)]/40 transition-colors"
                   >
-                    <ExternalLink size={12} />
+                    <ExternalLink size={15} />
                     {link.label}
                   </a>
                 ))}
+                <p>External purchases are not handled by GetFanSee.</p>
               </div>
-              <p className="text-tiny text-text-quaternary mt-1.5">
-                Verified external links. Purchases made on external sites are not handled by
-                GetFanSee.
-              </p>
-            </div>
-          )}
-
-          {/* Mobile: Follow + Save + Share + Tip — Subscribe is in the sticky bottom bar */}
-          {!isOwnProfile && (
-            <div className="flex md:hidden gap-3 mt-1">
-              <Button
-                variant={isFollowing ? "outline" : "default"}
-                size="sm"
-                className="rounded-full px-4 gap-1.5 flex-1"
-                onClick={handleToggleFollow}
-                disabled={isFollowPending}
-                data-testid="follow-button-mobile"
-                aria-label={isFollowing ? "Unfollow this creator" : "Follow this creator for free"}
-              >
-                <Heart size={13} />
-                {isFollowing ? "Following" : "Follow"}
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleToggleSave}
-                disabled={isSavePending}
-                className="rounded-full"
-                aria-label={isSaved ? "Remove from saved" : "Save this creator"}
-              >
-                <Bookmark size={16} className={isSaved ? "text-[var(--premium)]" : undefined} />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleShare}
-                className="rounded-full"
-                aria-label="Share profile"
-                data-testid="creator-share-btn"
-              >
-                <Share2 size={18} />
-              </Button>
-              {WALLET_PATH_ACTIVE && (
+            )}
+            <div className="cp-secondary-actions">
+              {isOwnProfile ? (
+                <Button variant="outline" onClick={() => router.push("/me")}>
+                  Edit Profile
+                </Button>
+              ) : (
                 <Button
-                  size="sm"
-                  className="rounded-full px-4 gap-1.5"
-                  onClick={() => setShowTipModal(true)}
-                  aria-label="Send a tip"
+                  variant="outline"
+                  onClick={handleToggleSave}
+                  disabled={isSavePending}
+                  aria-pressed={isSaved}
+                  aria-label={isSaved ? "Remove from saved" : "Save this creator"}
+                  data-testid="save-creator-button"
                 >
-                  <DollarSign size={13} />
-                  Tip
+                  <Bookmark size={16} fill={isSaved ? "currentColor" : "none"} />
+                  {isSavePending ? "Saving…" : isSaved ? "Saved" : "Save creator"}
                 </Button>
               )}
+              <Button variant="ghost" onClick={handleReport} data-testid="creator-report">
+                Report
+              </Button>
             </div>
-          )}
-          {isOwnProfile && (
-            <Button
-              variant="outline"
-              className="md:hidden w-full rounded-full"
-              onClick={() => router.push("/me")}
-            >
-              Edit Profile
-            </Button>
-          )}
-        </div>
-
-        {/* Support / Buy-me-a-coffee block — wallet-based tipping only */}
-        {!isOwnProfile && WALLET_PATH_ACTIVE && (
-          <div className="mb-5">
-            <SupportBlock
-              creatorId={creatorId}
-              creatorName={creatorProfile.display_name ?? undefined}
-              onTip={() => setShowTipModal(true)}
-              refreshKey={tipRefreshKey}
-            />
           </div>
+        </section>
+        {!isOwnProfile && (
+          <aside className="cp-access" aria-label="Creator access">
+            <div>
+              <h2>{isSubscribed ? "Your subscription" : "Explore this creator"}</h2>
+              <p>
+                {isSubscribed
+                  ? "You are subscribed to this creator."
+                  : "Open a post to view its access options."}
+              </p>
+            </div>
+            {isSubscribed ? (
+              <Button variant="outline" onClick={handleCancelSubscription} disabled={isSubscribing}>
+                {isSubscribing ? "Processing…" : "Unsubscribe"}
+              </Button>
+            ) : (
+              <Button
+                onClick={handleSubscribe}
+                disabled={isSubscribing || subscriptionPrice === null}
+                data-testid="subscribe-button"
+                aria-label="Subscribe to this creator"
+              >
+                {isSubscribing
+                  ? "Processing…"
+                  : WALLET_PATH_ACTIVE && subscriptionPrice !== null
+                    ? `Subscribe for ${formatUsd(Math.round(subscriptionPrice * 100))}/month`
+                    : "View Options"}
+              </Button>
+            )}
+            {subscriptionPrice === null && !isSubscribed && (
+              <p className="cp-price-note">Subscription price unavailable.</p>
+            )}
+            {WALLET_PATH_ACTIVE && (
+              <SupportBlock
+                creatorId={creatorId}
+                creatorName={creatorProfile.display_name ?? undefined}
+                onTip={() => setShowTipModal(true)}
+                refreshKey={tipRefreshKey}
+              />
+            )}
+          </aside>
         )}
-
-        {/* Guest email capture — signed-out visitors can still get updates.
-            Use live `viewerId` (not lagged currentUserId) so a hydrating
-            session does not flash this ~180px block above the tab bar. */}
-        {!viewerId && (
-          <NewsletterSignup
-            source="creator_profile"
-            title={`Get notified when ${creatorProfile.display_name || "this creator"} posts`}
-            description="Leave your email and we'll let you know about new posts. No spam."
-            className="mb-5"
-          />
-        )}
-
-        {/* Tabs: Posts | About */}
-        <div className="flex border-b border-border-subtle mb-0" role="tablist">
-          {(["posts", "about"] as const).map((tab) => (
-            <button
-              key={tab}
-              role="tab"
-              aria-selected={activeTab === tab}
-              onClick={() => setActiveTab(tab)}
-              className={cn(
-                "min-h-11 flex items-center px-4 text-small font-semibold relative transition-colors capitalize",
-                "focus-visible:outline-2 focus-visible:outline-[var(--wine)] focus-visible:outline-offset-1",
-                activeTab === tab
-                  ? "text-text-primary after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[var(--wine)] after:rounded-full"
-                  : "text-text-muted hover:text-text-primary"
-              )}
-            >
-              {tab === "posts" ? "Posts" : "About"}
-            </button>
-          ))}
-        </div>
-
-        {/* Posts Tab */}
-        {activeTab === "posts" && (
-          <div className="min-h-[400px]">
-            {/* Content Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto py-3 mb-3 scrollbar-none -mx-4 px-4">
-              {CONTENT_FILTERS.map((f) => (
+        <section className="cp-content" aria-label="Creator content">
+          <div className="cp-tabs" role="tablist" aria-label="Creator sections">
+            {(["posts", "about"] as const).map((tab) => (
+              <button
+                key={tab}
+                id={`creator-tab-${tab}`}
+                role="tab"
+                aria-selected={activeTab === tab}
+                aria-controls={`creator-panel-${tab}`}
+                tabIndex={activeTab === tab ? 0 : -1}
+                onClick={() => setActiveTab(tab)}
+                onKeyDown={(event) => {
+                  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+                    event.preventDefault();
+                    switchTab(
+                      event.key === "Home"
+                        ? "posts"
+                        : event.key === "End"
+                          ? "about"
+                          : tab === "posts"
+                            ? "about"
+                            : "posts"
+                    );
+                  }
+                }}
+              >
+                {tab === "posts" ? "Posts" : "About"}
+              </button>
+            ))}
+          </div>
+          <div
+            id="creator-panel-posts"
+            role="tabpanel"
+            aria-labelledby="creator-tab-posts"
+            hidden={activeTab !== "posts"}
+            tabIndex={0}
+          >
+            <div className="cp-filters" role="group" aria-label="Content type">
+              {CONTENT_FILTERS.map((filter) => (
                 <button
-                  key={f}
-                  onClick={() => setSelectedFilter(f)}
-                  className={cn(
-                    "shrink-0 min-h-11 px-3.5 rounded-full border text-tiny font-medium transition-[background-color,color,border-color]",
-                    "focus-visible:outline-2 focus-visible:outline-[var(--wine)]",
-                    selectedFilter === f
-                      ? "bg-[var(--wine)] text-text-primary border-transparent"
-                      : "bg-surface-raised border-border-subtle text-text-muted hover:border-[var(--wine)]/30 hover:text-text-primary"
-                  )}
+                  key={filter}
+                  aria-pressed={selectedFilter === filter}
+                  onClick={() => setSelectedFilter(filter)}
                 >
-                  {f}
+                  {filter}
                 </button>
               ))}
             </div>
-
-            {/* 3-Col Post Grid */}
             {postsError ? (
-              <div role="alert" className="glass-card p-5 text-center">
+              <div className="cp-empty" role="alert">
                 <p>{postsError}</p>
-                {postsError.startsWith("Sign in") ? (
-                  <Button onClick={() => router.push("/auth")} className="mt-3">
-                    Sign in
-                  </Button>
-                ) : (
-                  <Button onClick={() => setRetryKey((value) => value + 1)} className="mt-3">
-                    Retry posts
-                  </Button>
-                )}
+                <Button
+                  onClick={() =>
+                    postsError.startsWith("Sign in")
+                      ? router.push("/auth")
+                      : setRetryKey((value) => value + 1)
+                  }
+                >
+                  {postsError.startsWith("Sign in") ? "Sign in" : "Retry posts"}
+                </Button>
               </div>
             ) : filteredPosts.length === 0 ? (
-              <div className="py-16 text-center">
-                <FileText className="w-10 h-10 mx-auto mb-3 text-text-quaternary" />
-                <p className="text-small text-text-muted">No posts yet</p>
+              <div className="cp-empty">
+                <FileText size={28} />
+                <h2>
+                  {posts.length === 0 ? "No posts yet" : `No ${selectedFilter.toLowerCase()} yet`}
+                </h2>
+                <p>
+                  {posts.length === 0
+                    ? "New posts from this creator will appear here."
+                    : "Try another content type."}
+                </p>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-0.5 md:gap-1">
+              <div className="cp-grid">
                 {filteredPosts.map((post) => (
-                  <PostGridItem
+                  <CreatorPostCard
                     key={post.id}
                     post={post}
-                    isUnlocked={postViewStates.get(post.id) === true}
-                    currentUserId={currentUserId}
-                    onUnlock={() => {
-                      if (post.visibility === "ppv" && post.price_cents) {
-                        setSelectedPpvPost({
-                          id: post.id,
-                          price: post.price_cents / 100,
-                          title: post.title || undefined,
-                        });
-                        setShowPpvModal(true);
-                      } else {
-                        setShowSubscribeModal(true);
-                      }
-                    }}
+                    canView={
+                      post.visibility === "free" ||
+                      post.creator_id === currentUserId ||
+                      postViewStates.get(post.id) === true
+                    }
                   />
                 ))}
               </div>
             )}
           </div>
-        )}
-
-        {/* About Tab */}
-        {activeTab === "about" && (
-          <div className="pt-4 pb-8 space-y-4 min-h-[400px]">
-            <div className="glass-card rounded-[var(--radius-md)] p-5">
-              <h3 className="text-h4 text-text-primary mb-3 flex items-center gap-2">
-                <Star size={14} className="text-wine-text" />
-                About
-              </h3>
-              {creatorProfile.bio ? (
-                <p className="text-small text-text-secondary leading-relaxed">
-                  {creatorProfile.bio}
-                </p>
-              ) : (
-                <p className="text-small text-text-muted">No bio yet.</p>
-              )}
-            </div>
-            <div className="glass-card rounded-[var(--radius-md)] p-5">
-              <div className="flex items-center gap-3">
-                <Users size={16} className="text-wine-text" />
-                <p className="text-small text-text-secondary">
-                  <strong className="text-text-primary">
-                    {subscribersCount === null ? "—" : formatCountCompact(subscribersCount)}
-                  </strong>{" "}
-                  subscribers supporting this creator
-                </p>
-              </div>
-            </div>
+          <div
+            id="creator-panel-about"
+            role="tabpanel"
+            aria-labelledby="creator-tab-about"
+            hidden={activeTab !== "about"}
+            tabIndex={0}
+            className="cp-about"
+          >
+            <h2>About {creatorProfile.display_name || "this creator"}</h2>
+            <p>{creatorProfile.bio || "No bio yet."}</p>
+          </div>
+        </section>
+        {!viewerId && (
+          <div className="cp-newsletter">
+            <NewsletterSignup
+              source="creator_profile"
+              title={`Get notified when ${creatorProfile.display_name || "this creator"} posts`}
+              description="Get email updates about new posts."
+            />
           </div>
         )}
       </div>
-
-      {/* Mobile Floating Subscribe */}
-      {!isOwnProfile && (
-        <div
-          className="md:hidden fixed bottom-14 left-0 right-0 p-3 bg-bg-base/95 backdrop-blur-sm border-t border-border-subtle"
-          style={{ zIndex: "var(--z-sticky)" as unknown as number }}
-        >
-          {isSubscribed ? (
-            <Button
-              variant="outline"
-              onClick={handleCancelSubscription}
-              disabled={isSubscribing}
-              className="w-full rounded-xl min-h-[52px] active:scale-[0.98]"
-            >
-              {isSubscribing ? "Processing…" : "Unsubscribe"}
-            </Button>
-          ) : (
-            <Button
-              onClick={handleSubscribe}
-              disabled={isSubscribing || subscriptionPrice === null}
-              className="w-full rounded-xl min-h-[52px] font-bold active:scale-[0.98]"
-              data-testid="subscribe-button"
-              aria-label="Subscribe to this creator"
-            >
-              {isSubscribing
-                ? "Processing…"
-                : WALLET_PATH_ACTIVE && subscriptionPrice !== null
-                  ? `Subscribe for ${formatUsd(Math.round(subscriptionPrice * 100))}/mo`
-                  : "View Options"}
-            </Button>
-          )}
-        </div>
-      )}
-
       {/* Subscribe PaywallModal */}
       {!isOwnProfile && creatorProfile && subscriptionPrice !== null && (
         <PaywallModal
+          theme="neutral"
           open={showSubscribeModal}
           onOpenChange={setShowSubscribeModal}
           type="subscribe"
@@ -993,50 +765,16 @@ export default function CreatorProfilePage() {
           creatorAvatar={creatorProfile.avatar_url}
           price={subscriptionPrice}
           billingPeriod="month"
-          benefits={[
-            "Full access to all exclusive posts",
-            "Direct messaging with creator",
-            "Early access to new content",
-            "Member-only live streams",
-            "Cancel anytime",
-          ]}
+          benefits={["Subscriber posts from this creator"]}
           creatorId={creatorId}
           onSuccess={confirmSubscribe}
-        />
-      )}
-
-      {/* PPV Unlock PaywallModal */}
-      {!isOwnProfile && creatorProfile && selectedPpvPost && (
-        <PaywallModal
-          open={showPpvModal}
-          onOpenChange={(open) => {
-            setShowPpvModal(open);
-            if (!open) setSelectedPpvPost(null);
-          }}
-          type="ppv"
-          creatorName={creatorProfile.display_name || "Creator"}
-          creatorAvatar={creatorProfile.avatar_url}
-          price={selectedPpvPost.price}
-          benefits={[
-            selectedPpvPost.title || "Exclusive content",
-            "Permanent access after purchase",
-            "High-quality media",
-          ]}
-          postId={selectedPpvPost.id}
-          creatorId={creatorId}
-          onSuccess={async () => {
-            setPostViewStates((prev) => {
-              const next = new Map(prev);
-              next.set(selectedPpvPost.id, true);
-              return next;
-            });
-          }}
         />
       )}
 
       {/* Tip Modal */}
       {!isOwnProfile && creatorProfile && (
         <TipModal
+          theme="neutral"
           open={showTipModal}
           onOpenChange={setShowTipModal}
           creatorId={creatorId}
