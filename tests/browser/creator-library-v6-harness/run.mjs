@@ -1,0 +1,486 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const source = path.resolve(process.env.QA_SOURCE_ROOT || process.cwd());
+const deps = path.resolve(process.env.QA_DEPS_ROOT || source);
+const evidence = path.resolve(
+  process.env.QA_EVIDENCE_DIR || "/tmp/creator-library-v6-browser-evidence"
+);
+const requireDeps = createRequire(path.join(deps, "package.json"));
+const { build } = requireDeps(path.join(deps, "node_modules/.pnpm/node_modules/esbuild"));
+await mkdir(evidence, { recursive: true });
+const fixtureImports = new Set([
+  "@/contexts/auth-context",
+  "next/navigation",
+  "next/link",
+  "@/lib/auth",
+  "@/lib/wallet",
+  "@/lib/storage",
+  "@/hooks/use-wallet-balance",
+  "@/hooks/use-skeleton-metric",
+]);
+// Match the ordinary client build: public test/payment flags are off. Next does
+// not expose the server-only ALPHA_PHASE variable to client components.
+const clientDefines = {
+  "process.env.NODE_ENV": '"development"',
+  "process.env.NEXT_PUBLIC_TEST_MODE": '"false"',
+  "process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED": '"false"',
+  "process.env.ALPHA_PHASE": "undefined",
+  // No analytics connection is supplied by these synthetic fixtures.
+  "process.env.NEXT_PUBLIC_POSTHOG_KEY": "undefined",
+  "process.env.NEXT_PUBLIC_POSTHOG_HOST": "undefined",
+  "process.env.PLAYWRIGHT_TEST_MODE": "undefined",
+};
+const bundle = await build({
+  entryPoints: [path.join(here, "entry.tsx")],
+  bundle: true,
+  write: false,
+  metafile: true,
+  outfile: path.join(evidence, "creator-library.js"),
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  target: "es2020",
+  nodePaths: [path.join(deps, "node_modules")],
+  define: clientDefines,
+  plugins: [
+    {
+      name: "explicit-creator-fixtures",
+      setup(builder) {
+        builder.onResolve({ filter: /.*/ }, ({ path: name }) =>
+          fixtureImports.has(name) ? { path: path.join(here, "fixtures.tsx") } : undefined
+        );
+        builder.onResolve({ filter: /^@\// }, ({ path: name }) => {
+          const root =
+            existsSync(path.join(source, name.slice(2))) ||
+            [".tsx", ".ts", ".js"].some((ext) => existsSync(path.join(source, name.slice(2) + ext)))
+              ? source
+              : path.resolve(process.env.QA_SHARED_ROOT || deps);
+          const base = path.join(root, name.slice(2));
+          const resolved = [
+            base,
+            `${base}.tsx`,
+            `${base}.ts`,
+            `${base}.js`,
+            path.join(base, "index.tsx"),
+          ].find((candidate) => existsSync(candidate) && path.extname(candidate));
+          assert(resolved, `Cannot resolve ${name}`);
+          return { path: resolved };
+        });
+      },
+    },
+  ],
+});
+const browserScript =
+  bundle.outputFiles.find((file) => file.path.endsWith(".js")).text +
+  "\n//# sourceURL=creator-library-v6-harness.js\n";
+await writeFile(path.join(evidence, "creator-library.js"), browserScript);
+assert(
+  !/\bprocess\.env(?:\.|\[)/.test(browserScript),
+  "Unexpected client environment reference in bundle"
+);
+await writeFile(path.join(evidence, "creator-library.js"), browserScript);
+const productSources = ["app/creator/studio/post/list/page.tsx"];
+for (const file of productSources) {
+  assert(
+    Object.keys(bundle.metafile.inputs).some(
+      (input) => path.resolve(source, input) === path.join(source, file)
+    ),
+    `Real product source required in harness bundle: ${file}`
+  );
+}
+const sourceSha = (
+  await promisify(execFile)("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8" })
+).stdout.trim();
+const report = {
+  status: "NOTRUN",
+  scope:
+    "Real Creator library, MediaAsset, StudioShell and PageShell; synthetic Auth/router/HTTP fixtures. Real SDK Auth/Storage integration remains BLOCKED.",
+  sourceSha,
+  clientDefines,
+  bundleSha256: createHash("sha256").update(browserScript).digest("hex"),
+  cases: [],
+  sourceHashes: {},
+};
+for (const file of [
+  ...productSources,
+  "app/creator/studio/post/list/creator-library-v6.css",
+  "components/page-shell.tsx",
+  "components/ui/sonner.tsx",
+  "styles/neutral-v6.css",
+  "tests/browser/creator-library-v6-harness/run.mjs",
+  "tests/browser/creator-library-v6-harness/fixtures.tsx",
+]) {
+  report.sourceHashes[file] = createHash("sha256")
+    .update(await readFile(path.join(source, file)))
+    .digest("hex");
+}
+const reportFile = path.join(evidence, "report.json");
+await writeFile(reportFile, JSON.stringify(report, null, 2));
+const { chromium, expect } = requireDeps("@playwright/test");
+const creatorId = "11111111-1111-4111-8111-111111111111";
+const ready = (page) =>
+  expect(page.getByRole("heading", { name: "Content Library", exact: true })).toBeVisible();
+const item = (page, id) => page.locator(`[data-post-id="${id}"]`);
+const cases = [
+  [
+    "layout-filter-export",
+    {},
+    async (page) => {
+      await ready(page);
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+      const metrics = await page.locator(".cl-workspace").evaluate((element) => ({
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        targets: [...element.querySelectorAll("button, a, input")]
+          .map((el) => el.getBoundingClientRect())
+          .filter((rect) => rect.height > 0)
+          .map(({ width, height }) => ({ width, height })),
+      }));
+      assert(!metrics.overflow, JSON.stringify(metrics));
+      assert(
+        metrics.targets.every(({ width, height }) => width >= 44 && height >= 44),
+        JSON.stringify(metrics)
+      );
+      await expect(item(page, "zero")).toContainText("$0.00");
+      await expect(item(page, "zero")).toContainText("0 likes");
+      await expect(item(page, "unknown")).toContainText("Price unavailable");
+      await expect(item(page, "unknown")).toContainText("— likes");
+      await expect(item(page, "unknown")).toContainText("Date unavailable");
+      await expect(item(page, "unknown")).toContainText("Media unavailable.");
+      await expect(item(page, "unknown").locator("img, video")).toHaveCount(0);
+      await expect(page.locator(".cl-workspace")).not.toContainText(
+        /Published|VIP|Peeks|unlocks|net revenue/
+      );
+      await expect(
+        item(page, "paid").getByRole("link", { name: "Edit Paid portrait" })
+      ).toHaveAttribute("href", "/creator/studio/post/edit/paid");
+      await expect(
+        item(page, "paid").getByRole("link", { name: "View Paid portrait" })
+      ).toHaveAttribute("href", "/posts/paid");
+      await page.getByRole("button", { name: "List view" }).click();
+      await expect(page.getByTestId("creator-post-list")).toHaveClass(/cl-list/);
+      await page.getByRole("button", { name: "Grid view" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("creator-post-list")).toHaveClass(/cl-grid/);
+      await page.getByRole("button", { name: "Subscribers", exact: true }).click();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(1);
+      await page
+        .getByRole("button", { name: "All", exact: false })
+        .filter({ hasText: "All" })
+        .click();
+      await page.getByRole("searchbox", { name: "Search your content" }).fill("no matching post");
+      await expect(page.getByRole("heading", { name: "No content found" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.exports.length)).toBe(1);
+      const csv = await page.evaluate(() => window.libraryFixture.exports[0]);
+      assert(csv.includes(`"'=HYPERLINK(""https://untrusted.invalid"")"`), csv);
+      assert(csv.includes('"$0.00","0"'), csv);
+      assert(csv.includes('"Price unavailable","—","Date unavailable"'), csv);
+    },
+  ],
+  [
+    "load-error-retry",
+    { listStatus: 503 },
+    async (page) => {
+      await expect(
+        page.getByRole("alert", { name: "Content library temporarily unavailable" })
+      ).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No content found" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+      await page.evaluate(() => {
+        window.libraryFixture.listStatus = 200;
+      });
+      await page.getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+    },
+  ],
+  [
+    "malformed-response-retry",
+    { malformed: true },
+    async (page) => {
+      await expect(page.getByRole("alert")).toContainText(
+        "Content library temporarily unavailable"
+      );
+      await page.evaluate(() => {
+        window.libraryFixture.malformed = false;
+      });
+      await page.getByRole("button", { name: "Try again", exact: true }).click();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+    },
+  ],
+  [
+    "successful-empty",
+    { empty: true },
+    async (page) => {
+      await expect(page.getByRole("heading", { name: "No content found" })).toBeVisible();
+      await expect(
+        page.getByText("Create your first post to get started", { exact: true })
+      ).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+    },
+  ],
+  [
+    "delete-cancel-keyboard-focus",
+    {},
+    async (page) => {
+      await expect(item(page, "paid")).toBeVisible();
+      const opener = page.getByRole("button", { name: "Delete Paid portrait", exact: true });
+      await opener.click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await opener.click();
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(opener).toBeFocused();
+      assert(
+        !(await page.evaluate(() => window.libraryFixture.requests)).some(
+          (request) => request.method === "DELETE"
+        )
+      );
+    },
+  ],
+  [
+    "delete-acknowledgement-failure-inflight-retry",
+    { deleteStatus: 503, deleteSuccess: true },
+    async (page) => {
+      await expect(item(page, "paid")).toBeVisible();
+      await page.getByRole("button", { name: "Delete Paid portrait", exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Your post is still in the library");
+      await expect(item(page, "paid")).toHaveCount(1);
+      await page.evaluate(() => {
+        window.libraryFixture.deleteStatus = 200;
+        window.libraryFixture.holdDelete = true;
+      });
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(dialog.getByRole("button", { name: "Deleting…", exact: true })).toBeDisabled();
+      await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
+      assert.equal(
+        (await page.evaluate(() => window.libraryFixture.requests)).filter(
+          (request) => request.method === "DELETE"
+        ).length,
+        2
+      );
+      await page.evaluate(() => {
+        window.libraryFixture.holdDelete = false;
+        window.libraryFixture.releases.shift()();
+      });
+      await expect(dialog).toHaveCount(0);
+      await expect(item(page, "paid")).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "Content Library", exact: true })
+      ).toBeFocused();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(4);
+    },
+  ],
+  [
+    "obsolete-owner-response",
+    { holdList: true },
+    async (page) => {
+      await expect(
+        page.getByRole("status").filter({ hasText: "Loading content library" })
+      ).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
+      await page.evaluate(() => {
+        window.libraryFixture.holdList = false;
+        window.libraryFixture.switchIdentity("second");
+      });
+      await expect(item(page, "second")).toBeVisible();
+      await page.evaluate(() => window.libraryFixture.releases.shift()());
+      await expect(item(page, "second")).toBeVisible();
+      await expect(item(page, "paid")).toHaveCount(0);
+    },
+  ],
+  ...[
+    ["fan", "/home"],
+    ["guest", "/auth"],
+  ].map(([identity, destination]) => [
+    `${identity}-role-boundary`,
+    { identity },
+    async (page) => {
+      await expect
+        .poll(() => page.evaluate(() => window.libraryFixture.routes))
+        .toContain(destination);
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(0);
+      assert.equal((await page.evaluate(() => window.libraryFixture.requests)).length, 0);
+    },
+  ]),
+];
+const availableCases = [390, 1440, 320, 375, 430, 768].flatMap((width) =>
+  ([390, 1440].includes(width)
+    ? cases
+    : cases.filter(([name]) => name === "layout-filter-export")
+  ).map(([name, config, run]) => ({ key: `${width}/${name}`, width, name, config, run }))
+);
+const args = process.argv.slice(2);
+assert(
+  args.every((arg) => arg === "--compile-only" || arg.startsWith("--case=")),
+  "Use exact --case=<width>/<name> or --compile-only"
+);
+const keys = args.filter((arg) => arg.startsWith("--case=")).map((arg) => arg.slice(7));
+assert(new Set(keys).size === keys.length, "Duplicate selectors");
+for (const key of keys)
+  assert(
+    availableCases.some((entry) => entry.key === key),
+    `Unknown or empty selector: ${JSON.stringify(key)}`
+  );
+const selectedCases = keys.length
+  ? availableCases.filter((entry) => keys.includes(entry.key))
+  : availableCases;
+assert(selectedCases.length > 0);
+report.selectedCases = selectedCases.map((entry) => entry.key);
+await writeFile(reportFile, JSON.stringify(report, null, 2));
+if (args.includes("--compile-only")) {
+  console.log(
+    JSON.stringify({
+      status: "COMPILE_OK",
+      browserStatus: "NOTRUN",
+      sourceSha,
+      selectedCases: report.selectedCases,
+    })
+  );
+  process.exit(0);
+}
+async function cssFiles(directory) {
+  const result = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) result.push(...(await cssFiles(full)));
+    else if (entry.name.endsWith(".css")) result.push(full);
+  }
+  return result;
+}
+const styles = process.env.QA_CSS_FILE
+  ? [process.env.QA_CSS_FILE]
+  : await cssFiles(path.join(deps, ".next/static"));
+assert(styles.length, "Generated product CSS required");
+const cssContents = await Promise.all(styles.map((file) => readFile(file, "utf8")));
+const css =
+  cssContents.join("\n") +
+  bundle.outputFiles
+    .filter((file) => file.path.endsWith(".css"))
+    .map((file) => file.text)
+    .join("\n");
+report.cssSourceHashes = Object.fromEntries(
+  styles.map((file, index) => [file, createHash("sha256").update(cssContents[index]).digest("hex")])
+);
+report.injectedCssSha256 = createHash("sha256").update(css).digest("hex");
+await writeFile(path.join(evidence, "creator-library.css"), css);
+report.cssFiles = styles;
+await writeFile(reportFile, JSON.stringify(report, null, 2));
+const browser = await chromium.launch({ headless: true }).catch(async (error) => {
+  report.status = "BLOCKED";
+  report.launchError = String(error);
+  await writeFile(reportFile, JSON.stringify(report, null, 2));
+  throw error;
+});
+try {
+  for (const { width, name, config, run } of selectedCases) {
+    const page = await browser.newPage({ viewport: { width, height: 1000 } });
+    const pageErrors = [],
+      networkRequests = [],
+      unknownNetworkRequests = [];
+    page.on("pageerror", (error) => pageErrors.push(String(error)));
+    await page.addInitScript((config) => {
+      window.libraryConfig = config;
+    }, config);
+    await page.route("**/*", async (route) => {
+      const request = route.request(),
+        url = new URL(request.url());
+      const record = { url: request.url(), method: request.method(), type: request.resourceType() };
+      networkRequests.push(record);
+      if (
+        request.method() === "GET" &&
+        url.origin === "http://library.fixture" &&
+        !url.search &&
+        url.pathname === "/creator/studio/post/list" &&
+        request.resourceType() === "document"
+      )
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html lang="en" class="dark"><body><div id="root"></div></body></html>',
+        });
+      if (
+        request.method() === "GET" &&
+        url.origin === "http://library.fixture" &&
+        !url.search &&
+        url.pathname === "/images/avatars/fan-default.jpg" &&
+        request.resourceType() === "image"
+      )
+        return route.fulfill({
+          contentType: "image/jpeg",
+          body: await readFile(path.join(deps, "public/images/avatars/fan-default.jpg")),
+        });
+      unknownNetworkRequests.push(record);
+      return route.abort("blockedbyclient");
+    });
+    try {
+      await page.goto("http://library.fixture/creator/studio/post/list");
+      await page.addStyleTag({ content: css });
+      await page.addScriptTag({ content: browserScript });
+      await run(page);
+      assert.deepEqual(pageErrors, [], "No page errors");
+      assert.deepEqual(unknownNetworkRequests, [], "No unexpected browser requests");
+      assert.deepEqual(
+        await page.evaluate(() => window.libraryFixture.unknownRequests),
+        [],
+        "No unexpected fetch requests"
+      );
+      const screenshot = `${width}-${name}.png`;
+      await page.screenshot({ path: path.join(evidence, screenshot), fullPage: true });
+      report.cases.push({ width, name, status: "PASS", screenshot });
+    } catch (error) {
+      report.cases.push({ width, name, status: "FAIL", error: String(error), pageErrors });
+      await page.screenshot({
+        path: path.join(evidence, `${width}-${name}-failure.png`),
+        fullPage: true,
+      });
+    } finally {
+      const result = report.cases.at(-1);
+      result.networkRequests = networkRequests;
+      result.unknownNetworkRequests = unknownNetworkRequests;
+      result.fixtureRequests = await page.evaluate(() => window.libraryFixture?.requests || []);
+      result.unknownFixtureRequests = await page.evaluate(
+        () => window.libraryFixture?.unknownRequests || []
+      );
+      if (unknownNetworkRequests.length || result.unknownFixtureRequests.length)
+        result.status = "FAIL";
+      await page.close();
+    }
+    await writeFile(reportFile, JSON.stringify(report, null, 2));
+  }
+  report.status = report.cases.every((entry) => entry.status === "PASS") ? "PASS" : "FAIL";
+} finally {
+  await browser.close();
+  await writeFile(reportFile, JSON.stringify(report, null, 2));
+}
+console.log(
+  JSON.stringify({
+    status: report.status,
+    cases: report.cases.length,
+    failed: report.cases.filter((entry) => entry.status !== "PASS"),
+    evidence,
+  })
+);
+if (report.status !== "PASS") process.exitCode = 1;

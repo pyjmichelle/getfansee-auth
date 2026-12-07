@@ -1,0 +1,181 @@
+import { createContext, useContext, type ComponentProps } from "react";
+export const creatorId = "11111111-1111-4111-8111-111111111111";
+export const secondId = "22222222-2222-4222-8222-222222222222";
+export const identities = {
+  creator: {
+    authenticated: true,
+    user: { id: creatorId, email: "fixture@example.invalid" },
+    profile: { role: "creator", display_name: "Fixture Creator", avatar_url: null },
+  },
+  second: {
+    authenticated: true,
+    user: { id: secondId, email: "second@example.invalid" },
+    profile: { role: "creator", display_name: "Second Creator", avatar_url: null },
+  },
+  fan: {
+    authenticated: true,
+    user: { id: creatorId, email: "fixture@example.invalid" },
+    profile: { role: "fan", display_name: "Fixture Fan", avatar_url: null },
+  },
+  guest: { authenticated: false, user: null, profile: null },
+};
+export const AuthFixture = createContext(
+  identities.creator as (typeof identities)[keyof typeof identities]
+);
+export const useAuth = () => useContext(AuthFixture);
+const router = {
+  push: (url: string) => window.libraryFixture.routes.push(url),
+  prefetch: () => undefined,
+};
+export const useRouter = () => router;
+export const usePathname = () => "/creator/studio/post/list";
+export const useSkeletonMetric = () => undefined;
+export const useWalletBalance = () => ({ balanceDollars: 0, isLoading: false });
+export async function signOut() {
+  window.libraryFixture.routes.push("sign-out");
+}
+export default function Link({
+  prefetch: _prefetch,
+  ...props
+}: ComponentProps<"a"> & { prefetch?: boolean }) {
+  return <a {...props} />;
+}
+
+type Fixture = {
+  listStatus: number;
+  deleteStatus: number;
+  deleteSuccess: boolean;
+  empty: boolean;
+  malformed: boolean;
+  holdList: boolean;
+  holdDelete: boolean;
+  owner: string;
+  requests: { path: string; method: string; owner: string }[];
+  unknownRequests: { path: string; method: string }[];
+  routes: string[];
+  releases: (() => void)[];
+  switchIdentity?: (identity: keyof typeof identities) => void;
+  exports: string[];
+};
+declare global {
+  interface Window {
+    libraryFixture: Fixture;
+    libraryConfig?: Partial<Fixture> & { identity?: keyof typeof identities };
+  }
+}
+export function installTransport() {
+  const fixture: Fixture = {
+    listStatus: 200,
+    deleteStatus: 200,
+    deleteSuccess: true,
+    empty: false,
+    malformed: false,
+    holdList: false,
+    holdDelete: false,
+    owner: creatorId,
+    requests: [],
+    unknownRequests: [],
+    routes: [],
+    releases: [],
+    exports: [],
+    ...window.libraryConfig,
+  };
+  window.libraryFixture = fixture;
+  const deleted = new Set<string>();
+  const originalCreateUrl = URL.createObjectURL;
+  URL.createObjectURL = (blob) => {
+    if (blob instanceof Blob) void blob.text().then((text) => fixture.exports.push(text));
+    return originalCreateUrl(blob);
+  };
+  window.fetch = async (input, init) => {
+    const path = input instanceof Request ? input.url : String(input);
+    const method = init?.method || (input instanceof Request ? input.method : "GET");
+    const owner = fixture.owner;
+    fixture.requests.push({ path, method, owner });
+    const bodyAbsent = init?.body == null && !(input instanceof Request && input.body);
+    const valid =
+      bodyAbsent &&
+      ((path === "/api/posts/creator" && method === "GET") ||
+        (path === "/api/posts/paid/delete" && method === "DELETE"));
+    if (!valid) {
+      fixture.unknownRequests.push({ path, method });
+      throw new Error(`Unexpected fixture request: ${method} ${path}`);
+    }
+    const listStatus = fixture.listStatus,
+      deleteStatus = fixture.deleteStatus;
+    const deleteSuccess = fixture.deleteSuccess,
+      malformed = fixture.malformed,
+      empty = fixture.empty;
+    if ((method === "GET" && fixture.holdList) || (method === "DELETE" && fixture.holdDelete))
+      await new Promise<void>((resolve) => fixture.releases.push(resolve));
+    if (method === "DELETE") {
+      if (deleteStatus === 200 && deleteSuccess) deleted.add("paid");
+      return Response.json({ success: deleteSuccess }, { status: deleteStatus });
+    }
+    const post = {
+      creator_id: owner,
+      content: "Fixture content",
+      created_at: "2026-12-01T00:00:00Z",
+      media: [],
+    };
+    const posts =
+      owner === secondId
+        ? [
+            {
+              ...post,
+              id: "second",
+              title: "Second account post",
+              visibility: "free",
+              likes_count: 0,
+            },
+          ]
+        : [
+            {
+              ...post,
+              id: "paid",
+              title: "Paid portrait",
+              visibility: "ppv",
+              price_cents: 550,
+              likes_count: 0,
+            },
+            {
+              ...post,
+              id: "zero",
+              title: "Zero price",
+              visibility: "ppv",
+              price_cents: 0,
+              likes_count: 0,
+            },
+            {
+              ...post,
+              id: "unknown",
+              title: "Unknown price",
+              visibility: "ppv",
+              price_cents: null,
+              likes_count: null,
+              created_at: "invalid",
+              media: [{ media_url: "https://legacy.invalid/secret.jpg", media_type: "image" }],
+            },
+            {
+              ...post,
+              id: "subscriber",
+              title: "Subscriber post",
+              visibility: "subscribers",
+              likes_count: 2,
+            },
+            {
+              ...post,
+              id: "free",
+              title: '=HYPERLINK("https://untrusted.invalid")',
+              visibility: "free",
+              likes_count: 3,
+            },
+          ];
+    return Response.json(
+      malformed
+        ? { success: true }
+        : { success: true, posts: empty ? [] : posts.filter((post) => !deleted.has(post.id)) },
+      { status: listStatus }
+    );
+  };
+}
