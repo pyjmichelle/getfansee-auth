@@ -4,7 +4,15 @@
  * mail delivery, hosted policies, OAuth or production configuration.
  * Run against root's integrated fixture server; no cookies bypass age/geo policy.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
+
+async function expectTouchTarget(target: Locator) {
+  await expect(target).toBeVisible();
+  const box = await target.boundingBox();
+  expect(box, "visible control must have a rendered hit area").not.toBeNull();
+  expect(box!.width, "hit area width").toBeGreaterThanOrEqual(44);
+  expect(box!.height, "hit area height").toBeGreaterThanOrEqual(44);
+}
 
 for (const width of [320, 390, 768, 1440]) {
   test(`synthetic auth layout and keyboard at ${width}px`, async ({ page }) => {
@@ -16,6 +24,14 @@ for (const width of [320, 390, 768, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );
+    for (const target of [
+      page.getByTestId("auth-tab-login"),
+      page.getByTestId("auth-tab-signup"),
+      page.getByRole("button", { name: "Show password", exact: true }),
+      page.getByTestId("auth-submit"),
+    ]) {
+      await expectTouchTarget(target);
+    }
     await email.focus();
     await expect(email).toBeFocused();
     await page.keyboard.press("Tab");
@@ -30,6 +46,25 @@ for (const width of [320, 390, 768, 1440]) {
     );
     await page.getByTestId("auth-tab-signup").click();
     await expect(page.getByTestId("auth-submit")).toBeDisabled();
+    const ageCheckbox = page.getByTestId("auth-age-checkbox");
+    const ageLabel = page.locator('label[for="age-confirm"]');
+    for (const target of [
+      page.getByTestId("auth-tab-login"),
+      page.getByTestId("auth-tab-signup"),
+      page.getByRole("button", { name: "Show password", exact: true }),
+      page.getByTestId("auth-submit"),
+      ageCheckbox,
+      ageLabel,
+    ]) {
+      await expectTouchTarget(target);
+    }
+    await expect(ageLabel).toContainText("I confirm I am 18 years or older");
+    await expect(ageCheckbox).toHaveAttribute("id", "age-confirm");
+    // Click the label text away from its Terms/Privacy links to verify its hit area.
+    await ageLabel.click({ position: { x: 5, y: 10 } });
+    await expect(ageCheckbox).toBeChecked();
+    await ageLabel.click({ position: { x: 5, y: 10 } });
+    await expect(ageCheckbox).not.toBeChecked();
     await page.getByTestId("auth-age-checkbox").click();
     await expect(page.getByTestId("auth-submit")).toBeEnabled();
     await page.screenshot({

@@ -194,14 +194,15 @@
 }
 .auth-v6 [role="tablist"] {
   display: flex;
-  height: 50px;
+  height: 52px;
   background: #1b1d21;
   padding: 4px;
   border-radius: 99px;
 }
 .auth-v6 [role="tab"] {
   flex: 1;
-  min-height: 42px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 99px;
   font-size: 12px;
   font-weight: 600;
