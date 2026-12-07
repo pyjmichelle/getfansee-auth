@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { AuthShell } from "@/components/shells/auth-shell";
+import { AuthFrame as AuthShell } from "../AuthFrame";
 
 type AuthErrorPageProps = {
   searchParams: {

@@ -1,7 +1,6 @@
 "use client";
 
 import type React from "react";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Mail, ArrowLeft } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
@@ -9,12 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { AuthShell } from "@/components/shells/auth-shell";
+import { AuthFrame as AuthShell } from "../AuthFrame";
 
 const supabase = getSupabaseBrowserClient();
 
 export default function ResendVerificationPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -65,24 +63,20 @@ export default function ResendVerificationPage() {
           </div>
           <h1 className="text-h1 text-text-primary mb-3">Check your email</h1>
           <p className="text-text-secondary mb-2">
-            We&apos;ve sent a verification link to{" "}
+            A verification link has been requested for{" "}
             <strong className="text-text-primary">{email}</strong>
           </p>
           <p className="text-small text-text-muted mb-6">
-            Click the link in the email to verify your account. The link will expire in 24 hours.
+            If the email arrives, follow its verification link. If your link has expired, request
+            another.
           </p>
           <div className="space-y-3">
-            <Button
-              onClick={() => {
-                window.open("https://mail.google.com", "_blank");
-                setTimeout(() => {
-                  router.push("/auth/verify");
-                }, 1000);
-              }}
-              className="w-full"
-            >
-              Open Gmail / I&apos;ve confirmed
+            <Button variant="outline" className="w-full" onClick={() => setSent(false)}>
+              Use another email or retry
             </Button>
+            <p className="text-small text-text-muted">
+              Use the verification link in your inbox to continue.
+            </p>
             <Button asChild variant="outline" className="w-full">
               <Link href="/auth">
                 <ArrowLeft className="w-4 h-4 mr-2" />
@@ -112,7 +106,7 @@ export default function ResendVerificationPage() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
         {error && (
-          <div className="bg-error/10 border border-error/20 text-error-text text-small px-4 py-3 rounded-md">
+          <div role="alert" className="auth-v6-alert">
             {error}
           </div>
         )}
@@ -126,6 +120,8 @@ export default function ResendVerificationPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={isLoading}
+            required
+            autoComplete="email"
           />
         </div>
 

@@ -3,12 +3,13 @@
 import type React from "react";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Eye, EyeOff, Shield } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { AuthShell } from "@/components/shells/auth-shell";
+import { AuthFrame as AuthShell } from "../AuthFrame";
 
 const supabase = getSupabaseBrowserClient();
 
@@ -19,6 +20,7 @@ export default function ResetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isReady, setIsReady] = useState(false);
+  const [invalidLink, setInvalidLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
@@ -37,6 +39,7 @@ export default function ResetPasswordPage() {
 
     const timeout = setTimeout(() => {
       if (!isReady) {
+        setInvalidLink(true);
         setError(
           "Unable to verify your reset link. It may have expired. Please request a new password reset."
         );
@@ -104,6 +107,20 @@ export default function ResetPasswordPage() {
     );
   }
 
+  if (invalidLink) {
+    return (
+      <AuthShell>
+        <h1 className="mb-3">Request a new reset link</h1>
+        <p role="alert" className="mb-6">
+          {error}
+        </p>
+        <Button asChild className="w-full">
+          <Link href="/auth/forgot-password">Send a new reset link</Link>
+        </Button>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell>
       <div className="mb-6">
@@ -113,7 +130,7 @@ export default function ResetPasswordPage() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
         {error && (
-          <div className="bg-error/10 border border-error/20 text-error-text text-small px-4 py-3 rounded-md">
+          <div role="alert" className="auth-v6-alert">
             {error}
           </div>
         )}
@@ -129,12 +146,14 @@ export default function ResetPasswordPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="pr-10"
               disabled={isLoading}
+              required
               autoComplete="new-password"
             />
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+              className="auth-v6-password-toggle"
+              aria-pressed={showPassword}
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -151,6 +170,7 @@ export default function ResetPasswordPage() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             disabled={isLoading}
+            required
             autoComplete="new-password"
           />
         </div>

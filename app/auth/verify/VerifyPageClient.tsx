@@ -6,7 +6,7 @@ import { CheckCircle2, XCircle, Loader2, Mail } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { ensureProfile } from "@/lib/auth";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { AuthShell } from "@/components/shells/auth-shell";
+import { AuthFrame as AuthShell } from "../AuthFrame";
 
 const supabase = getSupabaseBrowserClient();
 
@@ -54,6 +54,7 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("");
   const [canResend, setCanResend] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -294,6 +295,7 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
   ]);
 
   const handleResend = async () => {
+    if (isResending) return;
     let email = userEmail;
     if (!email && typeof window !== "undefined") {
       try {
@@ -308,6 +310,7 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
       return;
     }
 
+    setIsResending(true);
     try {
       devLog("Resending verification email to:", email);
       const { error } = await supabase.auth.resend({
@@ -329,6 +332,8 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
     } catch (err: unknown) {
       console.error("[verify] Resend exception:", err);
       setMessage("Failed to resend email. Please try again.");
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -337,7 +342,7 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
       <div className="text-center">
         {status === "loading" && (
           <>
-            <div className="w-20 h-20 rounded-full bg-[var(--wine)] flex items-center justify-center mx-auto mb-6 animate-pulse">
+            <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-6 animate-pulse">
               <Loader2 className="w-10 h-10 text-text-primary animate-spin" />
             </div>
             <h1 className="text-h1 text-text-primary mb-3">Verifying...</h1>
@@ -351,7 +356,9 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
               <CheckCircle2 className="w-10 h-10 text-[var(--success)]" />
             </div>
             <h1 className="text-h1 text-text-primary mb-3">Verification Successful!</h1>
-            <p className="text-text-secondary mb-6">{message}</p>
+            <p role="status" className="text-text-secondary mb-6">
+              {message}
+            </p>
           </>
         )}
 
@@ -361,11 +368,14 @@ export default function VerifyPageClient({ query }: VerifyPageClientProps) {
               <XCircle className="w-10 h-10 text-[var(--error-text)]" />
             </div>
             <h1 className="text-h1 text-text-primary mb-3">Verification Failed</h1>
-            <p className="text-text-secondary mb-6">{message}</p>
+            <p role="status" className="text-text-secondary mb-6">
+              {message}
+            </p>
             <div className="space-y-3">
               {canResend && (
                 <Button
                   onClick={handleResend}
+                  loading={isResending}
                   className="w-full"
                   aria-label="Resend confirmation email"
                 >

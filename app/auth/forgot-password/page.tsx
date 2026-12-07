@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { AuthShell } from "@/components/shells/auth-shell";
+import { AuthFrame as AuthShell } from "../AuthFrame";
 
 const supabase = getSupabaseBrowserClient();
 
@@ -64,13 +64,16 @@ export default function ForgotPasswordPage() {
           </div>
           <h1 className="text-h1 text-text-primary mb-3">Check your email</h1>
           <p className="text-text-secondary mb-2">
-            We&apos;ve sent a password reset link to{" "}
+            If an account exists, a reset link has been requested for{" "}
             <strong className="text-text-primary">{email}</strong>
           </p>
           <p className="text-small text-text-muted mb-6">
-            Click the link in the email to reset your password. The link will expire in 1 hour.
+            Follow the reset link in your email. If it has expired, request a new one.
           </p>
           <div className="space-y-3">
+            <Button variant="outline" className="w-full" onClick={() => setSent(false)}>
+              Use another email or retry
+            </Button>
             {email.toLowerCase().endsWith("@gmail.com") && (
               <Button
                 onClick={() => {
@@ -110,7 +113,7 @@ export default function ForgotPasswordPage() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
         {error && (
-          <div className="bg-error/10 border border-error/20 text-error-text text-small px-4 py-3 rounded-md">
+          <div role="alert" className="auth-v6-alert">
             {error}
           </div>
         )}
@@ -124,6 +127,7 @@ export default function ForgotPasswordPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={isLoading}
+            required
             autoComplete="email"
           />
         </div>
