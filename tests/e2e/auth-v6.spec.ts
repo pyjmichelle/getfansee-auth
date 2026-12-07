@@ -4,7 +4,38 @@
  * mail delivery, hosted policies, OAuth or production configuration.
  * Run against root's integrated fixture server; no cookies bypass age/geo policy.
  */
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Route } from "@playwright/test";
+
+const fixtureAuthUrl = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321");
+const fixturePageUrl = new URL(process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000");
+for (const url of [fixtureAuthUrl, fixturePageUrl]) {
+  if (
+    url.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== "/"
+  ) {
+    throw new Error("Synthetic Auth regression requires a credential-free loopback fixture URL.");
+  }
+}
+
+function syntheticAuthCorsHeaders(route: Route) {
+  const requestHeaders = route.request().headers();
+  if (route.request().method() === "OPTIONS" || requestHeaders.origin) {
+    expect(requestHeaders.origin).toBe(fixturePageUrl.origin);
+  }
+  return {
+    "access-control-allow-origin": fixturePageUrl.origin,
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers":
+      requestHeaders["access-control-request-headers"] ||
+      "apikey, authorization, content-type, x-client-info, x-supabase-api-version",
+    vary: "Origin",
+  };
+}
 
 async function expectTouchTarget(target: Locator) {
   await expect(target).toBeVisible();
@@ -89,31 +120,42 @@ test("synthetic login and signup errors use existing Auth HTTP calls and recover
   page,
 }) => {
   const requests: { path: string; body: Record<string, unknown> }[] = [];
-  await page.route("**/auth/v1/**", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    requests.push({
-      path: new URL(route.request().url()).pathname,
-      body: route.request().postDataJSON(),
-    });
-    await route.fulfill({
-      status: 400,
-      contentType: "application/json",
-      body: JSON.stringify({
-        error: "invalid_grant",
-        error_description: "Synthetic request rejected. Try again.",
-      }),
-    });
-  });
+  await page.route(
+    (url) =>
+      url.origin === fixtureAuthUrl.origin && /^\/auth\/v1\/(token|signup)$/.test(url.pathname),
+    async (route) => {
+      const headers = syntheticAuthCorsHeaders(route);
+      if (route.request().method() === "OPTIONS") {
+        return route.fulfill({ status: 204, headers, body: "" });
+      }
+      expect(route.request().method()).toBe("POST");
+      requests.push({
+        path: new URL(route.request().url()).pathname,
+        body: route.request().postDataJSON(),
+      });
+      await route.fulfill({
+        status: 400,
+        headers,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "invalid_grant",
+          error_description: "Synthetic request rejected. Try again.",
+        }),
+      });
+    }
+  );
   await page.goto("/auth?mode=login");
   await page.getByTestId("auth-email").fill("synthetic@example.invalid");
   await page.getByTestId("auth-password").fill("short");
   await page.getByTestId("auth-submit").click();
-  await expect(page.getByRole("alert")).toContainText("at least 8");
+  await expect(page.locator(".auth-v6-card").getByRole("alert")).toContainText("at least 8");
   expect(requests).toHaveLength(0);
   await page.getByTestId("auth-password").fill("SyntheticPassword123!");
   for (let retry = 0; retry < 2; retry++) {
     await page.getByTestId("auth-submit").click();
-    await expect(page.getByRole("alert")).toContainText("Synthetic request rejected");
+    await expect(page.locator(".auth-v6-card").getByRole("alert")).toContainText(
+      "Synthetic request rejected"
+    );
     await expect(page.getByTestId("auth-submit")).toBeEnabled();
   }
   expect(requests.filter((request) => request.path.endsWith("/token"))).toHaveLength(2);
@@ -123,7 +165,9 @@ test("synthetic login and signup errors use existing Auth HTTP calls and recover
   await page.getByTestId("auth-password").fill("SyntheticPassword123!");
   await page.getByTestId("auth-age-checkbox").click();
   await page.getByTestId("auth-submit").click();
-  await expect(page.getByRole("alert")).toContainText("Synthetic request rejected");
+  await expect(page.locator(".auth-v6-card").getByRole("alert")).toContainText(
+    "Synthetic request rejected"
+  );
   expect(requests.some((request) => request.path.endsWith("/signup"))).toBe(true);
 });
 
@@ -131,19 +175,30 @@ test("synthetic recovery request can fail, retry and show a request acknowledgem
   page,
 }) => {
   let calls = 0;
-  await page.route("**/auth/v1/recover**", async (route) => {
-    calls++;
-    expect(route.request().postDataJSON().email).toBe("synthetic@example.invalid");
-    await route.fulfill({
-      status: calls === 1 ? 400 : 200,
-      contentType: "application/json",
-      body: calls === 1 ? JSON.stringify({ msg: "Synthetic recovery failure" }) : "{}",
-    });
-  });
+  await page.route(
+    (url) => url.origin === fixtureAuthUrl.origin && url.pathname === "/auth/v1/recover",
+    async (route) => {
+      const headers = syntheticAuthCorsHeaders(route);
+      if (route.request().method() === "OPTIONS") {
+        return route.fulfill({ status: 204, headers, body: "" });
+      }
+      expect(route.request().method()).toBe("POST");
+      calls++;
+      expect(route.request().postDataJSON().email).toBe("synthetic@example.invalid");
+      await route.fulfill({
+        status: calls === 1 ? 400 : 200,
+        headers,
+        contentType: "application/json",
+        body: calls === 1 ? JSON.stringify({ msg: "Synthetic recovery failure" }) : "{}",
+      });
+    }
+  );
   await page.goto("/auth/forgot-password");
   await page.getByLabel("Email", { exact: true }).fill("synthetic@example.invalid");
   await page.getByRole("button", { name: "Send Reset Link" }).click();
-  await expect(page.getByRole("alert")).toContainText("Synthetic recovery failure");
+  await expect(page.locator(".auth-v6-card").getByRole("alert")).toContainText(
+    "Synthetic recovery failure"
+  );
   await page.getByRole("button", { name: "Send Reset Link" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await expect(page.getByText("If an account exists", { exact: false })).toBeVisible();
