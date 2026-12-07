@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## Identity transaction acceptance 2026-12-07
+
+Frozen candidate `9566f8a217184879e6cfbe5ee702316bc7e5d97f` passes scoped local identitytransaction/permission/UI acceptance: [actual evidence and independent Fan/Creator/UI/Security reports](../reports/identity-transaction-2026-12-07.md). NewRPC closes prior earlyreceipt/multitable identityevent partialwrites and automaticqualifications; owner-correct UI is truthful. Defaultbuild,869unit/14resource skips,SQL106 and Home42/Me26/pages13 actuallypassed ata315; newidentity20 accepted via18original+2targeted retry, with originalFAIL retained. Do not repeat passed suites for a fixture-only correction or report14existing resource skips as newprogress. Sessioncreation recovery/manualreview/realresources/nativeconcurrency remain incomplete; no productionlaunch acceptance. Next independentwriters are delivering the Auth family and publicCreator page; these are pending relevantbrowser validation.
+
 ## Local validation recovery checkpoint 2026-12-06
 
 Frozen product/test candidate `f43206325892494a2be88a9b8e53ecd0b4f729d4`: [actual results and independent Fan/Creator/UI/Security audits](../reports/local-validation-and-age-cas-2026-12-06.md). Local defaultbuild now PASS after quarantining persisted EPERM cache; Home42 PASS, Me26 PASS, existingpages13 PASS. Productbaseline8e actually passed837units/14skip and check-all; finaldriver-only provenance is explicit. Three visible neutralUI defects and agecallback terminal-race handling are corrected within localscope. Isolatedstaging privacy patch returned applysuccess; ACL/version independentreadback pending. Node0real-service readiness remainsBLOCKED by safe runtimebindings; KYC transaction/authority and remaining fullsite/business/legal work continue. No productionmigration or deployment.
