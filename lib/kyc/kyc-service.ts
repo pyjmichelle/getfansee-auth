@@ -17,7 +17,6 @@ import type { DiditWebhookPayload } from "./didit-mapper";
 import {
   KYC_STATUS,
   ACTIVE_SESSION_STATUSES,
-  RETRYABLE_STATUSES,
   type KycStatus,
   getKycStatusMeta,
   parseStoredKycStatus,
@@ -106,118 +105,112 @@ export async function createOrResumeSession(
   userEmail?: string
 ): Promise<CreateSessionResult> {
   const supabase = getSupabaseAdminClient();
-
-  // 1. Check current verification record
-  const { data: verification, error: verificationError } = await supabase
-    .from("creator_verifications")
-    .select("status, kyc_session_id")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (verificationError) throw new Error("Failed to read KYC verification");
-  const currentStatus = verification
-    ? parseStoredKycStatus(verification.status)
-    : KYC_STATUS.NOT_STARTED;
-
-  // 2. If there's an active session, return it
-  if (ACTIVE_SESSION_STATUSES.includes(currentStatus) && verification?.kyc_session_id) {
-    const { data: existingSession, error: existingSessionError } = await supabase
-      .from("kyc_sessions")
-      .select("external_session_id, verification_url, session_token")
-      .eq("external_session_id", verification.kyc_session_id)
-      .eq("user_id", userId)
-      .single();
-
-    if (existingSessionError) throw new Error("Failed to read existing KYC session");
-    if (existingSession?.verification_url) {
-      return {
-        sessionId: existingSession.external_session_id,
-        verificationUrl: existingSession.verification_url,
-        sessionToken: existingSession.session_token ?? "",
-        isExisting: true,
-      };
-    }
-  }
-
-  // 3. Check if user is allowed to create a new session
-  if (currentStatus !== KYC_STATUS.NOT_STARTED && !RETRYABLE_STATUSES.includes(currentStatus)) {
-    if (currentStatus === KYC_STATUS.APPROVED) {
-      throw new HttpError(409, "KYC_ALREADY_APPROVED", "Identity verification is already approved");
-    }
-    if (currentStatus === KYC_STATUS.SUBMITTED) {
-      throw new HttpError(409, "KYC_UNDER_REVIEW", "Identity verification is under review");
-    }
+  const { data, error } = await supabase.rpc("reserve_kyc_session_v1", { p_user_id: userId });
+  if (error || !data || typeof data !== "object" || Array.isArray(data))
+    throw new Error("Failed to reserve KYC session");
+  const reservation = data as Record<string, unknown>;
+  if (reservation.outcome === "existing") return sessionResult(reservation, true);
+  if (reservation.outcome === "unavailable") {
+    const status = reservation.status;
     throw new HttpError(
       409,
-      "KYC_SESSION_UNAVAILABLE",
-      "Cannot start a new verification session in the current state"
+      status === "approved"
+        ? "KYC_ALREADY_APPROVED"
+        : status === "submitted"
+          ? "KYC_UNDER_REVIEW"
+          : "KYC_SESSION_UNAVAILABLE",
+      status === "approved"
+        ? "Identity verification is already approved"
+        : status === "submitted"
+          ? "Identity verification is under review"
+          : "Cannot start a new verification session in the current state"
     );
   }
-
-  // 4. Call Didit API to create session
-  const params: CreateSessionParams = {
-    vendorData: userId,
-    callbackUrl,
-    metadata: { source: "getfansee-creator-kyc" },
-  };
-  if (userEmail) {
-    params.contactDetails = { email: userEmail };
+  if (reservation.outcome === "uncertain" || reservation.outcome === "legacy_orphan") {
+    // No timeout takeover: a lost response does not prove the provider did nothing.
+    logger.warn("[kyc-service] Session creation requires reconciliation", {
+      userId,
+      attemptId: reservation.attempt_id,
+      reason: reservation.outcome,
+    });
+    throw new Error("KYC session creation requires reconciliation");
   }
+  if (
+    !["reserved", "recover"].includes(String(reservation.outcome)) ||
+    typeof reservation.attempt_id !== "string" ||
+    !reservation.attempt_id
+  )
+    throw new Error("Invalid KYC session reservation");
 
-  const diditResponse = await createDiditSession(params);
-
-  // 5. Record session in kyc_sessions
-  const { error: sessionError } = await supabase.from("kyc_sessions").insert({
-    user_id: userId,
-    external_session_id: diditResponse.session_id,
-    workflow_id: diditResponse.workflow_id,
-    verification_url: diditResponse.verification_url,
-    session_token: diditResponse.session_token,
-    status: KYC_STATUS.INITIATED,
-    vendor_data: userId,
+  if (reservation.outcome === "reserved") {
+    const params: CreateSessionParams = {
+      vendorData: userId,
+      callbackUrl,
+      metadata: { source: "getfansee-creator-kyc" },
+    };
+    if (userEmail) params.contactDetails = { email: userEmail };
+    // Any provider/parse/persistence failure leaves the durable reservation closed
+    // to another POST. There is no verified provider idempotency contract yet.
+    const response = await createDiditSession(params);
+    if (
+      !response ||
+      typeof response.session_id !== "string" ||
+      !response.session_id.trim() ||
+      typeof response.verification_url !== "string" ||
+      !response.verification_url.trim()
+    )
+      throw new Error("Invalid KYC provider response");
+    const { data: saved, error: saveError } = await supabase
+      .from("kyc_session_attempts")
+      .update({
+        state: "response_ready",
+        provider_response: {
+          session_id: response.session_id,
+          verification_url: response.verification_url,
+          session_token: response.session_token ?? "",
+          workflow_id: response.workflow_id ?? null,
+          status: response.status ?? null,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", reservation.attempt_id)
+      .eq("user_id", userId)
+      .eq("state", "reserved")
+      .select("id")
+      .single();
+    if (saveError || saved?.id !== reservation.attempt_id)
+      throw new Error("Failed to retain KYC provider response; reconciliation required");
+  }
+  const finalized = await supabase.rpc("finalize_kyc_session_v1", {
+    p_user_id: userId,
+    p_attempt_id: reservation.attempt_id,
   });
+  if (
+    finalized.error ||
+    !finalized.data ||
+    typeof finalized.data !== "object" ||
+    Array.isArray(finalized.data)
+  )
+    throw new Error("Failed to finalize KYC session; retained response can be retried");
+  const result = finalized.data as Record<string, unknown>;
+  if (result.outcome !== "created" && result.outcome !== "existing")
+    throw new Error("KYC session is no longer available");
+  return sessionResult(result, result.outcome === "existing" || reservation.outcome === "recover");
+}
 
-  if (sessionError) {
-    logger.error("[kyc-service] Failed to record kyc_session", sessionError, { userId });
-    throw new Error("Failed to record KYC session");
-  }
-
-  // 6. Upsert creator_verifications record
-  // real_name / birth_date / country are nullable after migration 041;
-  // Didit will provide identity data via webhook — no placeholders needed.
-  const verificationData = {
-    user_id: userId,
-    status: KYC_STATUS.INITIATED,
-    kyc_provider: "didit",
-    kyc_session_id: diditResponse.session_id,
-    kyc_verification_url: diditResponse.verification_url,
-    kyc_external_status: diditResponse.status,
-    kyc_started_at: new Date().toISOString(),
-    kyc_last_error: null,
-  };
-
-  const { error: upsertError } = await supabase
-    .from("creator_verifications")
-    .upsert(verificationData, { onConflict: "user_id" });
-
-  if (upsertError) {
-    logger.error("[kyc-service] Failed to upsert creator_verifications", upsertError, { userId });
-    throw new Error("Failed to initialize verification record");
-  }
-
-  // These writes are not atomic: a failed audit leaves a persisted session that can
-  // be resumed. Do not claim this creation succeeded when its audit failed.
-  const eventRecorded = await recordKycEvent(userId, "session.created", diditResponse.session_id, {
-    statusBefore: currentStatus,
-    statusAfter: KYC_STATUS.INITIATED,
-  });
-  if (!eventRecorded) throw new Error("Failed to audit KYC session creation");
-
+function sessionResult(result: Record<string, unknown>, isExisting: boolean): CreateSessionResult {
+  if (
+    typeof result.session_id !== "string" ||
+    !result.session_id.trim() ||
+    typeof result.verification_url !== "string" ||
+    !result.verification_url.trim()
+  )
+    throw new Error("Invalid persisted KYC session");
   return {
-    sessionId: diditResponse.session_id,
-    verificationUrl: diditResponse.verification_url,
-    sessionToken: diditResponse.session_token,
-    isExisting: false,
+    sessionId: result.session_id,
+    verificationUrl: result.verification_url,
+    sessionToken: typeof result.session_token === "string" ? result.session_token : "",
+    isExisting,
   };
 }
 
@@ -356,27 +349,4 @@ export async function resolveDiditWebhookBinding(sessionId: string): Promise<Did
   if (!check?.id || check.provider_session_id !== sessionId || check.provider !== "didit")
     throw new Error("Invalid age session binding");
   return { kind: "age", checkId: check.id, sessionId, provider: "didit" };
-}
-
-async function recordKycEvent(
-  userId: string,
-  eventType: string,
-  externalSessionId: string | null,
-  details: Record<string, unknown>
-) {
-  const supabase = getSupabaseAdminClient();
-  const { error } = await supabase.from("kyc_events").insert({
-    user_id: userId,
-    event_type: eventType,
-    external_session_id: externalSessionId,
-    internal_status_before: details.statusBefore as string | null,
-    internal_status_after: details.statusAfter as string | null,
-    payload_json: details.payload ?? null,
-    error_message: details.error as string | null,
-  });
-
-  if (error) {
-    logger.warn("[kyc-service] Failed to record kyc_event", { userId, error: error.message });
-  }
-  return !error;
 }

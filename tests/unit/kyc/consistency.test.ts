@@ -5,12 +5,15 @@ import { HttpError } from "@/lib/http-errors";
 
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
+  rpc: vi.fn(),
   provider: vi.fn(),
   auth: vi.fn(),
   admin: vi.fn(),
   results: [] as unknown[],
 }));
-vi.mock("@/lib/supabase-admin", () => ({ getSupabaseAdminClient: () => ({ from: mocks.from }) }));
+vi.mock("@/lib/supabase-admin", () => ({
+  getSupabaseAdminClient: () => ({ from: mocks.from, rpc: mocks.rpc }),
+}));
 vi.mock("@/lib/kyc/didit-client", () => ({ createDiditSession: mocks.provider }));
 vi.mock("@/lib/ambassador/bind", () => ({ transitionToKycVerified: vi.fn() }));
 vi.mock("@/lib/authz", () => ({ requireUser: mocks.auth, requireAdmin: mocks.admin }));
@@ -30,6 +33,7 @@ import { GET as adminGET, PATCH } from "@/app/api/admin/kyc/route";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.results = [];
+  mocks.rpc.mockImplementation(async () => mocks.results.shift());
   mocks.auth.mockResolvedValue({ user: { id: "u" }, profile: {} });
   mocks.admin.mockResolvedValue({ user: { id: "a" }, profile: { role: "admin" } });
   mocks.provider.mockResolvedValue({
@@ -92,12 +96,12 @@ describe("stored KYC contract", () => {
     mocks.results = [row({ status: "initiated", kyc_session_id: "session" }), fail];
     await expect(getKycStatus("u")).rejects.toThrow();
   });
-  it.each([0, 1, 2, 3])("fails on session persistence/read stage %s", async (stage) => {
-    mocks.results = [...Array.from({ length: stage }, () => row(null)), fail];
+  it("fails on session reservation errors", async () => {
+    mocks.results = [fail];
     await expect(createOrResumeSession("u", "https://example.test")).rejects.toThrow();
   });
   it("does not call provider when resume read fails", async () => {
-    mocks.results = [row({ status: "initiated", kyc_session_id: "s" }), fail];
+    mocks.results = [fail];
     await expect(createOrResumeSession("u", "url")).rejects.toThrow();
     expect(mocks.provider).not.toHaveBeenCalled();
   });
@@ -116,6 +120,7 @@ describe("private safe routes", () => {
           session_token: "other-owner-secret",
         }),
       ];
+      if (handler === sessionPOST) mocks.results = [fail];
       const response = await handler();
       privateResponse(response);
       expect(response.status).toBe(503);
@@ -124,7 +129,7 @@ describe("private safe routes", () => {
     }
   );
   it("redacts provider failures instead of returning a successful session", async () => {
-    mocks.results = [row(null)];
+    mocks.results = [row({ outcome: "reserved", attempt_id: "attempt" })];
     mocks.provider.mockRejectedValue(new Error("provider secret https://provider.test/token"));
     const response = await sessionPOST();
     privateResponse(response);
@@ -135,18 +140,33 @@ describe("private safe routes", () => {
       code: "KYC_SERVICE_UNAVAILABLE",
       message: "Identity verification is temporarily unavailable. Please try again later.",
     });
-    expect(mocks.from).toHaveBeenCalledTimes(1);
+    expect(mocks.from).not.toHaveBeenCalled();
   });
-  it.each([1, 2, 3])("returns safe 503 on session write stage %s", async (stage) => {
-    mocks.results = [...Array.from({ length: stage }, () => row(null)), fail];
+  it.each([0, 1, 2])("returns safe 503 on session write stage %s", async (stage) => {
+    const steps = [
+      row({ outcome: "reserved", attempt_id: "attempt" }),
+      row({ id: "attempt" }),
+      row({ outcome: "created", session_id: "session", verification_url: "https://provider.test" }),
+    ];
+    steps[stage] = fail;
+    mocks.results = steps;
     const response = await sessionPOST();
     privateResponse(response);
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain("secret");
-    expect(mocks.from).toHaveBeenCalledTimes(stage + 1);
+    expect(mocks.from).toHaveBeenCalledTimes(stage === 0 ? 0 : 1);
   });
   it("keeps creation continuation usable without exposing the session token", async () => {
-    mocks.results = [row(null), row(null), row(null), row(null)];
+    mocks.results = [
+      row({ outcome: "reserved", attempt_id: "attempt" }),
+      row({ id: "attempt" }),
+      row({
+        outcome: "created",
+        session_id: "session",
+        verification_url: "https://provider.test",
+        session_token: "secret",
+      }),
+    ];
     const response = await sessionPOST();
     privateResponse(response);
     expect(response.status).toBe(200);
@@ -159,9 +179,9 @@ describe("private safe routes", () => {
   });
   it("resumes without creating a provider session or exposing its token", async () => {
     mocks.results = [
-      row({ status: "initiated", kyc_session_id: "session" }),
       row({
-        external_session_id: "session",
+        outcome: "existing",
+        session_id: "session",
         verification_url: "https://provider.test",
         session_token: "secret",
       }),
