@@ -10,6 +10,29 @@ import { fileURLToPath } from "node:url";
 
 const source = process.cwd();
 const here = path.dirname(fileURLToPath(import.meta.url));
+const cases = [
+  ["first-visit-390", 390, 900],
+  ["first-visit-desktop", 1440, 900],
+  ["short-viewport-scroll", 320, 300],
+  ["accept-persistence", 390, 900, "Accept All"],
+  ["decline-persistence", 390, 900, "Decline"],
+  ["close-persistence", 390, 900, "Decline cookies and close"],
+  ["escape-persistence", 390, 900, "Escape"],
+];
+const args = process.argv.slice(2);
+assert(
+  args.every((arg) => arg.startsWith("--case=")),
+  "Use --case=<exact-case-name>"
+);
+const requested = args.map((arg) => arg.slice(7));
+assert.equal(new Set(requested).size, requested.length, "Duplicate case selector");
+for (const name of requested) {
+  assert(
+    cases.some(([available]) => available === name),
+    `Unknown case: ${JSON.stringify(name)}`
+  );
+}
+const selectedCases = requested.length ? cases.filter(([name]) => requested.includes(name)) : cases;
 const deps = path.resolve(process.env.QA_DEPS_ROOT || source);
 const evidence = path.resolve(process.env.QA_EVIDENCE_DIR || "/tmp/cookie-consent-evidence");
 assert(process.env.QA_CSS_FILE, "QA_CSS_FILE must name unchanged generated product CSS");
@@ -78,6 +101,7 @@ const report = {
   generatedCssSha256: hash(await readFile(process.env.QA_CSS_FILE)),
   bundleSha256: hash(script),
   cssSha256: hash(css),
+  selectedCases: selectedCases.map(([name]) => name),
   cases: [],
 };
 for (const file of [
@@ -85,6 +109,7 @@ for (const file of [
   "components/cookie-consent.module.css",
   "components/age-gate.tsx",
   "app/auth/AuthFrame.tsx",
+  "app/auth/AuthPageClient.tsx",
   "app/auth/auth-v6.css",
   "tests/browser/cookie-consent-harness/run.mjs",
   "tests/browser/cookie-consent-harness/entry.tsx",
@@ -97,15 +122,7 @@ await writeFile(path.join(evidence, "cookie.css"), css);
 const browser = await chromium.launch({ headless: true });
 const key = "getfansee_cookie_consent";
 try {
-  for (const [name, width, height, action] of [
-    ["first-visit-390", 390, 900],
-    ["first-visit-desktop", 1440, 900],
-    ["short-viewport-scroll", 320, 300],
-    ["accept-persistence", 390, 900, "Accept All"],
-    ["decline-persistence", 390, 900, "Decline"],
-    ["close-persistence", 390, 900, "Decline cookies and close"],
-    ["escape-persistence", 390, 900, "Escape"],
-  ]) {
+  for (const [name, width, height, action] of selectedCases) {
     const context = await browser.newContext({ viewport: { width, height } });
     const page = await context.newPage();
     const errors = [];
@@ -145,6 +162,11 @@ try {
       await expect(banner).toBeVisible();
       await expect(banner).toHaveAttribute("aria-modal", "false");
       await expect(banner).toHaveCSS("background-color", "rgb(24, 24, 27)");
+      // The real Auth control must render with production test mode false. It
+      // may be visually covered by this nonmodal banner until page scroll/close.
+      const google = page.getByTestId("auth-google-button-signup");
+      await expect(google).toHaveCount(1);
+      await expect(google).toBeVisible();
       await page.screenshot({
         path: path.join(evidence, `${name}-first-visit.png`),
         fullPage: false,
@@ -156,7 +178,18 @@ try {
       }
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const close = banner.getByRole("button", { name: "Decline cookies and close" });
-      await close.focus();
+      async function tabToClose() {
+        // Real keyboard traversal establishes :focus-visible after the mouse
+        // age confirmation; programmatic .focus() does not change modality.
+        for (let step = 0; step < 40; step++) {
+          await page.keyboard.press("Tab");
+          if (await close.evaluate((el) => el === document.activeElement)) break;
+        }
+        await expect(close).toBeFocused();
+        assert(await close.evaluate((el) => el.matches(":focus-visible")));
+        await expect(close).toHaveCSS("outline-style", "solid");
+      }
+      await tabToClose();
       await expect(close).toBeFocused();
       await expect(close).toHaveCSS("outline-style", "solid");
       await page.keyboard.press("Tab");
@@ -182,7 +215,7 @@ try {
       await page.screenshot({ path: path.join(evidence, `${name}-open.png`), fullPage: true });
       if (action) {
         if (action === "Escape") {
-          await close.focus();
+          await tabToClose();
           await page.keyboard.press("Escape");
         } else {
           await banner.getByRole("button", { name: action, exact: true }).click();
@@ -190,6 +223,10 @@ try {
         await expect(banner).toHaveCount(0);
         await page.evaluate(() => window.scrollTo(0, 0));
         await expect(page.getByTestId("auth-email")).toBeVisible();
+        await google.scrollIntoViewIfNeeded();
+        await expect(google).toBeVisible();
+        await google.click({ trial: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(evidence, `${name}-closed.png`), fullPage: true });
         const expected = action === "Accept All" ? "accepted" : "declined";
         assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), expected);
@@ -204,17 +241,18 @@ try {
       assert.deepEqual(errors, []);
       report.cases.push({ name, width, height, status: "PASS" });
     } catch (error) {
+      report.status = "FAIL";
       report.cases.push({ name, width, height, status: "FAIL", error: String(error) });
       await page.screenshot({ path: path.join(evidence, `${name}-failure.png`), fullPage: true });
-      throw error;
     } finally {
       await context.close();
       await writeFile(path.join(evidence, "report.json"), JSON.stringify(report, null, 2));
     }
   }
-  report.status = "PASS";
+  report.status = report.cases.every(({ status }) => status === "PASS") ? "PASS" : "FAIL";
 } finally {
   await browser.close();
   await writeFile(path.join(evidence, "report.json"), JSON.stringify(report, null, 2));
 }
 console.log(JSON.stringify(report));
+if (report.status === "FAIL") process.exitCode = 1;
