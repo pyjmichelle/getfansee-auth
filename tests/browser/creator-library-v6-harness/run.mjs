@@ -114,6 +114,7 @@ for (const file of [
   ...productSources,
   "app/creator/studio/post/list/creator-library-v6.css",
   "components/page-shell.tsx",
+  "components/shells/studio-shell.tsx",
   "components/ui/sonner.tsx",
   "styles/neutral-v6.css",
   "tests/browser/creator-library-v6-harness/run.mjs",
@@ -130,6 +131,123 @@ const creatorId = "11111111-1111-4111-8111-111111111111";
 const ready = (page) =>
   expect(page.getByRole("heading", { name: "Content Library", exact: true })).toBeVisible();
 const item = (page, id) => page.locator(`[data-post-id="${id}"]`);
+async function assertLibraryBounds(page, stage) {
+  const measurement = await page.locator(".cl-workspace").evaluate((workspace) => {
+    const box = (el) => {
+      const { left, right, width, height } = el.getBoundingClientRect();
+      return { left, right, width, height };
+    };
+    const label = (el) => el.id || el.getAttribute("aria-label") || `${el.tagName}.${el.className}`;
+    const selectors =
+      ".cl-header, .cl-header h1, .cl-header-actions, .cl-header-actions a, .cl-header-actions button, .cl-search, .cl-search input, .cl-view, .cl-view button, .cl-filters, .cl-items, .cl-item, .cl-thumbnail, .cl-item-body, .cl-item-actions, .cl-item-actions a, .cl-item-actions button";
+    const targets = [workspace, ...workspace.querySelectorAll(selectors)].map((el) => {
+      let left = 0,
+        right = innerWidth;
+      const ancestors = [];
+      for (let ancestor = el.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        const rect = box(ancestor),
+          style = getComputedStyle(ancestor);
+        const clipping = ["hidden", "clip", "auto", "scroll"].includes(style.overflowX);
+        if (clipping) {
+          const visibleLeft = rect.left + ancestor.clientLeft;
+          left = Math.max(left, visibleLeft);
+          right = Math.min(right, visibleLeft + ancestor.clientWidth);
+        }
+        ancestors.push({
+          element: label(ancestor),
+          ...rect,
+          clipping,
+          overflowX: style.overflowX,
+          scrollLeft: ancestor.scrollLeft,
+        });
+      }
+      const rect = box(el);
+      return {
+        element: label(el),
+        ...rect,
+        allowedLeft: left,
+        allowedRight: right,
+        ancestors,
+        contained:
+          rect.width > 0 && rect.height > 0 && rect.left >= left - 1 && rect.right <= right + 1,
+      };
+    });
+    const main = workspace.closest("main");
+    return {
+      viewportWidth: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      main: {
+        ...box(main),
+        scrollLeft: main.scrollLeft,
+        cssWidth: getComputedStyle(main).width,
+        minWidth: getComputedStyle(main).minWidth,
+      },
+      targets,
+    };
+  });
+  (report.layoutMeasurements ||= []).push({
+    width: page.viewportSize().width,
+    stage,
+    ...measurement,
+  });
+  assert(
+    measurement.main.left >= -1 && measurement.main.right <= measurement.viewportWidth + 1,
+    `Main must fit the viewport: ${JSON.stringify(measurement.main)}`
+  );
+  const clipped = measurement.targets.filter((target) => !target.contained);
+  assert.deepEqual(
+    clipped,
+    [],
+    `Controls/cards must fit viewport and every clipping ancestor at ${stage}`
+  );
+}
+async function captureDeleteState(page, state) {
+  const width = page.viewportSize().width;
+  const screenshot = `${width}-layout-delete-${state}.png`;
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  const geometry = await page.getByRole("alertdialog").evaluate((dialog) => {
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    const focused = document.activeElement;
+    return {
+      left,
+      right,
+      top,
+      bottom,
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+      focusWithin: dialog.contains(focused),
+      focusLabel: focused?.textContent?.trim(),
+      targets: [...dialog.querySelectorAll("button")].map((el) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+      }),
+    };
+  });
+  assert(
+    geometry.left >= 0 &&
+      geometry.right <= geometry.viewportWidth &&
+      geometry.top >= 0 &&
+      geometry.bottom <= geometry.viewportHeight,
+    JSON.stringify(geometry)
+  );
+  assert(geometry.focusWithin, JSON.stringify(geometry));
+  assert(
+    geometry.targets.every(
+      (target) =>
+        target.left >= geometry.left &&
+        target.right <= geometry.right &&
+        target.width >= 44 &&
+        target.height >= 44
+    ),
+    JSON.stringify(geometry)
+  );
+  await page.screenshot({
+    path: path.join(evidence, screenshot),
+    fullPage: false,
+    animations: "disabled",
+  });
+  (report.dialogScreenshots ||= []).push({ width, state, screenshot, geometry });
+}
 const cases = [
   [
     "layout-filter-export",
@@ -137,6 +255,7 @@ const cases = [
     async (page) => {
       await ready(page);
       await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+      await assertLibraryBounds(page, "initial-grid");
       const metrics = await page.locator(".cl-workspace").evaluate((element) => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
         targets: [...element.querySelectorAll("button, a, input")]
@@ -167,9 +286,11 @@ const cases = [
       ).toHaveAttribute("href", "/posts/paid");
       await page.getByRole("button", { name: "List view" }).click();
       await expect(page.getByTestId("creator-post-list")).toHaveClass(/cl-list/);
+      await assertLibraryBounds(page, "list-view");
       await page.getByRole("button", { name: "Grid view" }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("creator-post-list")).toHaveClass(/cl-grid/);
+      await assertLibraryBounds(page, "keyboard-grid");
       await page.getByRole("button", { name: "Subscribers", exact: true }).click();
       await expect(page.getByTestId("creator-post-list-item")).toHaveCount(1);
       await page
@@ -187,6 +308,24 @@ const cases = [
       assert(csv.includes(`"'=HYPERLINK(""https://untrusted.invalid"")"`), csv);
       assert(csv.includes('"$0.00","0"'), csv);
       assert(csv.includes('"Price unavailable","—","Date unavailable"'), csv);
+      await assertLibraryBounds(page, "after-export");
+      const deleteOpener = page.getByRole("button", { name: "Delete Paid portrait", exact: true });
+      await deleteOpener.click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+      await captureDeleteState(page, "open");
+      await page.evaluate(() => {
+        window.libraryFixture.deleteStatus = 503;
+        window.libraryFixture.deleteSuccess = false;
+      });
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Your post is still in the library");
+      await expect(item(page, "paid")).toHaveCount(1);
+      await captureDeleteState(page, "failed");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(deleteOpener).toBeFocused();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+      await assertLibraryBounds(page, "after-delete-cancel");
     },
   ],
   [

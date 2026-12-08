@@ -201,6 +201,7 @@ export default function CreatorPostListPage() {
     <PageShell
       theme="neutral"
       className="creator-library-v6"
+      mainClassName="cl-main"
       user={currentUser}
       notificationCount={0}
       maxWidth="6xl"

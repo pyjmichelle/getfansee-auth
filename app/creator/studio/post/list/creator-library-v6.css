@@ -1,4 +1,9 @@
 /* C11 route opt-in; no global or shared StudioShell changes. */
+/* Bound the auto-margined flex child before StudioShell intrinsic sizing runs. */
+.creator-library-v6 > .cl-main {
+  width: 100%;
+  min-width: 0;
+}
 .creator-library-v6 :is(button, a) {
   min-width: 44px;
   min-height: 44px;
