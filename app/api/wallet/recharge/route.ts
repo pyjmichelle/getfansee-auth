@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/authz";
 import { jsonError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
-import { isTestPaymentsOverride } from "@/lib/payments-live";
+import { arePaymentsLive, isTestPaymentsOverride } from "@/lib/payments-live";
 
 type RechargePayload = {
   amount: number; // 美元金额
@@ -18,7 +18,7 @@ type RechargePayload = {
 
 export async function POST(request: NextRequest) {
   try {
-    if (!isTestPaymentsOverride()) {
+    if (!arePaymentsLive() || !isTestPaymentsOverride()) {
       return NextResponse.json(
         {
           success: false,

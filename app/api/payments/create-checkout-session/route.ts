@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostedCheckoutOpen } from "@/lib/payments-live";
 import {
   stripe,
   isStripeFiatEnabled,
@@ -26,7 +27,7 @@ type CheckoutPayload = {
  */
 export async function POST(request: NextRequest) {
   try {
-    if (!isStripeFiatEnabled()) {
+    if (!isHostedCheckoutOpen() || !isStripeFiatEnabled()) {
       return NextResponse.json(
         { success: false, error: "Card top-up is not available." },
         { status: 503 }

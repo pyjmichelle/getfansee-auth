@@ -9,6 +9,7 @@ import {
 } from "@/lib/payments-live";
 
 const KEYS = [
+  "NEW_PAYMENTS_ENABLED",
   "E2E",
   "PLAYWRIGHT_TEST_MODE",
   "NEXT_PUBLIC_TEST_MODE",
@@ -31,6 +32,7 @@ function resetEnv() {
 }
 
 function productionFlags() {
+  delete process.env.NEW_PAYMENTS_ENABLED;
   process.env.NODE_ENV = "production";
   delete process.env.VERCEL_ENV;
   delete process.env.E2E;
@@ -51,6 +53,7 @@ describe("arePaymentsLive", () => {
 
   it("stays closed in production when only the public flag is on", () => {
     productionFlags();
+    process.env.NEW_PAYMENTS_ENABLED = "true";
     process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED = "true";
     delete process.env.PAYRAM_ENABLED;
     delete process.env.PAYRAM_API_KEY;
@@ -62,6 +65,7 @@ describe("arePaymentsLive", () => {
 
   it("stays closed in production when only PayRam is configured", () => {
     productionFlags();
+    process.env.NEW_PAYMENTS_ENABLED = "true";
     process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED = "false";
     process.env.PAYRAM_ENABLED = "true";
     process.env.PAYRAM_API_KEY = "key";
@@ -71,12 +75,15 @@ describe("arePaymentsLive", () => {
     expect(isPayramCheckoutOpen()).toBe(false);
   });
 
-  it("opens in production only when both flags are on", () => {
+  it("requires server opt-in even when both production flags are on", () => {
     productionFlags();
     process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED = "true";
     process.env.PAYRAM_ENABLED = "true";
     process.env.PAYRAM_API_KEY = "key";
     process.env.PAYRAM_BASE_URL = "https://pay.example.com";
+    expect(arePaymentsLive()).toBe(false);
+    expect(isPayramCheckoutOpen()).toBe(false);
+    process.env.NEW_PAYMENTS_ENABLED = "true";
     expect(arePaymentsLive()).toBe(true);
     expect(isPayramCheckoutOpen()).toBe(true);
   });
@@ -134,6 +141,9 @@ describe.each(PRODUCTION_ENVIRONMENTS)("production payment boundary (%s/%s)", (n
     expect(arePaymentsLive()).toBe(false);
     expect(isPayramCheckoutOpen()).toBe(false);
     process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED = "true";
+    expect(arePaymentsLive()).toBe(false);
+    expect(isPayramCheckoutOpen()).toBe(false);
+    process.env.NEW_PAYMENTS_ENABLED = "true";
     expect(arePaymentsLive()).toBe(true);
     expect(isPayramCheckoutOpen()).toBe(true);
     for (const key of ["PAYRAM_ENABLED", "PAYRAM_API_KEY", "PAYRAM_BASE_URL"] as const) {

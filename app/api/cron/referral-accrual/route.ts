@@ -9,6 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { arePaymentsLive } from "@/lib/payments-live";
 import { runAccrual } from "@/lib/ambassador/accrual";
 import { logger } from "@/lib/logger";
 
@@ -24,6 +25,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (authHeader !== `Bearer ${cronSecret}`) {
     logger.warn("[cron/referral-accrual] Unauthorized request");
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!arePaymentsLive()) {
+    return NextResponse.json({ ok: true, skipped: true, reason: "payments_disabled" });
   }
 
   logger.info("[cron/referral-accrual] Starting accrual job");

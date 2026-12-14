@@ -10,6 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { arePaymentsLive } from "@/lib/payments-live";
 import { requireAdmin } from "@/lib/authz";
 import { jsonError, HttpError } from "@/lib/http-errors";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -21,6 +22,9 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const { user } = await requireAdmin();
+    if (!arePaymentsLive()) {
+      return NextResponse.json({ ok: false, error: "Commissions are disabled." }, { status: 403 });
+    }
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const note = (body.note as string | undefined) ?? "";

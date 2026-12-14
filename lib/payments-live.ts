@@ -5,7 +5,9 @@
  * gated by two independent flags. Flipping only `PAYRAM_ENABLED` lets a fan
  * deposit real USDC they can neither spend nor withdraw. Flipping only
  * `NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED` opens the paywall with no funding path.
- * Both must be on in production; test/dev overrides are nonproduction only.
+ * NEW_PAYMENTS_ENABLED is the server-side release switch. Only literal true
+ * permits new hosted checkouts, and the paired flags are still required.
+ * Keep rail credentials and webhook gates independent for existing orders.
  */
 
 function isProductionEnvironment(): boolean {
@@ -35,23 +37,27 @@ export function isCryptoTopupPublicFlagOn(): boolean {
   return process.env.NEXT_PUBLIC_CRYPTO_TOPUP_ENABLED === "true";
 }
 
-/**
- * True when a fan can fund a wallet AND spend from it.
- *
- * Test/dev stays open so existing money-flow suites keep working without a
- * live PayRam node. Production requires the public flag and the rail together.
- */
-export function arePaymentsLive(): boolean {
-  return isTestPaymentsOverride() || (isCryptoTopupPublicFlagOn() && isPayramConfigured());
+/** No test override may authorize a request to an external payment provider. */
+export function isHostedCheckoutOpen(): boolean {
+  return (
+    process.env.NEW_PAYMENTS_ENABLED === "true" &&
+    isCryptoTopupPublicFlagOn() &&
+    isPayramConfigured()
+  );
 }
 
 /**
- * Hosted PayRam checkout may open only when spend is also open. Webhooks stay
- * on `isPayramConfigured()` alone so an in-flight payment can still credit
- * after the public flag is flipped off.
+ * Existing isolated suites may use synthetic balances without hosted checkout.
+ * An explicit stop (or malformed value) wins even over test/dev overrides.
  */
+export function arePaymentsLive(): boolean {
+  const enabled = process.env.NEW_PAYMENTS_ENABLED;
+  if (enabled !== undefined && enabled !== "true") return false;
+  return isTestPaymentsOverride() || isHostedCheckoutOpen();
+}
+
 export function isPayramCheckoutOpen(): boolean {
-  return isPayramConfigured() && arePaymentsLive();
+  return isHostedCheckoutOpen();
 }
 
 /**

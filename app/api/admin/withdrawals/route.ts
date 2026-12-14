@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { arePaymentsLive } from "@/lib/payments-live";
 import { requireAdmin } from "@/lib/authz";
 import { jsonError } from "@/lib/http-errors";
 import { decideWithdrawal, listPendingWithdrawals, listWithdrawals } from "@/lib/payouts";
@@ -46,6 +47,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: "A reason is required — it is the audit trail." },
         { status: 400 }
+      );
+    }
+
+    // Rejections release reserved funds. Keep that recovery path available.
+    if (body.decision === "paid" && !arePaymentsLive()) {
+      return NextResponse.json(
+        { success: false, error: "Payouts are not available yet." },
+        { status: 403 }
       );
     }
 

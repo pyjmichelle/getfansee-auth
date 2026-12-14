@@ -10,6 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { isHostedCheckoutOpen } from "@/lib/payments-live";
 import { requireUser } from "@/lib/authz";
 import { jsonError } from "@/lib/http-errors";
 import {
@@ -23,7 +24,7 @@ const SITE_URL =
 
 export async function POST(request: NextRequest) {
   try {
-    if (!isNowPaymentsEnabled()) {
+    if (!isHostedCheckoutOpen() || !isNowPaymentsEnabled()) {
       return NextResponse.json(
         { success: false, error: "Crypto top-ups are not available yet." },
         { status: 503 }
