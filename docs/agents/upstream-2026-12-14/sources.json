@@ -1,0 +1,154 @@
+[
+  {
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "LICENSE",
+    "blob": "abf0390320aa14406af7a520b9b0739fdda9bf08",
+    "sha256": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
+    "url": "https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/LICENSE"
+  },
+  {
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/writing-plans/SKILL.md",
+    "blob": "28c09bbf30026af83b23a6f51749f6cbbe65b7df",
+    "sha256": "8b9dc99f47da6f61983203fe4dc0f47d4ca7bdb75bfe81964b2ccbf3b32e3b3b",
+    "url": "https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/writing-plans/SKILL.md"
+  },
+  {
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/dispatching-parallel-agents/SKILL.md",
+    "blob": "3fa091b348bbe0a18eaa0e17e9092c97f7005cbe",
+    "sha256": "1968923066f3b707eb01d1992cdf4c42284c3855f70253b9cd5000ff45fca13c",
+    "url": "https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/dispatching-parallel-agents/SKILL.md"
+  },
+  {
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/verification-before-completion/SKILL.md",
+    "blob": "7d45333cc4a49c57a80df6c1fe2fa777a207afbc",
+    "sha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3",
+    "url": "https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/verification-before-completion/SKILL.md"
+  },
+  {
+    "repo": "supabase/agent-skills",
+    "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+    "path": "LICENSE",
+    "blob": "d3c9e94fbc6c28f66ecb5a01407d543c99c811b6",
+    "sha256": "b65e575eb4f04a13c187d64e958321298e2ab84d67aa8428819f362056ba292c",
+    "url": "https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/LICENSE"
+  },
+  {
+    "repo": "supabase/agent-skills",
+    "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+    "path": "skills/supabase-postgres-best-practices/references/security-privileges.md",
+    "blob": "448ec345fab6c5a0116c584d65638b86d758c558",
+    "sha256": "095909274a4fb43df785d7144cf674eeb40284d2d45628f14af4108737b93663",
+    "url": "https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/skills/supabase-postgres-best-practices/references/security-privileges.md"
+  },
+  {
+    "repo": "supabase/agent-skills",
+    "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+    "path": "skills/supabase-postgres-best-practices/references/security-rls-basics.md",
+    "blob": "c61e1a8503de113be0981759b82f5e37090f344c",
+    "sha256": "e04dd1a3a382aafdaaa73fe9f7976352acdde6e90c2a2470d281b94d4f44b096",
+    "url": "https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/skills/supabase-postgres-best-practices/references/security-rls-basics.md"
+  },
+  {
+    "repo": "supabase/agent-skills",
+    "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+    "path": "skills/supabase-postgres-best-practices/references/lock-short-transactions.md",
+    "blob": "e6b8ef2633248a4aa4394628e48d8cb693e7e6ab",
+    "sha256": "5aa7f61095916986d39644b446cdbcd2bacca7ef698a3bb50b3f82dd60207602",
+    "url": "https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/skills/supabase-postgres-best-practices/references/lock-short-transactions.md"
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "path": "README.md",
+    "blob": "396ef38284797174c737942a9cc84fc09680b705",
+    "sha256": "9429e781e3fb2f005e619b96fe18cdc59f8db38b619a4c98f0c46c86357e56a0",
+    "url": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/README.md"
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "path": "skills/web-design-guidelines/SKILL.md",
+    "blob": "6e67f6e080d104973fe89a7903464c74d980edca",
+    "sha256": "360b1240acfffa95e76373db9f837a1f28aba8f6d4c361e3d588be0eaefaa070",
+    "url": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/web-design-guidelines/SKILL.md"
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "path": "skills/web-design-guidelines/references/command.md",
+    "blob": "3eb3a212b7b89493922ea418489d4c6f67ae8bd5",
+    "sha256": "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234",
+    "url": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/web-design-guidelines/references/command.md"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "LICENSE",
+    "blob": "5cea5d78a41df83eafe1fb9fc0710675a5b7acf6",
+    "sha256": "6d4bdc9a9cf30e7beb593475fdcdbf29f981ea6bd7923f202866145409f87b44",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/LICENSE"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/08-business-product/product-manager.toml",
+    "blob": "bfdd918aa9c0d4f5a30c2f44c9fbd23ae19faa31",
+    "sha256": "cada8f1d41c872a34b9ac96d483fa20e039a55f7a7f696805ed76df6148337eb",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/08-business-product/product-manager.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/01-core-development/frontend-developer.toml",
+    "blob": "77ca3082c53d954938174fb8a98642dc16649efd",
+    "sha256": "d5279da20a3e5be949256363f036105657c1be0a6a45dce7815f66ba8d64c16f",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/01-core-development/frontend-developer.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/01-core-development/backend-developer.toml",
+    "blob": "bb5ec4f9fad5a8de80f6407f2b713465c047ad3a",
+    "sha256": "6337099bada09d302bc55f917adc91d66d2892430bbf35cf3a8d8f6ea7e57ac6",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/01-core-development/backend-developer.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/03-infrastructure/devops-engineer.toml",
+    "blob": "2ebf41c569741f0274d1a8589734a8b32539f965",
+    "sha256": "b19116a83e5665e0b52ef53f69dfcb472f4db26e452f5139ca3605967d397b42",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/03-infrastructure/devops-engineer.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/04-quality-security/qa-expert.toml",
+    "blob": "ea781596e39d559e07187afe0f0b1a35a86b2db6",
+    "sha256": "662a2db7c0662ed3f3d8a28a90cbbf3261c295f5bd55985d987157578c9b16d1",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/04-quality-security/qa-expert.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/04-quality-security/accessibility-tester.toml",
+    "blob": "321783fddb217f48bc0ad7920c4ddb216c6a6d4f",
+    "sha256": "8aaf5cf9bff484e2c1b1d108112ba66bc248f0450a9ea610d1bc0e69c0118c33",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/04-quality-security/accessibility-tester.toml"
+  },
+  {
+    "repo": "VoltAgent/awesome-codex-subagents",
+    "commit": "5594ced824f284093e1f5ee0557d81d9ae2b861b",
+    "path": "categories/04-quality-security/security-auditor.toml",
+    "blob": "927e35f54bcb134fee7b455057dc94db7342ad62",
+    "sha256": "fa1f58fa4cf703b81d24b24ad8bde1a83ad7fc460a6c225c4e42cf93a8b6e980",
+    "url": "https://github.com/VoltAgent/awesome-codex-subagents/blob/5594ced824f284093e1f5ee0557d81d9ae2b861b/categories/04-quality-security/security-auditor.toml"
+  }
+]

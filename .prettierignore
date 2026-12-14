@@ -20,3 +20,6 @@ docs/design/FIELD_AND_ROUTE_MAPPING.md
 docs/design/originals/
 docs/design/handoff-2026-11-06/
 output/
+
+# Pinned upstream originals checked by scripts/agents/check-mvp-config.py
+.agents/skills/gfs-data-boundaries/references/

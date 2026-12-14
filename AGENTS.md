@@ -1,11 +1,12 @@
-# GetFanSee — Agent Dispatch Guide
+# GetFanSee — active project instructions
 
-This file is the canonical agent name reference for GetFanSee. It resolves inconsistencies between
-agent file names, `name:` frontmatter fields, and short names used in rules/release-gate.
+For the non-payment MVP, use the [current execution plan](docs/planning/mvp-execution-2026-12-14.md) and [GitHub-sourced roles and skills](docs/agents/upstream-2026-12-14/README.md). Use project roles from [.codex/agents](.codex/agents/) and only the four project skills gfs-delivery, gfs-data-boundaries, gfs-ui-review and gfs-acceptance under [.agents/skills](.agents/skills/). Read the relevant skill before dispatch. If the host cannot expose these roles directly, pass the reviewed role instructions to fresh independent contexts.
 
-All agent definitions live in [`.cursor/agents/`](.cursor/agents/). Mirror docs in [`docs/agents/`](docs/agents/).
+Writers declare disjoint file ownership and use separate worktrees and branches. Serialize shared files and migrations. Never copy environment files, sessions or customer data. Verify hooks in each checkout. No production changes, real payments, main branch merge or deployment. Independent QA, UI and security reviewers inspect the same full SHA without editing product code.
 
----
+# Historical Cursor catalog and dated evidence
+
+The following legacy catalog is retained for compatibility and history only. Its dispatch rules, tool setup instructions, skill list, migration counts and status claims do not govern the current MVP. Use the plan and role manifest above.
 
 ## Agent Dispatch Table
 

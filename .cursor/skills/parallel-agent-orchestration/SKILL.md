@@ -39,7 +39,7 @@ If any two rows share a file, merge them into one serial task.
 
 - Editor: `/worktree` for a single isolated run, `/best-of-n` for N parallel attempts, `/apply-worktree` to land the chosen result.
 - Or dispatch the `best-of-n-runner` subagent (own branch + worktree).
-- `.cursor/worktrees.json` auto-runs install + copies `.env*` into each worktree.
+- `.cursor/worktrees.json` runs a frozen install only. Never copy environment files or sessions between worktrees.
 
 ## Step 5 (optional): Hard enforcement
 
