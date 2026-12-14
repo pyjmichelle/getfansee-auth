@@ -1,3 +1,4 @@
+import { AnalyticsPreferences } from "@/components/cookie-consent";
 import { Metadata } from "next";
 import Link from "next/link";
 import { LegalPageShell } from "@/components/legal-page-shell";
@@ -293,8 +294,10 @@ export default function PrivacyPage() {
             <li>Verify age confirmation</li>
           </ul>
           <p className="text-text-secondary mt-4">
-            You can control cookies through your browser settings.
+            You can control cookies through your browser settings. Optional PostHog analytics count
+            page views and actions. Change your choice for this browser at any time.
           </p>
+          <AnalyticsPreferences />
         </section>
 
         <section>

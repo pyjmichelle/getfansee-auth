@@ -1,42 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
-import { initPostHog, posthog } from "@/lib/posthog";
+import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import { useCookieConsent } from "@/lib/cookie-consent";
+import { captureEvent } from "@/lib/posthog";
 
-interface PostHogProviderProps {
-  children: React.ReactNode;
-}
-
-/**
- * PostHog Provider
- * 负责初始化 PostHog 并自动追踪页面浏览事件
- */
-export function PostHogProvider({ children }: PostHogProviderProps) {
+export function PostHogProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const initialized = useRef(false);
+  const consent = useCookieConsent();
 
-  // 初始化 PostHog（只执行一次）
   useEffect(() => {
-    if (!initialized.current) {
-      initPostHog();
-      initialized.current = true;
-    }
-  }, []);
-
-  // 路由变化时自动追踪页面浏览
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!process.env.NEXT_PUBLIC_POSTHOG_KEY) return;
-
-    const searchString = searchParams?.toString() ?? "";
-    const url = pathname + (searchString ? `?${searchString}` : "");
-
-    posthog.capture("$pageview", {
-      $current_url: window.location.origin + url,
-    });
-  }, [pathname, searchParams]);
+    // Count navigation without transmitting callback URLs or dynamic path segments.
+    if (consent === "accepted" && pathname) captureEvent("$pageview");
+  }, [pathname, consent]);
 
   return <>{children}</>;
 }

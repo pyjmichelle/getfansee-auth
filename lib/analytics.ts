@@ -10,13 +10,7 @@
  * 3. 在未配置 PostHog 时自动静默（不会报错）
  */
 
-import { posthog } from "./posthog";
-
-const isEnabled = () =>
-  typeof window !== "undefined" &&
-  !!process.env.NEXT_PUBLIC_POSTHOG_KEY &&
-  process.env.NEXT_PUBLIC_TEST_MODE !== "true" &&
-  process.env.PLAYWRIGHT_TEST_MODE !== "true";
+import { captureEvent, resetAnalytics } from "./posthog";
 
 // ============================================================
 // 事件名称常量（防止拼写错误）
@@ -82,29 +76,16 @@ export type AnalyticsEventName = (typeof AnalyticsEvents)[keyof typeof Analytics
 // 核心 Analytics 对象
 // ============================================================
 export const Analytics = {
-  /**
-   * 绑定用户身份
-   * 在登录/注册成功后调用，将后续事件与用户关联
-   */
-  identify(userId: string, traits?: { role?: string; email?: string }) {
-    if (!isEnabled()) return;
-    posthog.identify(userId, traits);
+  // Keep the existing call signature, but never associate events with account data.
+  identify(_userId: string, _traits?: { role?: string; email?: string }) {
+    resetAnalytics();
   },
 
-  /**
-   * 重置用户身份（登出时调用）
-   */
-  reset() {
-    if (!isEnabled()) return;
-    posthog.reset();
-  },
+  reset: resetAnalytics,
 
-  /**
-   * 通用事件追踪
-   */
-  track(event: AnalyticsEventName | string, properties?: Record<string, unknown>) {
-    if (!isEnabled()) return;
-    posthog.capture(event, properties);
+  // Reject free-form event names and properties (search terms, links, IDs).
+  track(event: AnalyticsEventName | string, _properties?: Record<string, unknown>) {
+    if (Object.values(AnalyticsEvents).some((name) => name === event)) captureEvent(event);
   },
 
   // ============================================================

@@ -1,7 +1,6 @@
 import type React from "react";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { Analytics } from "@vercel/analytics/next";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { UnlockProvider } from "@/contexts/unlock-context";
 import { AgeGate } from "@/components/age-gate";
@@ -94,7 +93,6 @@ export default async function RootLayout({
                 <AgeGate>{children}</AgeGate>
               </UnlockProvider>
               <SonnerToaster richColors position="top-center" />
-              {!isTestMode && <Analytics />}
               {!isTestMode && <CookieConsent />}
             </AuthProvider>
           </PostHogProvider>

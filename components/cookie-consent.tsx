@@ -6,13 +6,35 @@ import { Button } from "@/components/ui/button";
 import { X } from "@/lib/icons";
 import styles from "./cookie-consent.module.css";
 
-const COOKIE_CONSENT_KEY = "getfansee_cookie_consent";
+import { saveCookieConsent, useCookieConsent } from "@/lib/cookie-consent";
 const AGE_VERIFIED_KEY = "getfansee_age_verified";
 
-type ConsentState = "accepted" | "declined" | null;
+export function AnalyticsPreferences() {
+  const consent = useCookieConsent();
+  const accepted = consent === "accepted";
+  return (
+    <div className="mt-4 space-y-3">
+      <p role="status">
+        {consent === "unavailable"
+          ? "Your choice could not be saved. Analytics are off in this tab. Check your browser storage settings and try again."
+          : accepted
+            ? "Optional analytics allowed."
+            : "Optional analytics off."}
+      </p>
+      <Button
+        type="button"
+        size="lg"
+        variant="secondary"
+        onClick={() => saveCookieConsent(accepted ? "declined" : "accepted")}
+      >
+        {accepted ? "Withdraw consent" : "Allow analytics"}
+      </Button>
+    </div>
+  );
+}
 
 export function CookieConsent() {
-  const [consentState, setConsentState] = useState<ConsentState | "loading">("loading");
+  const consentState = useCookieConsent();
   const [ageVerified, setAgeVerified] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -20,10 +42,11 @@ export function CookieConsent() {
   const visible = consentState === null && ageVerified;
 
   useEffect(() => {
-    const stored = localStorage.getItem(COOKIE_CONSENT_KEY) as ConsentState | null;
-    setConsentState(stored);
-    setAgeVerified(localStorage.getItem(AGE_VERIFIED_KEY) === "true");
-
+    try {
+      setAgeVerified(localStorage.getItem(AGE_VERIFIED_KEY) === "true");
+    } catch {
+      // Keep the banner hidden until the age gate confirms in this tab.
+    }
     // AgeGate dispatches this on confirm — storage events don't fire in the
     // same tab that wrote them, so we can't rely on the `storage` event here.
     // Sequencing gate: never stack this banner on top of the age gate (F-003).
@@ -42,21 +65,10 @@ export function CookieConsent() {
     return () => observer.disconnect();
   }, [visible]);
 
-  const handleAccept = () => {
-    localStorage.setItem(COOKIE_CONSENT_KEY, "accepted");
-    setConsentState("accepted");
-  };
+  const handleAccept = () => saveCookieConsent("accepted");
+  const handleDecline = () => saveCookieConsent("declined");
 
-  const handleDecline = () => {
-    localStorage.setItem(COOKIE_CONSENT_KEY, "declined");
-    setConsentState("declined");
-  };
-
-  // Don't show banner until we've checked localStorage (avoids flash), until
-  // the visitor has already made a choice, or before the age gate clears.
-  if (consentState === "loading" || consentState !== null || !ageVerified) {
-    return null;
-  }
+  if (!visible) return null;
 
   return (
     <>
@@ -90,12 +102,12 @@ export function CookieConsent() {
           </button>
         </div>
         <p id={descriptionId} className={styles.description}>
-          We use cookies and analytics to improve your experience and understand how you use our
-          site. See our{" "}
+          We use essential cookies. Allow PostHog to count page views and actions? You can change
+          your choice in section 8 of our{" "}
           <Link href="/privacy" className={styles.policy}>
             Privacy Policy
-          </Link>{" "}
-          for details.
+          </Link>
+          .
         </p>
         <div className={styles.actions}>
           <Button onClick={handleAccept} size="sm">
@@ -108,13 +120,4 @@ export function CookieConsent() {
       </div>
     </>
   );
-}
-
-/**
- * Returns the current cookie consent state from localStorage.
- * Can be used to gate analytics initialisation.
- */
-export function getCookieConsent(): ConsentState {
-  if (typeof window === "undefined") return null;
-  return (localStorage.getItem(COOKIE_CONSENT_KEY) as ConsentState) ?? null;
 }
