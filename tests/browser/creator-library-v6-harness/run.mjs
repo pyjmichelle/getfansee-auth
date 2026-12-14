@@ -235,6 +235,12 @@ async function captureDeleteState(page, state) {
     JSON.stringify(geometry)
   );
   assert(geometry.focusWithin, JSON.stringify(geometry));
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toHaveCSS(
+    "color",
+    "rgb(16, 17, 20)"
+  );
+  if (state === "failed") await expect(dialog.getByRole("alert")).toBeFocused();
   assert(
     geometry.targets.every(
       (target) =>

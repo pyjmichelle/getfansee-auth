@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
@@ -76,6 +76,10 @@ export default function CreatorPostListPage() {
   const [deleteOpener, setDeleteOpener] = useState<HTMLButtonElement | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (deleteError && !isDeleting) deleteAlert.current?.focus();
+  }, [deleteError, isDeleting]);
   // Stable lifetime token for asynchronous work; never used to render the UI.
   const [requests] = useState({ generation: 0, deleteController: null as AbortController | null });
 
@@ -453,13 +457,14 @@ export default function CreatorPostListPage() {
                 </AlertDialogDescription>
               </AlertDialogHeader>
               {deleteError && (
-                <p role="alert" className="cl-delete-error">
+                <p role="alert" tabIndex={-1} ref={deleteAlert} className="cl-delete-error">
                   {deleteError}
                 </p>
               )}
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
                 <AlertDialogAction
+                  data-slot="button"
                   disabled={isDeleting}
                   onClick={(event) => {
                     event.preventDefault();
