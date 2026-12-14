@@ -1,3 +1,4 @@
+import { reviewStatus } from "./post-review";
 import "server-only";
 
 /**
@@ -280,12 +281,16 @@ export async function listCreatorPosts(
       price_cents: number | null;
       preview_enabled: boolean;
       watermark_enabled: boolean | null;
+      review_status?: unknown;
       likes_count: number | null;
       created_at: string;
     }
     const posts = (data || []).map((post: PostData) => ({
       id: post.id,
       creator_id: post.creator_id,
+      ...(user.id === creatorId && post.creator_id === user.id
+        ? { review_status: reviewStatus(post.review_status) }
+        : {}),
       title: post.title,
       content: post.content,
       media_url: null,

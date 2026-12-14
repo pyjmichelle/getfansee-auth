@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const state = vi.hoisted(() => ({ viewer: "creator", rows: [] as Record<string, unknown>[] }));
 
 vi.mock("@/lib/supabase-admin", () => ({
   getSupabaseAdminClient: () => ({
@@ -33,7 +33,7 @@ vi.mock("@/lib/paywall", () => ({
 }));
 vi.mock("@/lib/media-server", () => ({
   requireMediaViewer: async () => ({
-    user: { id: "creator" },
+    user: { id: state.viewer },
     profile: { role: "creator", is_banned: false, age_verified: true },
   }),
   getOwnerUpload: vi.fn(),
@@ -44,6 +44,7 @@ vi.mock("@/lib/post-media", () => ({ getPostsMedia: async () => new Map() }));
 import { listCreatorPosts } from "@/lib/posts";
 
 beforeEach(() => {
+  state.viewer = "creator";
   state.rows = [];
 });
 
@@ -87,4 +88,31 @@ describe("creator post numeric projection", () => {
       });
     }
   );
+});
+
+describe("creator review projection", () => {
+  it.each(["pending", "approved", "rejected"])(
+    "includes only the owner's %s status",
+    async (status) => {
+      state.rows = [
+        {
+          id: "post",
+          creator_id: "creator",
+          visibility: "free",
+          review_status: status,
+          rejection_reason: "internal",
+        },
+      ];
+      const [post] = await listCreatorPosts("creator", null);
+      expect(post.review_status).toBe(status);
+      expect(post).not.toHaveProperty("rejection_reason");
+    }
+  );
+  it("omits the owner field from fan lists", async () => {
+    state.viewer = "fan";
+    state.rows = [
+      { id: "post", creator_id: "creator", visibility: "free", review_status: "approved" },
+    ];
+    expect((await listCreatorPosts("creator", null))[0]).not.toHaveProperty("review_status");
+  });
 });

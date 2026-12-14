@@ -130,12 +130,13 @@ export default function NewPostPage() {
       }
     }
 
+    let saved = false;
     try {
       setIsSaving(true);
       setError(null);
 
       const payload = createPostRequest(formData, mediaFiles);
-      const { priceCents } = payload;
+
       const response = await fetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -144,31 +145,31 @@ export default function NewPostPage() {
 
       const result = await response.json();
 
-      if (response.ok && result.success && result.postId) {
+      if (
+        response.ok &&
+        result.success === true &&
+        typeof result.postId === "string" &&
+        result.postId
+      ) {
+        saved = true;
         Analytics.postCreated(formData.visibility, mediaFiles.length > 0);
         // 如果有标签，保存标签
         if (selectedTags.length > 0) {
           try {
-            await fetch(`/api/posts/${result.postId}/tags`, {
+            const tags = await fetch(`/api/posts/${encodeURIComponent(result.postId)}/tags`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ tagIds: selectedTags }),
             });
-          } catch (tagError) {
-            console.error("Failed to save tags:", tagError);
-            // 不阻止帖子创建成功，只是标签保存失败
+            if (!tags.ok || (await tags.json()).success !== true)
+              throw new Error("Tags unavailable");
+          } catch {
+            toast.error("Post saved, but tags could not be confirmed.");
           }
         }
-
-        toast.success("Post created successfully!");
-        const successParams = new URLSearchParams({
-          postId: result.postId,
-          type: formData.visibility,
-        });
-        if (priceCents) successParams.set("price", (priceCents / 100).toFixed(2));
-        setTimeout(() => {
-          router.push(`/creator/studio/post/success?${successParams.toString()}`);
-        }, 500);
+        router.replace(
+          "/creator/studio/post/success?" + new URLSearchParams({ postId: result.postId })
+        );
       } else {
         const errMsg = result.error || "Failed to create, please try again";
         setError(errMsg);
@@ -176,11 +177,11 @@ export default function NewPostPage() {
       }
     } catch (err) {
       console.error("[new-post] handleSubmit error", err);
-      const errMsg = "Failed to create, please try again";
+      const errMsg = "Could not confirm submission. Check your content library before retrying.";
       setError(errMsg);
       toast.error(errMsg);
     } finally {
-      setIsSaving(false);
+      if (!saved) setIsSaving(false);
     }
   };
 
@@ -329,7 +330,7 @@ export default function NewPostPage() {
               {isSaving ? (
                 <>
                   <Loader2 size={18} className="animate-spin" />
-                  Publishing...
+                  Submitting...
                 </>
               ) : (
                 <>
@@ -341,6 +342,9 @@ export default function NewPostPage() {
           </div>
         </div>
 
+        <p className="mb-4 text-sm">
+          Posts are reviewed before they become visible to your audience.
+        </p>
         {/* Error Message */}
         {error && (
           <div className="mb-6 p-4 bg-error/10 border border-error/20 rounded-xl flex items-center gap-3">
@@ -650,7 +654,7 @@ export default function NewPostPage() {
             className="flex-1 py-3 text-white rounded-xl font-semibold disabled:opacity-40 :scale-95 focus-visible:ring-2 focus-visible:ring-[var(--wine)] disabled:shadow-none"
             data-testid="submit-button-mobile"
           >
-            {isSaving ? "Publishing..." : "Publish"}
+            {isSaving ? "Submitting..." : "Publish"}
           </Button>
         </div>
       </div>

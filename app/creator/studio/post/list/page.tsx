@@ -7,6 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { StudioShell } from "@/components/shells/studio-shell";
 import { MediaAsset } from "@/components/media-display";
 import { useAuth } from "@/contexts/auth-context";
+import { reviewLabels, reviewStatus } from "@/lib/post-review";
 import type { Post } from "@/lib/types";
 import { Edit, Trash2, Eye, Plus, Search, List, Grid3X3, FileText, Download } from "@/lib/icons";
 import { formatUsd } from "@/lib/format";
@@ -356,6 +357,9 @@ export default function CreatorPostListPage() {
                           <h2>{post.title || post.content?.slice(0, 50) || "Untitled post"}</h2>
                           <span className="cl-price">{priceLabel(post)}</span>
                         </div>
+                        <p className="cl-date">
+                          {reviewLabels[reviewStatus(post.review_status) ?? "unavailable"]}
+                        </p>
                         <p className="cl-date">Created {dateLabel(post.created_at)}</p>
                         <p className="cl-likes">
                           <strong>{likesLabel(post.likes_count)}</strong> likes

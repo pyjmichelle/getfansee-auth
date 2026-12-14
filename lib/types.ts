@@ -28,6 +28,7 @@ export type Creator = {
 };
 
 export type Post = {
+  review_status?: import("./post-review").ReviewStatus;
   id: string;
   creator_id?: string;
   title?: string | null;

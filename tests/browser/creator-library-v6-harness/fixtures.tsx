@@ -42,6 +42,7 @@ export default function Link({
 }
 
 type Fixture = {
+  receipt?: string;
   listStatus: number;
   deleteStatus: number;
   deleteSuccess: boolean;
@@ -93,6 +94,16 @@ export function installTransport() {
     const owner = fixture.owner;
     fixture.requests.push({ path, method, owner });
     const bodyAbsent = init?.body == null && !(input instanceof Request && input.body);
+    if (fixture.receipt && path === "/api/posts/" + secondId && method === "GET" && bodyAbsent) {
+      return Response.json(
+        {
+          success: true,
+          canView: true,
+          post: { id: secondId, creator_id: creatorId, review_status: fixture.receipt },
+        },
+        { status: fixture.listStatus }
+      );
+    }
     const valid =
       bodyAbsent &&
       ((path === "/api/posts/creator" && method === "GET") ||
@@ -134,6 +145,7 @@ export function installTransport() {
               ...post,
               id: "paid",
               title: "Paid portrait",
+              review_status: "pending",
               visibility: "ppv",
               price_cents: 550,
               likes_count: 0,

@@ -88,7 +88,7 @@ assert(
   "Unexpected client environment reference in bundle"
 );
 await writeFile(path.join(evidence, "creator-library.js"), browserScript);
-const productSources = ["app/creator/studio/post/list/page.tsx"];
+const productSources = ["app/creator/studio/post/success/PublishSuccessPageClient.tsx","app/creator/studio/post/list/page.tsx"];
 for (const file of productSources) {
   assert(
     Object.keys(bundle.metafile.inputs).some(
@@ -259,12 +259,40 @@ async function captureDeleteState(page, state) {
   (report.dialogScreenshots ||= []).push({ width, state, screenshot, geometry });
 }
 const cases = [
+  ["receipt", {receipt:"pending"}, async page=>{
+    const heading = name => page.getByRole("heading",{name,exact:true});
+    const copy=page.getByRole("button",{name:"Copy post link"});
+    const refresh=page.getByRole("button",{name:"Refresh status"});
+    await expect(heading("Pending review")).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.evaluate(()=>{window.libraryFixture.listStatus=503});
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect(heading("Review status unavailable")).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    await page.evaluate(()=>{window.libraryFixture.listStatus=200;window.libraryFixture.receipt="rejected"});
+    await refresh.click();
+    await expect(heading("Not approved")).toBeVisible();
+    await expect(page.getByRole("link",{name:"Edit post"})).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    await page.evaluate(()=>{window.libraryFixture.receipt="approved"});
+    await refresh.click();
+    await expect(heading("Approved")).toBeVisible();
+    await expect(copy).toBeVisible();
+    await page.evaluate(()=>window.libraryFixture.switchIdentity("second"));
+    await expect(heading("Review status unavailable")).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    await page.evaluate(()=>{window.libraryFixture.receipt="pending";window.libraryFixture.switchIdentity("creator")});
+    await expect(heading("Pending review")).toBeVisible();
+  }],
   [
     "layout-filter-export",
     {},
     async (page) => {
       await ready(page);
       await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
+      await expect(item(page,"paid").getByText("Pending review")).toBeVisible();
       await assertLibraryBounds(page, "initial-grid");
       const metrics = await page.locator(".cl-workspace").evaluate((element) => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
@@ -479,7 +507,7 @@ const cases = [
 const availableCases = [390, 1440, 320, 375, 430, 768].flatMap((width) =>
   ([390, 1440].includes(width)
     ? cases
-    : cases.filter(([name]) => name === "layout-filter-export")
+    : cases.filter(([name]) => name === "layout-filter-export" || name === "receipt")
   ).map(([name, config, run]) => ({ key: `${width}/${name}`, width, name, config, run }))
 );
 const args = process.argv.slice(2);
