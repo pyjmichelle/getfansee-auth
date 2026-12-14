@@ -22,7 +22,8 @@ export default async function ReportPage({ searchParams }: ReportPageProps) {
   const creatorIdParam =
     typeof resolvedParams.creatorId === "string" ? resolvedParams.creatorId : "";
 
-  const initialType: ReportType = isReportType(typeParam) ? typeParam : "post";
+  const initialType: ReportType =
+    typeParam === "creator" ? "user" : isReportType(typeParam) ? typeParam : "post";
   const initialId = idParam || postIdParam || creatorIdParam || "";
 
   return (

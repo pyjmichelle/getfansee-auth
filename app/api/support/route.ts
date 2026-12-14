@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth-server";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { sendSupportTicketNotification } from "@/lib/email";
 
 type SupportTicketPayload = {
-  userId?: string | null;
   email: string;
   reason: string;
   subject: string;
@@ -13,7 +13,7 @@ type SupportTicketPayload = {
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as SupportTicketPayload;
-    const { userId, email, reason, subject, message } = body;
+    const { email, reason, subject, message } = body;
 
     if (!email || !reason || !subject || !message) {
       return NextResponse.json(
@@ -33,6 +33,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const userId = (await getCurrentUser())?.id ?? null;
     const adminSupabase = getSupabaseAdminClient();
 
     const { error } = await adminSupabase.from("support_tickets").insert({

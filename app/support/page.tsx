@@ -79,13 +79,10 @@ export default function SupportPage() {
     setIsSubmitting(true);
 
     try {
-      const userId = auth.authenticated ? auth.user?.id : null;
-
       const response = await fetch("/api/support", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId,
           email: formData.email,
           reason: formData.reason,
           subject: formData.subject,

@@ -42,6 +42,7 @@ import {
   Loader2,
 } from "@/lib/icons";
 import Link from "next/link";
+import { createPostRequest } from "./create-post-request";
 
 export default function NewPostPage() {
   const router = useRouter();
@@ -133,21 +134,12 @@ export default function NewPostPage() {
       setIsSaving(true);
       setError(null);
 
-      const priceCents =
-        formData.visibility === "ppv" ? Math.round(parseFloat(formData.price) * 100) : null;
-
+      const payload = createPostRequest(formData, mediaFiles);
+      const { priceCents } = payload;
       const response = await fetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: formData.title.trim() || undefined,
-          content: formData.content.trim(),
-          mediaFiles: mediaFiles.length > 0 ? mediaFiles : undefined, // Phase 2: 多文件
-          visibility: formData.visibility,
-          priceCents: priceCents,
-          previewEnabled: formData.preview_enabled,
-          watermarkEnabled: formData.watermark_enabled,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const result = await response.json();

@@ -1,13 +1,14 @@
 import VerifyPageClient from "./VerifyPageClient";
 
 type VerifyPageProps = {
-  searchParams: Record<string, string | string[] | undefined>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const pickParam = (value: string | string[] | undefined) =>
   typeof value === "string" ? value : undefined;
 
-export default function VerifyPage({ searchParams }: VerifyPageProps) {
+export default async function VerifyPage(props: VerifyPageProps) {
+  const searchParams = await props.searchParams;
   return (
     <VerifyPageClient
       query={{
