@@ -1,5 +1,9 @@
 # Sprint Plan – Current
 
+## 2026-12-14 非支付上线审查
+
+[当前决策、风险和验收顺序](../reports/mvp-release-decision-2026-12-14.md)。当前不具备公开上线条件。优先修复准入与角色事务、内容审核回执、隐私采集和停付边界，在隔离环境证明双角色全路径。历史验收与工期以本次复核为准。
+
 ## Auth / Creator UI checkpoint 2026-12-07
 
 Frozen product75e8b6b9b679bb57ba4bd321e5d5acabbd3b160c: scoped synthetic UI accepted; [evidence and four independent reports](../reports/auth-creator-ui-2026-12-07.md). Final default build and lastCreator2 PASS; cumulative uniqueAuth9/Creator16/recovery3 retain actual executionSHAs, not one finalSHA suite. Cookie/OAuth screenshot occlusion and closing-animation screenshot limits remain explicit. No unchanged full suite rerun. Creator content library and session lifecycle recovery are next isolated batches. Real services/full35screens/business/legal release remain unaccepted.
