@@ -205,6 +205,10 @@ async function captureDeleteState(page, state) {
   const width = page.viewportSize().width;
   const screenshot = `${width}-layout-delete-${state}.png`;
   await expect(page.getByRole("alertdialog")).toBeVisible();
+  // Measure settled controls after the Radix entrance scale animation.
+  await page.getByRole("alertdialog").evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+  });
   const geometry = await page.getByRole("alertdialog").evaluate((dialog) => {
     const { left, right, top, bottom } = dialog.getBoundingClientRect();
     const focused = document.activeElement;
