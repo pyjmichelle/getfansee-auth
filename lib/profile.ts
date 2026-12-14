@@ -10,27 +10,6 @@ import { getSupabaseBrowserClient } from "./supabase-browser";
 const supabase = getSupabaseBrowserClient();
 
 /**
- * 将用户角色设置为 creator
- * @param userId 用户 ID
- * @returns true 成功，false 失败
- */
-export async function setRoleCreator(userId: string): Promise<boolean> {
-  try {
-    const { error } = await supabase.from("profiles").update({ role: "creator" }).eq("id", userId);
-
-    if (error) {
-      console.error("[profile] setRoleCreator error:", error);
-      return false;
-    }
-
-    return true;
-  } catch (err) {
-    console.error("[profile] setRoleCreator exception:", err);
-    return false;
-  }
-}
-
-/**
  * 更新 creator profile 信息
  * @param params 更新参数
  * @returns true 成功，false 失败

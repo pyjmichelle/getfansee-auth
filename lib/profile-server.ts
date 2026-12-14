@@ -3,7 +3,6 @@
  * 实现位于 lib/server/，此处仅做 re-export。
  */
 export {
-  setRoleCreator,
   updateCreatorProfile,
   getProfile,
   updateProfile,

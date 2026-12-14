@@ -632,14 +632,14 @@ async function testWebhookEndpoint() {
       : fail("Full chain: KYC status API", `status="${body.status}"`);
   }
 
-  // Test 10: Verify creator/create now succeeds
+  // Test 10: Verify creator/create remains closed
   {
     const { status, body } = await authFetch("/api/creator/create", {
       method: "POST",
       body: JSON.stringify({ display_name: "KYC Verified Creator" }),
     });
-    status === 200 && body.success === true
-      ? pass("Full chain: creator/create succeeds after KYC approval")
+    status === 409 && body.error === "CREATOR_APPROVAL_UNAVAILABLE"
+      ? pass("Full chain: creator/create remains closed after KYC approval")
       : fail("Full chain: creator/create after approval", `HTTP ${status}`);
   }
 }
@@ -670,7 +670,7 @@ async function testPermissionGating() {
       : fail("Permission: creator/create without KYC → 403", `HTTP ${status}: error=${body.error}`);
   }
 
-  // Test 2: With KYC approved → 200
+  // Test 2: With KYC approved → 409
   if (migrationApplied) {
     await setVerificationStatus(admin, testUserId!, "approved", {
       kyc_age_verified: true,
@@ -681,10 +681,10 @@ async function testPermissionGating() {
       method: "POST",
       body: JSON.stringify({ display_name: "Test KYC Creator" }),
     });
-    status === 200 && body.success === true
-      ? pass("Permission: creator/create with KYC approved → 200")
+    status === 409 && body.error === "CREATOR_APPROVAL_UNAVAILABLE"
+      ? pass("Permission: creator/create with KYC approved → 409")
       : fail(
-          "Permission: creator/create with KYC approved → 200",
+          "Permission: creator/create with KYC approved → 409",
           `HTTP ${status}: ${JSON.stringify(body).slice(0, 200)}`
         );
   } else {

@@ -29,7 +29,6 @@ export default function ProfilePage() {
   const auth = useAuth();
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isCreatingCreator, setIsCreatingCreator] = useState(false);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [bio, setBio] = useState("");
@@ -290,46 +289,6 @@ export default function ProfilePage() {
       },
       onFinish: () => setIsSaving(false),
     });
-  };
-
-  const handleCreateCreator = async () => {
-    if (!currentUserId || !canEditProfile || !profileReads.current.canEdit() || isCreatingCreator)
-      return;
-
-    setIsCreatingCreator(true);
-    try {
-      // 通过 API 创建 creator
-      const createResponse = await fetch("/api/creator/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          display_name: username || email.split("@")[0],
-          bio: bio || null,
-          avatar_url: avatar || null,
-        }),
-      });
-
-      if (!createResponse.ok) {
-        const errorData = await createResponse.json().catch(() => null);
-        if (errorData?.error === "KYC_REQUIRED") {
-          toast.info("Identity verification required before becoming a creator");
-          router.push("/creator/upgrade/kyc");
-          return;
-        }
-        toast.error("Failed to create creator profile, please try again");
-        return;
-      }
-
-      if (currentUser) {
-        setCurrentUser({ ...currentUser, role: "creator" });
-      }
-      toast.success("Creator profile created successfully!");
-    } catch (err) {
-      console.error("[me] handleCreateCreator error:", err);
-      toast.error("Failed to create, please try again");
-    } finally {
-      setIsCreatingCreator(false);
-    }
   };
 
   const handleLogout = async () => {
@@ -668,20 +627,16 @@ export default function ProfilePage() {
                   </div>
                   <span className="gfs-settings-readonly">Read only</span>
                 </div>
-                <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
                   <div>
                     <p className="font-medium text-text-primary">Account Type</p>
                     <p className="text-small text-text-tertiary capitalize">{currentUser.role}</p>
                   </div>
                   {currentUser.role === "fan" ? (
-                    <Button
-                      onClick={handleCreateCreator}
-                      disabled={!canEditProfile || isCreatingCreator}
-                      data-testid="become-creator-button"
-                      size="sm"
-                    >
-                      {isCreatingCreator ? "Creating..." : "Become Creator"}
-                    </Button>
+                    <p className="text-small text-text-secondary">
+                      New Creator approvals are currently unavailable. Identity verification alone
+                      does not grant Creator access.
+                    </p>
                   ) : null}
                 </div>
               </GlassCard>

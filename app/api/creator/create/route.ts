@@ -1,75 +1,49 @@
-import { NextRequest, NextResponse } from "next/server";
-import { setRoleCreator } from "@/lib/profile-server";
+import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
-import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { parseStoredKycStatus } from "@/lib/kyc/kyc-status";
 
-type CreatorPayload = {
-  display_name?: string;
-  bio?: string;
-  avatar_url?: string;
-};
+function reply(status: number, body: Record<string, unknown>) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+}
 
-/**
- * POST /api/creator/create
- *
- * Upgrades the current user to a creator. Requires KYC approval.
- * If KYC is not yet approved, returns 403 with guidance to complete KYC first.
- */
-export async function POST(request: NextRequest) {
+function unavailable() {
+  return reply(503, { error: "CREATOR_STATUS_UNAVAILABLE" });
+}
+
+// Legacy endpoint. Identity verification alone cannot authorize a role transition.
+export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user?.id) return reply(401, { error: "Unauthorized" });
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id) return reply(409, { error: "ACCOUNT_CHANGED" });
 
-    // Gate: require KYC approved before granting creator role
-    const adminSupabase = getSupabaseAdminClient();
-    const { data: verification } = await adminSupabase
+    const supabase = await getSupabaseServerClient();
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("id, role")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (error || profile?.id !== user.id) return unavailable();
+    if (profile.role === "creator") return reply(200, { success: true, alreadyCreator: true });
+    if (profile.role !== "fan") return reply(403, { error: "CREATOR_ROLE_INELIGIBLE" });
+
+    const { data: verification, error: verificationError } = await supabase
       .from("creator_verifications")
       .select("status")
       .eq("user_id", user.id)
-      .single();
-
-    if (verification?.status !== "approved") {
-      return NextResponse.json(
-        {
-          error: "KYC_REQUIRED",
-          message: "Complete identity verification before becoming a creator",
-          kycStatus: verification?.status ?? "not_started",
-        },
-        { status: 403 }
-      );
+      .maybeSingle();
+    if (verificationError) return unavailable();
+    const status = verification ? parseStoredKycStatus(verification.status) : "not_started";
+    if (status !== "approved") {
+      return reply(403, { error: "KYC_REQUIRED", kycStatus: status });
     }
-
-    const body = (await request.json()) as CreatorPayload;
-    const { display_name, bio, avatar_url } = body;
-
-    const success = await setRoleCreator(user.id);
-    if (!success) {
-      return NextResponse.json({ error: "Failed to set creator role" }, { status: 500 });
-    }
-
-    const supabase = await getSupabaseServerClient();
-    const { error: creatorError } = await supabase.from("creators").upsert(
-      {
-        id: user.id,
-        display_name: display_name || user.email?.split("@")[0] || "creator",
-        bio: bio || null,
-        avatar_url: avatar_url || null,
-      },
-      { onConflict: "id" }
-    );
-
-    if (creatorError) {
-      console.error("[api] create creator error:", creatorError);
-      return NextResponse.json({ error: "Failed to create creator record" }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    console.error("[api] creator create error:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return reply(409, {
+      error: "CREATOR_APPROVAL_UNAVAILABLE",
+      message: "New Creator approvals are currently unavailable.",
+    });
+  } catch {
+    return unavailable();
   }
 }
