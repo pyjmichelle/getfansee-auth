@@ -52,7 +52,7 @@ jobs:
         run: node tests/sql/report-resolution-route.mjs
 
       - name: Test local QA command isolation, account provisioning and exit propagation
-        run: node --test scripts/qa/local-run.test.mjs scripts/qa/provision-test-accounts.test.mjs
+        run: node --test scripts/ci/local-stack.test.mjs scripts/qa/local-run.test.mjs scripts/qa/provision-test-accounts.test.mjs
 
   # Embedded SQL checks are isolated from all hosted services and credentials.
   sql-regression:
@@ -89,8 +89,8 @@ jobs:
     timeout-minutes: 20
     env:
       CI: true
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321"
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "offline-build-only"
     steps:
       - uses: actions/checkout@v4
 
@@ -122,9 +122,6 @@ jobs:
     timeout-minutes: 25
     env:
       CI: true
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       NEXT_PUBLIC_TEST_MODE: "true"
       # 统一测试开关：/api/test/* 路由 gate 依赖 E2E 或 PLAYWRIGHT_TEST_MODE
       PLAYWRIGHT_TEST_MODE: "true"
@@ -132,17 +129,6 @@ jobs:
       # Used by scripts if needed
       PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3000"
     steps:
-      - name: Require local isolated database target before mutating QA
-        run: |
-          node <<'NODE'
-          let target;
-          try { target = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL); } catch {}
-          if (!target || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash || target.pathname !== '/') {
-            console.error('BLOCKED: QA requires an explicitly provisioned local isolated Supabase stack. Hosted project writes are refused.');
-            process.exit(1);
-          }
-          NODE
-
       - uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -159,9 +145,26 @@ jobs:
       - name: Install dependencies (locked)
         run: pnpm install --frozen-lockfile
 
-      # If your qa:gate starts the app itself, you may not need pnpm build.
-      # Keeping build here is safer for Next apps and avoids missing .next in CI.
-      - name: Build application (required for QA gate, if applicable)
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+
+      - name: Start isolated Supabase in a clean directory
+        run: |
+          mkdir "$RUNNER_TEMP/gfs-ci"
+          cd "$RUNNER_TEMP/gfs-ci"
+          supabase init
+          supabase start -x studio,edge-runtime,logflare,vector,imgproxy > /dev/null
+
+      - name: Verify loopback, replay migrations and smoke test Auth and private Storage
+        run: node scripts/ci/local-stack.mjs
+
+      - name: Seed local QA accounts
+        run: |
+          pnpm tsx scripts/create-test-users.ts > /dev/null 2> "$RUNNER_TEMP/fixture-errors"
+          test ! -s "$RUNNER_TEMP/fixture-errors"
+
+      - name: Build application for QA
         run: pnpm build
 
       # If your qa:gate uses Playwright, this avoids missing browser deps.
@@ -203,11 +206,6 @@ jobs:
           fi
           echo "✅ /api/test/session route reachable (HEAD => $SESSION_CODE, 405/400 ok)"
 
-      - name: Create test users (if needed)
-        run: |
-          echo "🔧 Creating test users for QA gate..."
-          pnpm tsx scripts/create-test-users.ts || echo "⚠️  Test users may already exist, continuing..."
-
       - name: Create test sessions
         run: |
           echo "🔐 Creating test sessions for QA gate..."
@@ -248,6 +246,14 @@ jobs:
             kill $(cat .next/qa-server.pid) || true
           fi
 
+      - name: Discard isolated Supabase volumes
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/gfs-ci/supabase/config.toml" ]; then
+            cd "$RUNNER_TEMP/gfs-ci"
+            supabase stop --no-backup
+          fi
+
       - name: Upload QA artifacts (artifacts/qa)
         if: always()
         uses: actions/upload-artifact@v4
@@ -270,9 +276,6 @@ jobs:
     timeout-minutes: 35
     env:
       CI: true
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       NEXT_PUBLIC_TEST_MODE: "true"
       # 统一测试开关：/api/test/session、/api/test/create-post-with-media 依赖
       PLAYWRIGHT_TEST_MODE: "true"
@@ -280,17 +283,6 @@ jobs:
       # Used by playwright.config.ts
       PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3000"
     steps:
-      - name: Require local isolated database target before mutating QA
-        run: |
-          node <<'NODE'
-          let target;
-          try { target = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL); } catch {}
-          if (!target || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash || target.pathname !== '/') {
-            console.error('BLOCKED: QA requires an explicitly provisioned local isolated Supabase stack. Hosted project writes are refused.');
-            process.exit(1);
-          }
-          NODE
-
       - uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -306,6 +298,25 @@ jobs:
 
       - name: Install dependencies (locked)
         run: pnpm install --frozen-lockfile
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+
+      - name: Start isolated Supabase in a clean directory
+        run: |
+          mkdir "$RUNNER_TEMP/gfs-ci"
+          cd "$RUNNER_TEMP/gfs-ci"
+          supabase init
+          supabase start -x studio,edge-runtime,logflare,vector,imgproxy > /dev/null
+
+      - name: Verify loopback, replay migrations and smoke test Auth and private Storage
+        run: node scripts/ci/local-stack.mjs
+
+      - name: Seed local QA accounts
+        run: |
+          pnpm tsx scripts/create-test-users.ts > /dev/null 2> "$RUNNER_TEMP/fixture-errors"
+          test ! -s "$RUNNER_TEMP/fixture-errors"
 
       - name: Build application (required for pnpm start)
         run: pnpm build
@@ -351,6 +362,14 @@ jobs:
         run: |
           if [ -f .next/e2e-server.pid ]; then
             kill $(cat .next/e2e-server.pid) 2>/dev/null || true
+          fi
+
+      - name: Discard isolated Supabase volumes
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/gfs-ci/supabase/config.toml" ]; then
+            cd "$RUNNER_TEMP/gfs-ci"
+            supabase stop --no-backup
           fi
 
       - name: Upload Playwright report
