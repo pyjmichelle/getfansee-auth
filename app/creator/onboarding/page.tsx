@@ -117,7 +117,7 @@ export default function CreatorOnboardingPage() {
       // 通过 API 更新 profile
       const updateResponse = await fetch("/api/profile/update", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Expected-User-Id": submittingOwner },
         body: JSON.stringify({
           display_name: formData.display_name.trim(),
           bio: formData.bio.trim() || undefined,
@@ -314,7 +314,7 @@ export default function CreatorOnboardingPage() {
                   variant="gradient"
                   className="flex-1 rounded-xl :scale-95 focus-visible:ring-2 focus-visible:ring-[var(--wine)] disabled:opacity-50 disabled:shadow-none"
                 >
-                  {isSaving ? "Saving…" : "Save profile and view identity status"}
+                  {isSaving ? "Saving…" : "Save profile"}
                 </Button>
               </div>
             </form>

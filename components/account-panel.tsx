@@ -64,7 +64,7 @@ export function AccountPanel({ user, onSignOut, className, theme = "legacy" }: A
               {(user.username?.[0] || "U").toUpperCase()}
             </AvatarFallback>
           </Avatar>
-          <span className="font-medium text-small hidden md:inline text-text-primary">
+          <span className="font-medium text-small hidden lg:inline-block max-w-32 truncate text-text-primary">
             {user.username}
           </span>
         </Button>

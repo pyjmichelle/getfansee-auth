@@ -325,6 +325,7 @@ export default function EditPostPage() {
                 </div>
               )}
               <MultiMediaUpload
+                ownerId={currentUserId ?? ""}
                 files={mediaFiles}
                 onUploadComplete={(files) => {
                   setMediaFiles(files);

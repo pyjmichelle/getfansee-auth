@@ -12,6 +12,7 @@ const harness = vi.hoisted(() => ({
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useLayoutEffect: vi.fn(),
   useState: (initial: unknown) => {
     const index = harness.cursor++;
     if (!(index in harness.slots)) harness.slots[index] = initial;
@@ -48,9 +49,9 @@ function find(
   const element = node as ReactElement<ElementProps>;
   return predicate(element) ? element : find(element.props.children, predicate);
 }
-function renderUpload(props: Parameters<typeof MultiMediaUpload>[0]) {
+function renderUpload(props: Omit<Parameters<typeof MultiMediaUpload>[0], "ownerId">) {
   harness.cursor = 0;
-  return MultiMediaUpload(props);
+  return MultiMediaUpload({ ...props, ownerId: "creator" });
 }
 const media: MediaFile = {
   uploadId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",

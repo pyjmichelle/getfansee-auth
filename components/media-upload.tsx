@@ -4,6 +4,7 @@ import { MultiMediaUpload } from "@/components/multi-media-upload";
 import type { MediaFile } from "@/lib/media-contract";
 
 export type MediaUploadProps = {
+  ownerId: string;
   onUploadComplete: (file: MediaFile | null) => void;
   onUploadError?: (error: string) => void;
   onUploadStateChange?: (isUploading: boolean) => void;

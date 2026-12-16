@@ -15,6 +15,9 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id)
+      return NextResponse.json({ error: "Profile owner changed" }, { status: 409 });
     let body: unknown;
     try {
       body = await request.json();

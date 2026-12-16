@@ -142,6 +142,14 @@ beforeEach(() => {
   vi.stubEnv("AGE_ASSURANCE_ENABLED", "false");
 });
 describe("trusted media uploads", () => {
+  it("rejects another account's queued ticket before reserving quota", async () => {
+    const req = request("POST", { fileName: "a.jpg", fileSize: 5, mimeType: "image/jpeg" });
+    req.headers.set("X-Expected-User-Id", "old-owner");
+    expect((await ticket(req)).status).toBe(409);
+    expect(state.reservations).toEqual([]);
+    expect(state.signs).toBe(0);
+    expect(state.inserted).toBeNull();
+  });
   it("server chooses canonical owner locator and only returns upload-only ticket", async () => {
     const r = await ticket(
       request("POST", {

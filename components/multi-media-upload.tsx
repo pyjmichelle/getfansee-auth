@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { Upload, X, Loader2 } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { uploadFiles, deleteFile } from "@/lib/storage";
@@ -16,6 +16,7 @@ import {
 import { MediaAsset } from "@/components/media-display";
 
 export type MultiMediaUploadProps = {
+  ownerId: string;
   onUploadComplete: (files: MediaFile[]) => void;
   onUploadError?: (error: string) => void;
   onUploadStateChange?: (isUploading: boolean) => void;
@@ -26,6 +27,7 @@ export type MultiMediaUploadProps = {
 };
 
 export function MultiMediaUpload({
+  ownerId,
   onUploadComplete,
   onUploadError,
   onUploadStateChange,
@@ -43,6 +45,8 @@ export function MultiMediaUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The ref closes the gap before React commits a busy render (drop/double-click).
   const busyRef = useRef(false);
+  const batch = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => batch.current?.abort(), [ownerId]);
   const limit = Math.max(0, Math.min(MAX_MEDIA_FILES, maxFiles));
   const busy = disabled || isUploading || removingId !== null;
 
@@ -70,18 +74,27 @@ export function MultiMediaUpload({
     setError(null);
     setIsUploading(true);
     onUploadStateChange?.(true);
+    const controller = new AbortController();
+    batch.current = controller;
     try {
       // uploadFiles resolves only after the server verifies each uploaded object.
-      const completed = await uploadFiles(selected);
+      const completed = await uploadFiles(selected, undefined, undefined, {
+        owner: ownerId,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       const next = [...uploadedFiles, ...completed];
       setUploadedFiles(next);
       onUploadComplete(next);
     } catch {
+      if (controller.signal.aborted) return;
       reportError("Upload failed. Please try again. No new files were added to this draft.");
     } finally {
       busyRef.current = false;
-      setIsUploading(false);
-      onUploadStateChange?.(false);
+      if (!controller.signal.aborted) {
+        setIsUploading(false);
+        onUploadStateChange?.(false);
+      }
     }
   };
 

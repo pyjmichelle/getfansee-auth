@@ -41,6 +41,9 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const { user } = await requireCreator();
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id)
+      return NextResponse.json({ error: "Profile owner changed" }, { status: 409 });
 
     let body: { tagIds?: unknown };
     try {

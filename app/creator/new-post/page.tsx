@@ -442,6 +442,7 @@ function PostEditor() {
                   Media Attachments
                 </label>
                 <MultiMediaUpload
+                  ownerId={currentUserId ?? ""}
                   files={mediaFiles}
                   onUploadComplete={(files) => {
                     setMediaFiles(files);

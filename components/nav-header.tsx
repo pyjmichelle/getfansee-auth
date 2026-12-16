@@ -267,7 +267,7 @@ export function NavHeader({
         <div
           ref={searchContainerRef}
           className={cn(
-            "hidden md:flex flex-1 max-w-[420px] mx-6 relative",
+            "hidden md:flex min-w-0 flex-1 max-w-[420px] mx-6 relative",
             theme === "neutral" && "min-w-0"
           )}
         >

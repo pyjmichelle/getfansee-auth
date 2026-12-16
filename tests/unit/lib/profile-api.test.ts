@@ -36,6 +36,11 @@ describe.each([
     mocks.updateCreatorProfile.mockResolvedValue(true);
   });
 
+  it("rejects stale owner before either profile writer runs", async () => {
+    expect((await put(request('{"bio":"old account"}', "other"))).status).toBe(409);
+    expect(mocks.updateCreatorProfile).not.toHaveBeenCalled();
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+  });
   it("requires authentication before processing body", async () => {
     mocks.getCurrentUser.mockResolvedValue(null);
     expect((await put(request("invalid"))).status).toBe(401);

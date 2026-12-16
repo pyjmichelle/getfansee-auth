@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { setAuthSnapshot, type BootstrapResponse } from "@/lib/auth-bootstrap-client";
@@ -48,12 +48,15 @@ export function AuthProvider({
   initialAuth: AuthState;
   children: ReactNode;
 }) {
+  const owner = initialAuth.user?.id;
+  const [obsoleteOwner, setObsoleteOwner] = useState<string>();
+  const switching = !!owner && owner === obsoleteOwner;
   // Keep the non-hook snapshot in sync on every render (idempotent). Client-only
   // guard avoids writing the shared module variable during SSR (where it is
   // never read); on the client this runs during render so the snapshot is
   // available synchronously before child effects fire.
   if (typeof window !== "undefined") {
-    setAuthSnapshot(toBootstrap(initialAuth));
+    setAuthSnapshot(toBootstrap(switching ? DEFAULT_STATE : initialAuth));
   }
 
   const router = useRouter();
@@ -62,7 +65,16 @@ export function AuthProvider({
     const supabase = getSupabaseBrowserClient();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (
+        owner &&
+        (event === "SIGNED_OUT" || (event === "SIGNED_IN" && session?.user.id !== owner))
+      ) {
+        // Hide stale forms immediately, before the server refresh resolves.
+        setObsoleteOwner(owner);
+      } else if (event === "SIGNED_IN" && session?.user.id === owner) {
+        setObsoleteOwner(undefined);
+      }
       if (
         event === "SIGNED_IN" ||
         event === "SIGNED_OUT" ||
@@ -77,9 +89,25 @@ export function AuthProvider({
     return () => {
       subscription.unsubscribe();
     };
-  }, [router]);
+  }, [router, owner]);
 
-  return <AuthContext.Provider value={initialAuth}>{children}</AuthContext.Provider>;
+  useEffect(() => {
+    if (obsoleteOwner && owner !== obsoleteOwner) setObsoleteOwner(undefined);
+  }, [owner, obsoleteOwner]);
+  if (switching)
+    return (
+      <div role="status" className="p-6">
+        Account changed.{" "}
+        <button type="button" className="underline" onClick={() => window.location.reload()}>
+          Reload account
+        </button>
+      </div>
+    );
+  return (
+    <AuthContext.Provider key={owner ?? "guest"} value={initialAuth}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthState {

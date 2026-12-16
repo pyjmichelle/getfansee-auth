@@ -96,3 +96,26 @@ describe("browser verified upload protocol (local mocks only)", () => {
     expect(await deleteFile(id)).toBe(false);
   });
 });
+
+it("stops a batch during a late signed upload and never requests the second ticket", async () => {
+  const controller = new AbortController();
+  const scope = { owner: "creator-A", signal: controller.signal };
+  let release!: () => void;
+  mocks.upload.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ error: null });
+      })
+  );
+  mocks.fetch.mockResolvedValueOnce(ticket()).mockResolvedValueOnce(response({ success: true }));
+  const batch = uploadFiles([file, file], undefined, undefined, scope);
+  await vi.waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(1));
+  expect(mocks.fetch.mock.calls[0][1].headers["X-Expected-User-Id"]).toBe("creator-A");
+  controller.abort();
+  release();
+  await expect(batch).rejects.toMatchObject({ name: "AbortError" });
+  expect(mocks.fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+    ["/api/media/uploads", "POST"],
+    [media.url, "DELETE"],
+  ]);
+});

@@ -32,20 +32,29 @@ async function uploadRequest(url: string, init: RequestInit): Promise<Record<str
   return body;
 }
 
+type UploadScope = { owner: string; signal: AbortSignal };
+
 export async function uploadFile(
   file: File,
   _postId?: string,
   _mediaId?: string,
-  _onProgress?: (progress: UploadProgress) => void
+  _onProgress?: (progress: UploadProgress) => void,
+  scope?: UploadScope
 ): Promise<MediaFile> {
+  scope?.signal.throwIfAborted();
   const validation = validateFile(file);
   if (!validation.valid) throw new Error(validation.error);
   const ticket = await uploadRequest("/api/media/uploads", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    signal: scope?.signal,
+    headers: {
+      "Content-Type": "application/json",
+      ...(scope ? { "X-Expected-User-Id": scope.owner } : {}),
+    },
     body: JSON.stringify({ fileName: file.name, fileSize: file.size, mimeType: file.type }),
   });
   try {
+    scope?.signal.throwIfAborted();
     const { error } = await supabase.storage
       .from("media")
       .uploadToSignedUrl(ticket.path as string, ticket.token as string, file, {
@@ -53,9 +62,12 @@ export async function uploadFile(
         cacheControl: "0",
       });
     if (error) throw new Error("Storage upload failed");
+    scope?.signal.throwIfAborted();
     const completed = await uploadRequest(`/api/media/uploads/${ticket.uploadId}`, {
       method: "POST",
+      signal: scope?.signal,
     });
+    scope?.signal.throwIfAborted();
     return completed.media as MediaFile;
   } catch (error) {
     await deleteFile(ticket.uploadId as string);
@@ -66,13 +78,20 @@ export async function uploadFile(
 export async function uploadFiles(
   files: File[],
   postId?: string,
-  onProgress?: (fileIndex: number, progress: UploadProgress) => void
+  onProgress?: (fileIndex: number, progress: UploadProgress) => void,
+  scope?: UploadScope
 ): Promise<MediaFile[]> {
   const results: MediaFile[] = [];
   try {
     for (const [index, file] of files.entries()) {
       results.push(
-        await uploadFile(file, postId, undefined, (progress) => onProgress?.(index, progress))
+        await uploadFile(
+          file,
+          postId,
+          undefined,
+          (progress) => onProgress?.(index, progress),
+          scope
+        )
       );
     }
     return results;

@@ -17,8 +17,8 @@ export default function CreatorUpgradePage() {
       : null;
 
   return (
-    <PageShell user={currentUser} maxWidth="2xl">
-      <section className="card-block my-6 p-5 md:p-8">
+    <PageShell theme="neutral" user={currentUser} maxWidth="2xl">
+      <section className="my-6 rounded-3xl border border-white/15 bg-neutral-950 p-5 md:p-8">
         <h1 className="text-h1 text-text-primary mb-3">Creator access</h1>
         <p className="text-text-secondary">
           New Creator approvals are currently unavailable. Identity verification alone does not

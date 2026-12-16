@@ -171,12 +171,18 @@ export default function CreatorLinksPage() {
       const [tagsRes, profileRes] = await Promise.all([
         fetch("/api/creator/tags", {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Expected-User-Id": auth.user?.id ?? "",
+          },
           body: JSON.stringify({ tagIds: myTagIds }),
         }),
         fetch("/api/profile/update", {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Expected-User-Id": auth.user?.id ?? "",
+          },
           body: JSON.stringify({ category: category || null }),
         }),
       ]);

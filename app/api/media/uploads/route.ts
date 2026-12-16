@@ -12,6 +12,9 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireMediaViewer(request, true);
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id)
+      throw new HttpError(409, "ACCOUNT_CHANGED", "Upload owner changed");
     // Bound chunked and Content-Length requests before parsing untrusted JSON.
     const reader = request.body?.getReader();
     const chunks: Uint8Array[] = [];
