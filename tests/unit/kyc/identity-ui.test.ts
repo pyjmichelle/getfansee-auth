@@ -35,6 +35,11 @@ vi.mock("react", async (original) => {
     useCallback: (callback: unknown, deps: unknown[]) => memo(() => callback, deps),
     useRef: (value: unknown) => memo(() => ({ current: value }), []),
     useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
+    useLayoutEffect: (effect: () => void | (() => void), deps: unknown[]) =>
+      memo(() => {
+        const cleanup = effect();
+        if (cleanup) h.cleanups.push(cleanup);
+      }, deps),
     useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
       memo(() => {
         h.effects.push(() => {
@@ -235,6 +240,44 @@ describe("onboarding profile read recovery", () => {
     for (let i = 0; i < 8; i += 1) await Promise.resolve();
     return renderPage();
   }
+  it("ignores a late profile save after unmount", async () => {
+    h.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ profile: { id: "owner-a", role: "fan", display_name: "A" } }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: "not_started" }) });
+    renderPage();
+    const view = await settlePage();
+    function findSubmit(
+      node: ReactNode
+    ): ((event: { preventDefault: () => void }) => Promise<void>) | undefined {
+      if (Array.isArray(node)) return node.map(findSubmit).find(Boolean);
+      if (!node || typeof node !== "object" || !("props" in node)) return;
+      const element = node as ReactElement<{
+        children?: ReactNode;
+        onSubmit?: (event: { preventDefault: () => void }) => Promise<void>;
+      }>;
+      return element.props.onSubmit ?? findSubmit(element.props.children);
+    }
+    const submit = findSubmit(view);
+    expect(submit).toBeTypeOf("function");
+    let finish!: () => void;
+    h.fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, json: async () => ({ success: true }) });
+        })
+    );
+    const pending = submit!({ preventDefault: () => {} });
+    expect(h.fetch.mock.calls.at(-1)?.[1].headers["X-Expected-User-Id"]).toBe("owner-a");
+    h.cleanups.splice(0).forEach((fn) => fn());
+    finish();
+    await pending;
+    expect(h.fetch).toHaveBeenCalledTimes(3);
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.push).not.toHaveBeenCalled();
+  });
   it.each(["503", "wrong owner"])(
     "blocks the form after %s and retries the real owner read",
     async (failure) => {

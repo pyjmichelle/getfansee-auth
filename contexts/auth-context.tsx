@@ -66,16 +66,16 @@ export function AuthProvider({
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      if (
-        owner &&
-        (event === "SIGNED_OUT" || (event === "SIGNED_IN" && session?.user.id !== owner))
-      ) {
-        // Hide stale forms immediately, before the server refresh resolves.
+      const sessionOwner = event === "SIGNED_OUT" ? undefined : session?.user.id;
+      const changed = sessionOwner !== owner;
+      if (owner && changed) {
+        // INITIAL_SESSION can already differ from the server-rendered account.
         setObsoleteOwner(owner);
-      } else if (event === "SIGNED_IN" && session?.user.id === owner) {
+      } else if (!changed) {
         setObsoleteOwner(undefined);
       }
       if (
+        changed ||
         event === "SIGNED_IN" ||
         event === "SIGNED_OUT" ||
         event === "TOKEN_REFRESHED" ||

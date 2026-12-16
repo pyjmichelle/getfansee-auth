@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,12 @@ export default function CreatorOnboardingPage() {
   const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
   const ownerId = auth.authenticated ? (auth.user?.id ?? null) : null;
   const ownerRef = useRef(ownerId);
-  ownerRef.current = ownerId;
+  useLayoutEffect(() => {
+    ownerRef.current = ownerId;
+    return () => {
+      ownerRef.current = null;
+    };
+  }, [ownerId]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<{
@@ -151,9 +156,7 @@ export default function CreatorOnboardingPage() {
             if (!(profileData as ProfileData).age_verified) {
               setCurrentStep("kyc");
             } else {
-              setTimeout(() => {
-                if (ownerRef.current === submittingOwner) router.push("/home");
-              }, 500);
+              router.push("/home");
             }
           } else {
             setCurrentStep("kyc");

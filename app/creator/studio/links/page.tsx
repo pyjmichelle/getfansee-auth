@@ -120,7 +120,7 @@ export default function CreatorLinksPage() {
       setIsSubmitting(true);
       const res = await fetch("/api/creator/links", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Expected-User-Id": auth.user?.id ?? "" },
         body: JSON.stringify({ url: newUrl, label: newLabel }),
       });
       const json = await res.json();

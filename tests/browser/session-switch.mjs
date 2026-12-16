@@ -76,7 +76,7 @@ try {
         json: { success: true, uploadId: id, path: "fixture", token: "fixture" },
       });
     if (request.method() === "DELETE" && path === "/api/media/uploads/" + id)
-      return route.fulfill({ json: { success: true } });
+      return route.fulfill({ status: 404, json: { success: false } });
     errors.push(path);
     return route.abort();
   });
@@ -84,15 +84,13 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles.find((f) => f.path.endsWith(".js")).text });
   const body = page.getByTestId("post-content");
   await body.fill("Private draft A", { timeout: 5000 });
-  await page
-    .getByTestId("file-input")
-    .setInputFiles(
-      ["one.png", "two.png"].map((name) => ({
-        name,
-        mimeType: "image/png",
-        buffer: Buffer.from("file"),
-      }))
-    );
+  await page.getByTestId("file-input").setInputFiles(
+    ["one.png", "two.png"].map((name) => ({
+      name,
+      mimeType: "image/png",
+      buffer: Buffer.from("file"),
+    }))
+  );
   await page.waitForFunction(() => !!window.finishUpload, undefined, { timeout: 5000 });
   await page.evaluate(() => window.notifyAuth("SIGNED_IN", { user: { id: "B" } }));
   await expect(page.getByRole("status")).toContainText("Account changed");
@@ -109,6 +107,24 @@ try {
   ]);
   assert.deepEqual(errors, []);
   assert.equal(await page.evaluate(() => window.refreshes), 1);
+  for (const [event, next] of [
+    ["INITIAL_SESSION", null],
+    ["INITIAL_SESSION", "C"],
+    ["TOKEN_REFRESHED", "D"],
+    ["USER_UPDATED", "E"],
+  ]) {
+    await body.fill("Draft must not survive");
+    await page.evaluate(
+      ([event, id]) => window.notifyAuth(event, id ? { user: { id } } : null),
+      [event, next]
+    );
+    await expect(body).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("Account changed");
+    await page.evaluate((id) => window.renderUser(id), next || "guest-fixture");
+    await expect(body).toHaveValue("");
+  }
+  assert.equal(await page.evaluate(() => window.refreshes), 5);
+  assert.deepEqual(errors, []);
   console.log(
     "PASS",
     execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),

@@ -41,6 +41,9 @@ export async function POST(request: NextRequest) {
   try {
     const { user } = await requireCreator();
 
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id)
+      return NextResponse.json({ success: false, error: "Link owner changed" }, { status: 409 });
     let body: unknown;
     try {
       body = await request.json();
