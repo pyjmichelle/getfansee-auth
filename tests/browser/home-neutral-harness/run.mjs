@@ -309,7 +309,7 @@ const cases = [
         fixture.sideMenuLinkBoxes = [];
         for (const link of await menuLinks.all())
           fixture.sideMenuLinkBoxes.push(await target44(link));
-        const creationLink = dialog.getByRole("link", { name: "Start Creating", exact: true });
+        const creationLink = dialog.getByRole("link", { name: "Creator access", exact: true });
         await target44(creationLink);
         fixture.creationContrast = await creationContrast(creationLink);
         await capture("side-menu");

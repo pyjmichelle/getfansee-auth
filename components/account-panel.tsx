@@ -214,7 +214,7 @@ export function AccountPanel({ user, onSignOut, className, theme = "legacy" }: A
             >
               <Link href="/creator/upgrade" className="flex items-center gap-2 text-wine-text">
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="font-medium">Become a Creator</span>
+                <span className="font-medium">Creator access</span>
               </Link>
             </DropdownMenuItem>
           </>

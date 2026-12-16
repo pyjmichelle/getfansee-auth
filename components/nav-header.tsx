@@ -409,7 +409,7 @@ export function NavHeader({
                 onClick={() => trackRouteStart("/creator/upgrade")}
               >
                 <Sparkles className="size-[13px]" />
-                Start Creating
+                Creator access
               </Link>
             </Button>
           )}
@@ -663,7 +663,7 @@ export function NavHeader({
                           }}
                         >
                           <Sparkles className="size-[14px]" />
-                          Start Creating
+                          Creator access
                         </Link>
                       </>
                     )}
