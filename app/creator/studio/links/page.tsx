@@ -5,7 +5,7 @@
  * (Pre-Payment Alpha). Links go through admin review before public display.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -45,6 +45,12 @@ const STATUS_UI: Record<LinkRow["status"], { className: string; label: string }>
 export default function CreatorLinksPage() {
   const router = useRouter();
   const auth = useAuth();
+  const lifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, [auth.user?.id, auth.profile?.role]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<{
     username: string;
@@ -116,14 +122,18 @@ export default function CreatorLinksPage() {
       toast.error("Please fill in both URL and label");
       return;
     }
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted) return;
     try {
       setIsSubmitting(true);
       const res = await fetch("/api/creator/links", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json", "X-Expected-User-Id": auth.user?.id ?? "" },
         body: JSON.stringify({ url: newUrl, label: newLabel }),
       });
       const json = await res.json();
+      if (signal.aborted) return;
       if (json.success) {
         toast.success("Link submitted for review");
         setNewUrl("");
@@ -133,16 +143,20 @@ export default function CreatorLinksPage() {
         toast.error(json.error || "Failed to submit link");
       }
     } catch {
+      if (signal.aborted) return;
       toast.error("Failed to submit link");
     } finally {
-      setIsSubmitting(false);
+      if (!signal.aborted) setIsSubmitting(false);
     }
   };
 
   const handleDeleteLink = async (id: string) => {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted) return;
     try {
-      const res = await fetch(`/api/creator/links?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/creator/links?id=${id}`, { method: "DELETE", signal });
       const json = await res.json();
+      if (signal.aborted) return;
       if (json.success) {
         toast.success("Link removed");
         setLinks((prev) => prev.filter((l) => l.id !== id));
@@ -150,6 +164,7 @@ export default function CreatorLinksPage() {
         toast.error(json.error || "Failed to remove link");
       }
     } catch {
+      if (signal.aborted) return;
       toast.error("Failed to remove link");
     }
   };
@@ -166,11 +181,14 @@ export default function CreatorLinksPage() {
   };
 
   const handleSaveProfile = async () => {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted) return;
     try {
       setIsSavingProfile(true);
       const [tagsRes, profileRes] = await Promise.all([
         fetch("/api/creator/tags", {
           method: "PUT",
+          signal,
           headers: {
             "Content-Type": "application/json",
             "X-Expected-User-Id": auth.user?.id ?? "",
@@ -179,6 +197,7 @@ export default function CreatorLinksPage() {
         }),
         fetch("/api/profile/update", {
           method: "PUT",
+          signal,
           headers: {
             "Content-Type": "application/json",
             "X-Expected-User-Id": auth.user?.id ?? "",
@@ -188,15 +207,17 @@ export default function CreatorLinksPage() {
       ]);
       const tagsJson = await tagsRes.json();
       const profileJson = await profileRes.json();
+      if (signal.aborted) return;
       if (tagsJson.success && profileJson.success) {
         toast.success("Profile updated");
       } else {
         toast.error(tagsJson.error || profileJson.error || "Failed to save");
       }
     } catch {
+      if (signal.aborted) return;
       toast.error("Failed to save");
     } finally {
-      setIsSavingProfile(false);
+      if (!signal.aborted) setIsSavingProfile(false);
     }
   };
 

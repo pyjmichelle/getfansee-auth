@@ -10,6 +10,8 @@ const fixture = `
 export const useRouter=()=>router;
 const router={push:()=>{},replace:()=>{},refresh:()=>window.refreshes++};
 export const PageShell=({children})=><main>{children}</main>;
+export const StudioShell=PageShell;
+export const toast={success:()=>window.notifications++,error:()=>window.notifications++};
 export const TagSelector=()=>null;
 export default function Link({children}){return <a>{children}</a>}
 export function getSupabaseBrowserClient(){
@@ -26,10 +28,12 @@ const bundle = await build({
     contents: `
  import {createRoot} from "react-dom/client";
  import {AuthProvider} from "@/contexts/auth-context";
+ import Links from "@/app/creator/studio/links/page";
  import Editor from "@/app/creator/new-post/page";
  const root=createRoot(document.getElementById("root"));
  window.refreshes=0;
- window.renderUser=id=>root.render(<AuthProvider initialAuth={{authenticated:true,user:{id,email:id+"@example.invalid"},profile:{display_name:id,role:"creator",avatar_url:null}}}><Editor/></AuthProvider>);
+ window.notifications=0;
+ window.renderUser=(id,links=false)=>root.render(<AuthProvider initialAuth={id?{authenticated:true,user:{id,email:id+"@example.invalid"},profile:{display_name:id,role:"creator",avatar_url:null}}:{authenticated:false,user:null,profile:null}}>{!id?<span>Signed out</span>:links?<Links/>:<Editor/>}</AuthProvider>);
  window.renderUser("A");
  `,
   },
@@ -45,7 +49,7 @@ const bundle = await build({
         b.onResolve(
           {
             filter:
-              /^(next\/(navigation|link)|@\/components\/(page-shell|tag-selector)|@\/lib\/supabase\/client)$/,
+              /^(sonner|next\/(navigation|link)|@\/components\/(page-shell|tag-selector|shells\/studio-shell)|@\/lib\/supabase\/client)$/,
           },
           () => ({ path: "fixture", namespace: "session" })
         );
@@ -95,6 +99,7 @@ try {
   await page.evaluate(() => window.notifyAuth("SIGNED_IN", { user: { id: "B" } }));
   await expect(page.getByRole("status")).toContainText("Account changed");
   await expect(body).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reload account" })).toBeFocused();
   await page.evaluate(() => {
     window.renderUser("B");
     window.finishUpload();
@@ -124,6 +129,39 @@ try {
     await expect(body).toHaveValue("");
   }
   assert.equal(await page.evaluate(() => window.refreshes), 5);
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => {
+    window.linkReads = 0;
+    window.fetch = async (path, options = {}) => {
+      if (path === "/api/creator/links" && options.method === "POST") {
+        window.linkOwner = options.headers["X-Expected-User-Id"];
+        await new Promise((resolve) => (window.completeLink = resolve));
+        return Response.json({ success: true });
+      }
+      if (path === "/api/creator/links") window.linkReads++;
+      if (!["/api/creator/links", "/api/creator/tags", "/api/creator/E"].includes(path))
+        throw Error("Unexpected route");
+      return Response.json({ links: [], allTags: [], myTagIds: [] });
+    };
+    window.renderUser("E", true);
+  });
+  await page
+    .getByPlaceholder("https://onlyfans.com/yourname")
+    .fill("https://example.org", { timeout: 5000 });
+  await page.getByPlaceholder("My OnlyFans").fill("Fixture");
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await page.waitForFunction(() => !!window.completeLink, undefined, { timeout: 5000 });
+  await page.evaluate(() => window.notifyAuth("SIGNED_OUT", null));
+  await expect(page.getByRole("button", { name: "Reload account" })).toBeFocused();
+  await page.evaluate(() => {
+    window.renderUser(null);
+    window.completeLink();
+  });
+  await expect(page.getByText("Signed out")).toBeVisible();
+  assert.deepEqual(
+    await page.evaluate(() => [window.linkOwner, window.notifications, window.linkReads]),
+    ["E", 0, 1]
+  );
   assert.deepEqual(errors, []);
   console.log(
     "PASS",

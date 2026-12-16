@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { setAuthSnapshot, type BootstrapResponse } from "@/lib/auth-bootstrap-client";
@@ -94,11 +94,23 @@ export function AuthProvider({
   useEffect(() => {
     if (obsoleteOwner && owner !== obsoleteOwner) setObsoleteOwner(undefined);
   }, [owner, obsoleteOwner]);
+  const reload = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (switching) reload.current?.focus();
+  }, [switching]);
   if (switching)
     return (
-      <div role="status" className="p-6">
-        Account changed.{" "}
-        <button type="button" className="underline" onClick={() => window.location.reload()}>
+      <div className="bg-neutral-950 p-6 text-white">
+        <span id="account-change-message" role="status">
+          Account changed.
+        </span>{" "}
+        <button
+          type="button"
+          ref={reload}
+          aria-describedby="account-change-message"
+          className="min-h-11 px-2 underline focus:outline-2 focus:outline-white focus:outline-offset-4"
+          onClick={() => window.location.reload()}
+        >
           Reload account
         </button>
       </div>
