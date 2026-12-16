@@ -24,6 +24,7 @@ export const AuthFixture = createContext(
 );
 export const useAuth = () => useContext(AuthFixture);
 const router = {
+  replace: (url: string) => window.libraryFixture.routes.push(url),
   push: (url: string) => window.libraryFixture.routes.push(url),
   prefetch: () => undefined,
 };
@@ -42,6 +43,7 @@ export default function Link({
 }
 
 type Fixture = {
+  editor?: boolean;
   receipt?: string;
   listStatus: number;
   deleteStatus: number;
@@ -93,6 +95,14 @@ export function installTransport() {
     const method = init?.method || (input instanceof Request ? input.method : "GET");
     const owner = fixture.owner;
     fixture.requests.push({ path, method, owner });
+    if (fixture.editor && path === "/api/posts" && method === "POST" && init?.body) {
+      const headers = new Headers(init.headers);
+      if (headers.get("X-Expected-User-Id") !== owner || !headers.get("Idempotency-Key"))
+        throw Error("invalid submission");
+      await new Promise<void>((resolve) => fixture.releases.push(resolve));
+      // Simulate an already committed server response even if the client aborted.
+      return Response.json({ success: true, postId: secondId });
+    }
     const bodyAbsent = init?.body == null && !(input instanceof Request && input.body);
     if (fixture.receipt && path === "/api/posts/" + secondId && method === "GET" && bodyAbsent) {
       return Response.json(
@@ -190,4 +200,29 @@ export function installTransport() {
       { status: listStatus }
     );
   };
+}
+
+export function TagSelector({ onChange }: { onChange: (values: string[]) => void }) {
+  return (
+    <button type="button" onClick={() => onChange(["tag"])}>
+      Add fixture tag
+    </button>
+  );
+}
+export function MultiMediaUpload({
+  onUploadComplete,
+}: {
+  onUploadComplete: (files: unknown[]) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onUploadComplete([{ uploadId: creatorId, type: "image" }])}
+    >
+      Add fixture media
+    </button>
+  );
+}
+export async function deleteFile() {
+  throw new Error("Unexpected delete");
 }

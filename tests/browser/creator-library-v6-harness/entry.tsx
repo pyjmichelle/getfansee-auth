@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import Editor from "@/app/creator/new-post/page";
 import Receipt from "@/app/creator/studio/post/success/PublishSuccessPageClient";
 import CreatorPostListPage from "@/app/creator/studio/post/list/page";
 import { AuthFixture, identities, installTransport } from "./fixtures";
@@ -14,7 +15,9 @@ function Harness() {
   };
   return (
     <AuthFixture.Provider value={identities[identity]}>
-      {window.libraryConfig?.receipt ? (
+      {window.libraryConfig?.editor ? (
+        <Editor />
+      ) : window.libraryConfig?.receipt ? (
         <Receipt postId={identities.second.user.id} />
       ) : (
         <CreatorPostListPage />

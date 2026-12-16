@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,17 @@ import { submissionAttempt } from "./submission";
 import { createPostRequest } from "./create-post-request";
 
 export default function NewPostPage() {
+  const { authenticated, user, profile } = useAuth();
+  return <PostEditor key={authenticated ? user?.id + "/" + profile?.role : "guest"} />;
+}
+
+function PostEditor() {
+  const lifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const router = useRouter();
   const auth = useAuth();
   const [isLoading, setIsLoading] = useState(true);
@@ -113,6 +124,8 @@ export default function NewPostPage() {
 
     if (isSaving || isMediaUploading) return;
 
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted) return;
     if (!currentUserId) {
       setError("User not logged in");
       return;
@@ -141,7 +154,9 @@ export default function NewPostPage() {
 
       const body = JSON.stringify(payload);
       const attempt = await prepareSubmission(currentUserId, body);
+      if (signal.aborted) return;
       const response = await fetch("/api/posts", {
+        signal,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -152,6 +167,7 @@ export default function NewPostPage() {
       });
 
       const result = await response.json();
+      if (signal.aborted) return;
 
       if (
         response.ok &&
@@ -166,6 +182,7 @@ export default function NewPostPage() {
         if (selectedTags.length > 0) {
           try {
             const tags = await fetch(`/api/posts/${encodeURIComponent(result.postId)}/tags`, {
+              signal,
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ tagIds: selectedTags }),
@@ -173,9 +190,11 @@ export default function NewPostPage() {
             if (!tags.ok || (await tags.json()).success !== true)
               throw new Error("Tags unavailable");
           } catch {
+            if (signal.aborted) return;
             toast.error("Post saved, but tags could not be confirmed.");
           }
         }
+        if (signal.aborted) return;
         router.replace(
           "/creator/studio/post/success?" + new URLSearchParams({ postId: result.postId })
         );
@@ -185,12 +204,13 @@ export default function NewPostPage() {
         toast.error(errMsg);
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.error("[new-post] handleSubmit error", err);
       const errMsg = "Could not confirm submission. Check your content library before retrying.";
       setError(errMsg);
       toast.error(errMsg);
     } finally {
-      if (!saved) setIsSaving(false);
+      if (!signal.aborted && !saved) setIsSaving(false);
     }
   };
 
@@ -220,9 +240,9 @@ export default function NewPostPage() {
             <div className="w-16 h-16 bg-[var(--wine)]/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Lock size={32} className="text-wine-text" />
             </div>
-            <h1 className="text-2xl font-bold text-text-primary mb-2">Become a Creator</h1>
+            <h1 className="text-2xl font-bold text-text-primary mb-2">Creator access</h1>
             <p className="text-text-tertiary mb-6">
-              Only creators can post. Please become a creator first.
+              Only Creators can post. New Creator approvals are currently unavailable.
             </p>
             <Button
               onClick={() => router.push("/home")}
@@ -270,6 +290,7 @@ export default function NewPostPage() {
     const cancellations = await Promise.allSettled(
       mediaFiles.map((file) => deleteFile(file.uploadId))
     );
+    if (lifetime.current?.signal.aborted) return;
     const remaining = mediaFiles.filter((_, index) => {
       const result = cancellations[index];
       return result.status === "rejected" || !result.value;
@@ -427,6 +448,7 @@ export default function NewPostPage() {
                     setError(null);
                   }}
                   onUploadError={(uploadError) => {
+                    if (lifetime.current?.signal.aborted) return;
                     setError(uploadError);
                     toast.error(uploadError);
                   }}

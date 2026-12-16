@@ -18,6 +18,8 @@ const requireDeps = createRequire(path.join(deps, "package.json"));
 const { build } = requireDeps(path.join(deps, "node_modules/.pnpm/node_modules/esbuild"));
 await mkdir(evidence, { recursive: true });
 const fixtureImports = new Set([
+  "@/components/tag-selector",
+  "@/components/multi-media-upload",
   "@/contexts/auth-context",
   "next/navigation",
   "next/link",
@@ -89,6 +91,7 @@ assert(
 );
 await writeFile(path.join(evidence, "creator-library.js"), browserScript);
 const productSources = [
+  "app/creator/new-post/page.tsx",
   "app/creator/studio/post/success/PublishSuccessPageClient.tsx",
   "app/creator/studio/post/list/page.tsx",
 ];
@@ -262,6 +265,35 @@ async function captureDeleteState(page, state) {
   (report.dialogScreenshots ||= []).push({ width, state, screenshot, geometry });
 }
 const cases = [
+  [
+    "editor-switch",
+    { editor: true },
+    async (page) => {
+      const text = page.getByTestId("post-content");
+      await text.fill("A private draft");
+      await page.getByText("Add fixture tag").click();
+      await page.getByText("Add fixture media").click();
+      await expect(page.getByText(/1 file\(s\) uploaded/)).toBeVisible();
+      await expect(page.getByText(/1\/5 tags/)).toBeVisible();
+      await page.locator('button[data-testid^="submit-button"]:visible').first().click();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
+      await page.evaluate(() => window.libraryFixture.switchIdentity("second"));
+      await expect(text).toHaveValue("");
+      await expect(page.getByText(/0\/5 tags/)).toBeVisible();
+      await expect(page.getByText(/file\(s\) uploaded/)).toHaveCount(0);
+      await text.fill("B private draft");
+      await page.evaluate(() => window.libraryFixture.releases.shift()());
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      );
+      await expect(text).toHaveValue("B private draft");
+      assert.deepEqual(await page.evaluate(() => window.libraryFixture.routes), []);
+      assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 1);
+      await page.evaluate(() => window.libraryFixture.switchIdentity("fan"));
+      await expect(text).toHaveCount(0);
+      await expect(page.getByText(/New Creator approvals are currently unavailable/)).toBeVisible();
+    },
+  ],
   [
     "receipt",
     { receipt: "pending" },
@@ -591,6 +623,7 @@ const browser = await chromium.launch({ headless: true }).catch(async (error) =>
 });
 try {
   for (const { width, name, config, run } of selectedCases) {
+    const origin = config.editor ? "http://127.0.0.1:3208" : "http://library.fixture";
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const pageErrors = [],
       networkRequests = [],
@@ -606,7 +639,7 @@ try {
       networkRequests.push(record);
       if (
         request.method() === "GET" &&
-        url.origin === "http://library.fixture" &&
+        url.origin === origin &&
         !url.search &&
         url.pathname === "/creator/studio/post/list" &&
         request.resourceType() === "document"
@@ -617,7 +650,7 @@ try {
         });
       if (
         request.method() === "GET" &&
-        url.origin === "http://library.fixture" &&
+        url.origin === origin &&
         !url.search &&
         url.pathname === "/images/avatars/fan-default.jpg" &&
         request.resourceType() === "image"
@@ -630,7 +663,7 @@ try {
       return route.abort("blockedbyclient");
     });
     try {
-      await page.goto("http://library.fixture/creator/studio/post/list");
+      await page.goto(origin + "/creator/studio/post/list");
       await page.addStyleTag({ content: css });
       await page.addScriptTag({ content: browserScript });
       await run(page);
