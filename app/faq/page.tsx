@@ -139,12 +139,12 @@ const accountFAQ: FAQItem[] = [
     q: "How do I become a creator?",
     a: (
       <>
-        Go to{" "}
+        New Creator approvals are currently unavailable. Identity verification alone does not grant
+        Creator access. See{" "}
         <Link href="/creator/upgrade" className="text-wine-text underline hover:no-underline">
-          Creator Upgrade
+          Creator access
         </Link>{" "}
-        and complete the KYC identity verification process. You must be 18+ and provide valid
-        government-issued ID.
+        for details.
       </>
     ),
   },

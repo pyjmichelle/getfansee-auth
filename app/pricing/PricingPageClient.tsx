@@ -239,11 +239,9 @@ export function PricingPageClient() {
         </ul>
 
         <div className="mt-6">
-          <Link href="/creator/upgrade">
-            <Button variant="outline" className="w-full sm:w-auto">
-              Become a Creator →
-            </Button>
-          </Link>
+          <Button asChild variant="outline" className="w-full sm:w-auto min-h-11">
+            <Link href="/creator/upgrade">Creator access</Link>
+          </Button>
         </div>
       </div>
 

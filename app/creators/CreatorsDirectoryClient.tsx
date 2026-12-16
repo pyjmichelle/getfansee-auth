@@ -416,11 +416,11 @@ export default function CreatorsDirectoryClient() {
         {!isLoading && (
           <aside className="gfs-creator-invite">
             <div>
-              <h2>Share what you create</h2>
-              <p>Set up your creator profile and explore the tools available to you.</p>
+              <h2>Creator access</h2>
+              <p>New Creator approvals are currently unavailable.</p>
             </div>
             <Link href="/creator/upgrade" className="gfs-primary-button">
-              Become a Creator
+              View access details
             </Link>
           </aside>
         )}
