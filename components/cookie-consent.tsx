@@ -39,7 +39,8 @@ export function CookieConsent() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelHeight, setPanelHeight] = useState(0);
   const descriptionId = useId();
-  const visible = consentState === null && ageVerified;
+  const unavailable = consentState === "unavailable";
+  const visible = ageVerified && (consentState === null || unavailable);
 
   useEffect(() => {
     try {
@@ -109,6 +110,12 @@ export function CookieConsent() {
           </Link>
           .
         </p>
+        {unavailable && (
+          <p role="alert" className={styles.description}>
+            We couldn’t save your choice. Analytics are off in this tab. Check your browser storage
+            settings and choose again.
+          </p>
+        )}
         <div className={styles.actions}>
           <Button onClick={handleAccept} size="sm">
             Accept All

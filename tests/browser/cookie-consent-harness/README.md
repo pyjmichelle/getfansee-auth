@@ -27,10 +27,12 @@ asserted without invoking OAuth. Screenshots preserve the initial viewport and
 the full Auth page after a real consent choice.
 
 To retry only one case, append `--case=close-persistence`. Repeat this option for
-several exact names. With no selectors all seven cases run; unknown, empty or
+several exact names. With no selectors all eight cases run; unknown, empty or
 duplicate selectors fail before compilation/browser launch. Available names:
 `first-visit-390`, `first-visit-desktop`, `short-viewport-scroll`,
-`accept-persistence`, `decline-persistence`, `close-persistence`, `escape-persistence`.
+`accept-persistence`, `decline-persistence`, `close-persistence`, `escape-persistence`,
+`blocked-write-retry`. The last case blocks the first consent write and checks
+the error announcement, retained keyboard focus and saved retry after reload.
 Use a fresh evidence directory for each execution to preserve failures.
 Each selected case records its own PASS/FAIL and closes its context before the
 next case runs. Any failed case makes the final process exit with status 1.

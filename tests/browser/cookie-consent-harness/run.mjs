@@ -17,6 +17,7 @@ const cases = [
   ["accept-persistence", 390, 900, "Accept All"],
   ["decline-persistence", 390, 900, "Decline"],
   ["close-persistence", 390, 900, "Decline cookies and close"],
+  ["blocked-write-retry", 390, 900, "Decline"],
   ["escape-persistence", 390, 900, "Escape"],
 ];
 const args = process.argv.slice(2);
@@ -105,6 +106,7 @@ const report = {
   cases: [],
 };
 for (const file of [
+  "lib/cookie-consent.ts",
   "components/cookie-consent.tsx",
   "components/cookie-consent.module.css",
   "components/age-gate.tsx",
@@ -214,7 +216,32 @@ try {
       }
       await page.screenshot({ path: path.join(evidence, `${name}-open.png`), fullPage: true });
       if (action) {
-        if (action === "Escape") {
+        if (name === "blocked-write-retry") {
+          await page.evaluate((key) => {
+            const original = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (name, value) {
+              if (this === localStorage && name === key) {
+                Storage.prototype.setItem = original;
+                throw new DOMException("Storage full", "QuotaExceededError");
+              }
+              original.call(this, name, value);
+            };
+          }, key);
+          await page.keyboard.press("Shift+Tab");
+          const accept = banner.getByRole("button", { name: "Accept All", exact: true });
+          await expect(accept).toBeFocused();
+          await page.keyboard.press("Enter");
+          const alert = banner.getByRole("alert");
+          await expect(alert).toBeVisible();
+          await expect(alert).toContainText("Analytics are off in this tab");
+          await expect(accept).toBeFocused();
+          await expect(accept).toHaveCSS("outline-style", "solid");
+          assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null);
+          await page.screenshot({ path: path.join(evidence, `${name}-error.png`) });
+          await page.keyboard.press("Tab");
+          await expect(banner.getByRole("button", { name: action, exact: true })).toBeFocused();
+          await page.keyboard.press("Enter");
+        } else if (action === "Escape") {
           await tabToClose();
           await page.keyboard.press("Escape");
         } else {
