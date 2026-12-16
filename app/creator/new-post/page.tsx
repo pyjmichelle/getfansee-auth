@@ -42,12 +42,14 @@ import {
   Loader2,
 } from "@/lib/icons";
 import Link from "next/link";
+import { submissionAttempt } from "./submission";
 import { createPostRequest } from "./create-post-request";
 
 export default function NewPostPage() {
   const router = useRouter();
   const auth = useAuth();
   const [isLoading, setIsLoading] = useState(true);
+  const [prepareSubmission] = useState(submissionAttempt);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<{
@@ -137,10 +139,16 @@ export default function NewPostPage() {
 
       const payload = createPostRequest(formData, mediaFiles);
 
+      const body = JSON.stringify(payload);
+      const attempt = await prepareSubmission(currentUserId, body);
       const response = await fetch("/api/posts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": attempt.key,
+          "X-Expected-User-Id": currentUserId,
+        },
+        body,
       });
 
       const result = await response.json();
@@ -152,6 +160,7 @@ export default function NewPostPage() {
         result.postId
       ) {
         saved = true;
+        attempt.finish();
         Analytics.postCreated(formData.visibility, mediaFiles.length > 0);
         // 如果有标签，保存标签
         if (selectedTags.length > 0) {

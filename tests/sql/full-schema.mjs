@@ -234,6 +234,7 @@ const upgrades = [
   "20261205081500_kyc_private_records_and_founding_guard.sql",
   "20261206144916_kyc_identity_fact_transaction.sql",
   "20261207130056_kyc_session_lifecycle.sql",
+  "20261214040000_creator_post_requests.sql",
 ];
 assert.deepEqual(
   readdirSync("migrations")
@@ -249,11 +250,36 @@ await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub'
 await assert.rejects(db.exec(`UPDATE profiles SET role='creator' WHERE id='${fan}'`));
 await db.exec("RESET ROLE; SET ROLE service_role");
 assert.equal((await db.query(`SELECT role FROM profiles WHERE id='${fan}'`)).rows[0].role, "fan");
-const receipt = (
-  await db.query(
-    `SELECT commit_media_post('${creator}',NULL,'{"content":"review","visibility":"free"}',ARRAY[]::uuid[]) AS id`
-  )
-).rows[0].id;
+const attemptId = "dab07771-1111-4111-8111-111111111111";
+const publish = `SELECT create_post_once('${creator}','${attemptId}','{"content":"review","visibility":"free"}',ARRAY[]::uuid[],false) AS id`;
+assert.equal((await db.query(publish.replace("false)", "true)"))).rows[0].id, null);
+await db.exec("BEGIN");
+const receipt = (await db.query(publish)).rows[0].id;
+if (nativeSql) {
+  const peer = await db.connectSibling();
+  try {
+    await peer.exec("SET ROLE service_role");
+    const retry = peer.query(publish);
+    await db.exec("COMMIT");
+    assert.equal((await retry).rows[0].id, receipt);
+  } finally {
+    await peer.close();
+  }
+} else await db.exec("COMMIT");
+assert.equal((await db.query(publish)).rows[0].id, receipt);
+assert.equal((await db.query(publish.replace("false)", "true)"))).rows[0].id, receipt);
+await assert.rejects(db.query(publish.replace("review", "different")), { code: "GF409" });
+assert.equal(
+  (
+    await db.query(
+      `SELECT count(*)::int AS n FROM posts WHERE creator_id='${creator}' AND content='review'`
+    )
+  ).rows[0].n,
+  1
+);
+await db.exec("RESET ROLE; SET ROLE authenticated");
+await assert.rejects(db.query(publish), { code: "42501" });
+await assert.rejects(db.query("SELECT * FROM creator_post_requests"), { code: "42501" });
 async function checkAudience(status) {
   await db.exec(
     `RESET ROLE; SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${creator}',false)`

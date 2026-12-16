@@ -153,6 +153,8 @@ export type { Post, PostVisibility };
  * @returns post.id 或 null（失败）
  */
 export async function createPost(params: {
+  requestId?: string;
+  expectedOwner?: string;
   title?: string;
   content: string;
   media_url?: string; // 向后兼容（单个媒体）
@@ -177,7 +179,9 @@ export async function createPost(params: {
       return { success: false, error: "User not authenticated" };
     }
 
-    const { profile } = await requireMediaViewer(undefined, true);
+    const { profile, user: viewer } = await requireMediaViewer(undefined, true);
+    if (params.expectedOwner && (params.expectedOwner !== user.id || viewer.id !== user.id))
+      return { success: false, error: "Account changed", details: { code: "GF409" } };
     if (!profile) {
       console.error("[posts] createPost: profile not found for user", user.id);
       return { success: false, error: "Profile not found" };
@@ -205,10 +209,16 @@ export async function createPost(params: {
     }
 
     if (params.media_url) return { success: false, error: "Legacy media URLs are not accepted" };
-    await validatePostUploads(user.id, params.mediaFiles ?? []);
-    const { data: postId, error } = await getSupabaseAdminClient().rpc("commit_media_post", {
+    let lookupOnly = false;
+    try {
+      await validatePostUploads(user.id, params.mediaFiles ?? []);
+    } catch (error) {
+      // A successful prior commit consumes its uploads. Never write after failed validation.
+      if (!params.requestId) throw error;
+      lookupOnly = true;
+    }
+    const args = {
       p_owner: user.id,
-      p_post: null,
       p_fields: {
         title: params.title || null,
         content: params.content,
@@ -218,7 +228,17 @@ export async function createPost(params: {
         watermark_enabled: params.watermark_enabled ?? true,
       },
       p_uploads: (params.mediaFiles ?? []).map((file) => file.uploadId),
-    });
+    };
+    const db = getSupabaseAdminClient();
+    const { data: postId, error } = params.requestId
+      ? await db.rpc("create_post_once", {
+          ...args,
+          p_request: params.requestId,
+          p_lookup_only: lookupOnly,
+        })
+      : await db.rpc("commit_media_post", { ...args, p_post: null });
+    if (error?.code === "GF409")
+      return { success: false, error: "Submission conflict", details: { code: "GF409" } };
     if (error || !postId) return { success: false, error: "Post could not be saved" };
 
     return { success: true, postId };

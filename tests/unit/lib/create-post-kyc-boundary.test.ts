@@ -87,3 +87,43 @@ describe("createPost live KYC boundary", () => {
     expect((await createPost({ content: "free", visibility: "free" })).success).toBe(false);
   });
 });
+
+describe("submission replay", () => {
+  const input = {
+    content: "test",
+    visibility: "free" as const,
+    requestId: "dab07771-1111-4111-8111-111111111111",
+    expectedOwner: "creator",
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.user = { id: "creator" };
+    mocks.profile = { role: "creator", age_verified: false, is_banned: false };
+    mocks.rpc.mockResolvedValue({ data: "saved", error: null });
+  });
+  it("binds key to the authenticated owner", async () => {
+    expect(await createPost(input)).toEqual({ success: true, postId: "saved" });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "create_post_once",
+      expect.objectContaining({
+        p_owner: "creator",
+        p_request: input.requestId,
+        p_lookup_only: false,
+      })
+    );
+  });
+  it("does not write when an upload cannot be validated", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    expect(
+      (await createPost({ ...input, mediaFiles: [{ uploadId: "missing" } as never] })).success
+    ).toBe(false);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "create_post_once",
+      expect.objectContaining({ p_lookup_only: true })
+    );
+  });
+  it("stops a switched account before the write", async () => {
+    expect((await createPost({ ...input, expectedOwner: "other" })).success).toBe(false);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});

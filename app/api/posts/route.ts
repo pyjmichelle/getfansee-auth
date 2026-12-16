@@ -3,18 +3,30 @@ import { NextRequest } from "next/server";
 import { mediaError, requireMediaViewer, PRIVATE_MEDIA_HEADERS } from "@/lib/media-server";
 import { createPost } from "@/lib/posts";
 
+import { UUID_RE } from "@/lib/media-contract";
 import { parsePostPayload } from "@/lib/post-payload";
 
 export async function POST(request: NextRequest) {
   try {
     // 路由层显式鉴权，避免仅依赖下层隐式校验
-    await requireMediaViewer(request, true);
+    const viewer = await requireMediaViewer(request, true);
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== viewer.user.id)
+      return privateMediaJson(
+        { success: false, error: "Account changed. Reload before posting." },
+        { status: 409 }
+      );
+    const requestId = request.headers.get("Idempotency-Key");
+    if (requestId !== null && !UUID_RE.test(requestId))
+      return privateMediaJson({ success: false, error: "Invalid submission key" }, { status: 400 });
 
     const body = parsePostPayload(await request.json());
     const { title, content, mediaFiles, visibility, priceCents, previewEnabled, watermarkEnabled } =
       body;
 
     const result = await createPost({
+      requestId: requestId ?? undefined,
+      expectedOwner: viewer.user.id,
       title,
       content,
       mediaFiles,
@@ -30,6 +42,11 @@ export async function POST(request: NextRequest) {
         { headers: PRIVATE_MEDIA_HEADERS }
       );
     } else {
+      if (result.details?.code === "GF409")
+        return privateMediaJson(
+          { success: false, error: "Submission conflict. Check your content library." },
+          { status: 409 }
+        );
       console.error("[api/posts] createPost failed:", result.error);
       if (result.details) {
         console.error("[api/posts] Error details:", JSON.stringify(result.details, null, 2));
