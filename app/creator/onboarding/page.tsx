@@ -206,9 +206,11 @@ export default function CreatorOnboardingPage() {
     <PageShell user={currentUser} notificationCount={0} maxWidth="3xl" hideBottomNav>
       <div className="py-6" data-testid="onboarding-ready">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-text-primary mb-2">Become a Creator</h1>
+          <h1 className="text-3xl font-bold text-text-primary mb-2">Creator access</h1>
           <p className="text-text-tertiary">
-            Set up your profile and verify your identity. Creator access requires separate approval.
+            {profile.role === "creator"
+              ? "Manage your profile and check your identity verification status."
+              : "New Creator approvals are currently unavailable. Updating your profile or verifying your identity will not grant Creator access."}
           </p>
         </div>
 
@@ -312,7 +314,7 @@ export default function CreatorOnboardingPage() {
                   variant="gradient"
                   className="flex-1 rounded-xl :scale-95 focus-visible:ring-2 focus-visible:ring-[var(--wine)] disabled:opacity-50 disabled:shadow-none"
                 >
-                  {isSaving ? "Saving…" : "Next"}
+                  {isSaving ? "Saving…" : "Save profile and view identity status"}
                 </Button>
               </div>
             </form>

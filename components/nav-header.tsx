@@ -371,9 +371,7 @@ export function NavHeader({
               onMouseEnter={() => warmRoute("/search")}
             >
               <Search className="size-[14px] shrink-0" aria-hidden="true" />
-              <span className={theme === "neutral" ? "min-w-0 truncate text-left" : undefined}>
-                Search creators, tags...
-              </span>
+              <span className="min-w-0 truncate text-left">Search creators, tags...</span>
             </button>
           )}
         </div>
@@ -401,7 +399,7 @@ export function NavHeader({
 
           {/* Become Creator CTA */}
           {showBecomeCreator && (
-            <Button asChild variant="violet" size="sm" className="hidden md:flex gap-1.5">
+            <Button asChild variant="violet" size="sm" className="hidden min-h-11 md:flex gap-1.5">
               <Link
                 href="/creator/upgrade"
                 onMouseEnter={() => warmRoute("/creator/upgrade")}

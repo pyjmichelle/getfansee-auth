@@ -272,6 +272,7 @@ describe("onboarding profile read recovery", () => {
       renderPage();
       const restored = renderToStaticMarkup(await settlePage());
       expect(restored).toContain('data-testid="onboarding-ready"');
+      expect(restored).toContain("New Creator approvals are currently unavailable");
       expect(restored).toContain("<form");
       expect(restored).toContain("Current owner");
       expect(h.fetch).toHaveBeenCalledTimes(3);

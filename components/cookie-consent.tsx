@@ -12,6 +12,7 @@ const AGE_VERIFIED_KEY = "getfansee_age_verified";
 export function AnalyticsPreferences() {
   const consent = useCookieConsent();
   const accepted = consent === "accepted";
+  const unavailable = consent === "unavailable";
   return (
     <div className="mt-4 space-y-3">
       <p role="status">
@@ -25,9 +26,13 @@ export function AnalyticsPreferences() {
         type="button"
         size="lg"
         variant="secondary"
-        onClick={() => saveCookieConsent(accepted ? "declined" : "accepted")}
+        onClick={() => saveCookieConsent(accepted || unavailable ? "declined" : "accepted")}
       >
-        {accepted ? "Withdraw consent" : "Allow analytics"}
+        {unavailable
+          ? "Retry keeping analytics off"
+          : accepted
+            ? "Withdraw consent"
+            : "Allow analytics"}
       </Button>
     </div>
   );

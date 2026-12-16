@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 const source = process.cwd();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cases = [
+  ["withdraw-retry", 390, 900],
   ["first-visit-390", 390, 900],
   ["first-visit-desktop", 1440, 900],
   ["short-viewport-scroll", 320, 300],
@@ -153,6 +154,35 @@ try {
       await page.addScriptTag({ content: script });
     }
     try {
+      if (name === "withdraw-retry") {
+        await page.goto("http://cookie.fixture/auth#preferences");
+        await page.evaluate((key) => {
+          localStorage.setItem(key, "accepted");
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k === key) {
+              Storage.prototype.setItem = original;
+              throw new Error("blocked");
+            }
+            return original.call(this, k, v);
+          };
+        }, key);
+        await page.addStyleTag({ content: css });
+        await page.addScriptTag({ content: script });
+        await page.getByRole("button", { name: "Withdraw consent" }).focus({ timeout: 5000 });
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("status")).toContainText("Analytics are off in this tab");
+        await expect(
+          page.getByRole("button", { name: "Retry keeping analytics off" })
+        ).toBeFocused();
+        await page.screenshot({ path: path.join(evidence, name + "-error.png") });
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("status")).toHaveText("Optional analytics off.");
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), "declined");
+        assert.deepEqual(errors, []);
+        report.cases.push({ name, width, height, status: "PASS" });
+        continue;
+      }
       await mount();
       const banner = page.getByRole("dialog", { name: "Cookie consent", exact: true });
       await expect(
