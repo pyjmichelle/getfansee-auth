@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createTestDatabase, nativeSql } from "./sql-runtime.mjs";
 import { buildEmptySchemaBootstrap } from "../../scripts/ops/build-empty-schema-bootstrap.mjs";
 
@@ -227,13 +227,58 @@ assert.equal(
 await db.exec("RESET ROLE");
 // Preserve every baseline assertion above, then exercise the timestamped patches
 // against the actual application schema, including its profile/post triggers.
-for (const migration of [
+const upgrades = [
   "20261123021538_harden_public_referral_projection.sql",
   "20261126160114_private_media_gateway.sql",
   "20261203082544_report_resolution_atomic.sql",
-]) {
+  "20261205081500_kyc_private_records_and_founding_guard.sql",
+  "20261206144916_kyc_identity_fact_transaction.sql",
+  "20261207130056_kyc_session_lifecycle.sql",
+];
+assert.deepEqual(
+  readdirSync("migrations")
+    .filter((name) => /^[0-9]{14}_.*\.sql$/.test(name))
+    .sort(),
+  upgrades
+);
+for (const migration of upgrades) {
   await db.exec(readFileSync(`migrations/${migration}`, "utf8"));
 }
+// Verify owner and Fan projections after a real upgrade with pre-existing accounts.
+await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',false)`);
+await assert.rejects(db.exec(`UPDATE profiles SET role='creator' WHERE id='${fan}'`));
+await db.exec("RESET ROLE; SET ROLE service_role");
+assert.equal((await db.query(`SELECT role FROM profiles WHERE id='${fan}'`)).rows[0].role, "fan");
+const receipt = (
+  await db.query(
+    `SELECT commit_media_post('${creator}',NULL,'{"content":"review","visibility":"free"}',ARRAY[]::uuid[]) AS id`
+  )
+).rows[0].id;
+async function checkAudience(status) {
+  await db.exec(
+    `RESET ROLE; SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${creator}',false)`
+  );
+  const query = `SELECT review_status FROM posts WHERE id='${receipt}'`;
+  assert.deepEqual((await db.query(query)).rows, [{ review_status: status }]);
+  await assert.rejects(db.exec(`UPDATE posts SET review_status='approved' WHERE id='${receipt}'`));
+  await assert.rejects(db.query(`SELECT rejection_reason FROM posts WHERE id='${receipt}'`));
+  await db.exec(`SELECT set_config('request.jwt.claim.sub','${fan}',false)`);
+  assert.deepEqual(
+    (await db.query(query)).rows,
+    status === "approved" ? [{ review_status: status }] : []
+  );
+  await db.exec("RESET ROLE; SET ROLE service_role");
+}
+await checkAudience("pending");
+for (const status of ["rejected", "approved"]) {
+  await db.exec(`UPDATE posts SET review_status='${status}' WHERE id='${receipt}'`);
+  await checkAudience(status);
+}
+await db.exec(
+  `SELECT commit_media_post('${creator}','${receipt}','{"content":"revised"}',ARRAY[]::uuid[])`
+);
+await checkAudience("pending");
+await db.exec("RESET ROLE");
 const moderatedPost = "a1111111-1111-4111-8111-111111111111";
 const deleteReport = "b1111111-1111-4111-8111-111111111111";
 const banReport = "c1111111-1111-4111-8111-111111111111";
@@ -302,5 +347,5 @@ await assert.rejects(
 await db.exec("RESET ROLE");
 await db.close();
 console.log(
-  `PASS full-schema bootstrap: all 69 baseline migrations/assertions plus public projection, media and report patches; atomic moderation and private audit ACL. Engine=${nativeSql ? "PostgreSQL" : "PGlite"}.`
+  `PASS full-schema bootstrap: all 69 baseline migrations/assertions plus all timestamped upgrades, role and review visibility; atomic moderation and private audit ACL. Engine=${nativeSql ? "PostgreSQL" : "PGlite"}.`
 );
