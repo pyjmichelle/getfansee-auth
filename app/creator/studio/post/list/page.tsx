@@ -77,6 +77,13 @@ export default function CreatorPostListPage() {
   type LoadBatch = (all: boolean) => Promise<Post[] | null>;
   const [pager, setPager] = useState<{ load: LoadBatch } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [focusPost, setFocusPost] = useState<string | null>(null);
+  const revealedPost = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focusPost) return;
+    revealedPost.current?.focus();
+    setFocusPost(null);
+  }, [focusPost]);
   const [visible, setVisible] = useState(LIBRARY_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
@@ -407,6 +414,9 @@ export default function CreatorPostListPage() {
                     <article
                       key={post.id}
                       className="cl-item"
+                      tabIndex={-1}
+                      ref={focusPost === post.id ? revealedPost : undefined}
+                      aria-label={post.title || "Post"}
                       data-testid="creator-post-list-item"
                       data-post-id={post.id}
                     >
@@ -479,9 +489,20 @@ export default function CreatorPostListPage() {
                     variant="outline"
                     className="mt-4 w-full"
                     disabled={loadingMore}
-                    onClick={async () => {
-                      if (filteredPosts.length <= visible && pager && !(await pager.load(false)))
-                        return;
+                    onClick={async (event) => {
+                      const trigger = event.currentTarget;
+                      const keyboard = event.detail === 0;
+                      const firstHidden = filteredPosts[visible];
+                      const added = !firstHidden && pager ? await pager.load(false) : [];
+                      if (!added) return;
+                      const firstNew = firstHidden ?? added.find(matches);
+                      if (
+                        keyboard &&
+                        firstNew &&
+                        (document.activeElement === trigger ||
+                          document.activeElement === document.body)
+                      )
+                        setFocusPost(firstNew.id);
                       setVisible((n) => n + LIBRARY_PAGE_SIZE);
                     }}
                   >

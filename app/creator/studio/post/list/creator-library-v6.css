@@ -334,6 +334,7 @@
   min-width: 0;
   max-width: 100%;
 }
+.creator-library-v6 .cl-item:focus-visible,
 .creator-library-v6 .cl-review select:focus-visible {
   outline: 2px solid white;
   outline-offset: 3px;

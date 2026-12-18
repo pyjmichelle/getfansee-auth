@@ -312,8 +312,15 @@ const cases = [
       const rows = page.getByTestId("creator-post-list-item");
       await expect(rows).toHaveCount(24);
       assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 1);
-      await page.getByRole("button", { name: "Show more posts" }).click();
+      await page.getByRole("button", { name: "Show more posts" }).focus();
+      await page.keyboard.press("Enter");
       await expect(rows).toHaveCount(25);
+      await expect(item(page, "last")).toBeFocused();
+      await expect(item(page, "last")).toHaveCSS("outline-style", "solid");
+      await page.keyboard.press("Tab");
+      await expect(
+        item(page, "last").getByRole("link", { name: "Edit Final portrait" })
+      ).toBeFocused();
       const control = page.getByRole("combobox", { name: "Review status" });
       await control.selectOption("approved");
       await expect(rows).toHaveCount(1);
