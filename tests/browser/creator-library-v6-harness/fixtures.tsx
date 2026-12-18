@@ -98,6 +98,12 @@ export function installTransport() {
     const path = input instanceof Request ? input.url : String(input);
     const method = init?.method || (input instanceof Request ? input.method : "GET");
     const owner = fixture.owner;
+    if (fixture.editor && path === "/api/tags?category=content" && method === "GET") {
+      return Response.json({
+        success: true,
+        tags: [{ id: secondId, name: "Travel", slug: "travel", category: "content" }],
+      });
+    }
     fixture.requests.push({ path, method, owner });
     if (
       fixture.draftMode &&
@@ -269,13 +275,6 @@ export function installTransport() {
   };
 }
 
-export function TagSelector({ onChange }: { onChange: (values: string[]) => void }) {
-  return (
-    <button type="button" onClick={() => onChange([secondId])}>
-      Add fixture tag
-    </button>
-  );
-}
 export function MultiMediaUpload({
   onUploadComplete,
 }: {

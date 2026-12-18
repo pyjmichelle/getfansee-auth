@@ -52,7 +52,7 @@ export function usePrivateDraft(
         const response = await fetch(endpoint, {
           cache: "no-store",
           headers: { "X-Expected-User-Id": owner },
-          signal,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         });
         if (!response.ok) throw Error();
         const draft = parseCreatorDraft((await response.json()).draft);
@@ -102,7 +102,7 @@ export function usePrivateDraft(
           watermarkEnabled: form.watermark_enabled,
           tagIds,
         }),
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       });
       if (signal.aborted) return;
       if (response.status === 409) {
@@ -128,4 +128,46 @@ export function usePrivateDraft(
   }
 
   return { loading, unavailable, saving, notice, snapshot, save };
+}
+
+export function useUnsavedPostGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    function onUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function onLink(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.target === "_blank" ||
+        link.hasAttribute("download")
+      )
+        return;
+      if (
+        !window.confirm(
+          "Leave this editor? Unsaved changes will be lost. Your saved text draft will stay in the library."
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("beforeunload", onUnload);
+    document.addEventListener("click", onLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      document.removeEventListener("click", onLink, true);
+    };
+  }, [dirty]);
 }

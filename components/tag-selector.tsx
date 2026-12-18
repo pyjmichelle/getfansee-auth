@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { X, Plus } from "@/lib/icons";
+import { X } from "@/lib/icons";
 
 interface Tag {
   id: string;
@@ -23,8 +23,8 @@ interface TagSelectorProps {
 export function TagSelector({ category, selectedTags, onChange, maxTags = 5 }: TagSelectorProps) {
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [customInput, setCustomInput] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const loadTags = async () => {
@@ -32,11 +32,11 @@ export function TagSelector({ category, selectedTags, onChange, maxTags = 5 }: T
         const response = await fetch(`/api/tags?category=${category}`);
         const data = await response.json();
 
-        if (data.success) {
-          setAvailableTags(data.tags || []);
-        }
-      } catch (err) {
-        console.error("[TagSelector] Load tags error:", err);
+        if (response.ok && data.success && Array.isArray(data.tags)) {
+          setAvailableTags(data.tags);
+        } else setFailed(true);
+      } catch {
+        setFailed(true);
       } finally {
         setIsLoading(false);
       }
@@ -61,14 +61,12 @@ export function TagSelector({ category, selectedTags, onChange, maxTags = 5 }: T
     return availableTags.find((tag) => tag.id === tagId)?.name || tagId;
   };
 
-  const addCustomTag = () => {
-    const trimmed = customInput.trim().toLowerCase().replace(/\s+/g, "-");
-    if (!trimmed || selectedTags.length >= maxTags) return;
-    if (selectedTags.includes(trimmed)) return;
-    onChange([...selectedTags, trimmed]);
-    setCustomInput("");
-    inputRef.current?.focus();
-  };
+  const query = search.trim().toLowerCase();
+  const matches = availableTags.filter(
+    (tag) =>
+      !selectedTags.includes(tag.id) &&
+      [tag.name, tag.slug].some((value) => value?.toLowerCase().includes(query))
+  );
 
   if (isLoading) {
     return <p className="text-small text-text-tertiary">Loading tags...</p>;
@@ -101,66 +99,56 @@ export function TagSelector({ category, selectedTags, onChange, maxTags = 5 }: T
         </div>
       )}
 
-      {/* Available Tags */}
-      <div className="flex flex-wrap gap-2">
-        {availableTags
-          .filter((tag) => !selectedTags.includes(tag.id))
-          .map((tag) => (
-            <Button
-              key={tag.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => toggleTag(tag.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  if (selectedTags.length < maxTags) {
-                    toggleTag(tag.id);
-                  }
+      {failed ? (
+        <p role="status">Tags could not be loaded. Existing selections are preserved.</p>
+      ) : (
+        selectedTags.length < maxTags && (
+          <>
+            <Input
+              type="search"
+              placeholder="Search available tags"
+              aria-label="Search available tags"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (matches.length === 1 && query) {
+                  toggleTag(matches[0].id);
+                  setSearch("");
                 }
               }}
-              disabled={selectedTags.length >= maxTags}
-              className="h-8 min-h-[32px] cursor-pointer hover:bg-brand-primary/10 hover:text-wine-text hover:border-brand-primary/30 active:scale-[0.98] transition-all focus-visible:ring-2 focus-visible:ring-brand-primary disabled:opacity-50 disabled:cursor-not-allowed"
-              aria-label={`Add tag ${tag.name}`}
-              aria-disabled={selectedTags.length >= maxTags}
-            >
-              {tag.name}
-            </Button>
-          ))}
-      </div>
-
-      {/* Custom tag input */}
-      {selectedTags.length < maxTags && (
-        <div className="flex items-center gap-2">
-          <Input
-            ref={inputRef}
-            type="text"
-            value={customInput}
-            onChange={(e) => setCustomInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addCustomTag();
-              }
-            }}
-            placeholder="Add custom tag..."
-            className="h-8 text-small flex-1"
-            maxLength={30}
-          />
+            />
+            {!matches.length && <p role="status">No matching tags available.</p>}
+          </>
+        )
+      )}
+      {/* Available Tags */}
+      <div className="flex flex-wrap gap-2">
+        {matches.map((tag) => (
           <Button
+            key={tag.id}
             type="button"
             variant="outline"
             size="sm"
-            onClick={addCustomTag}
-            disabled={!customInput.trim()}
-            className="h-8 px-2 shrink-0"
-            aria-label="Add custom tag"
+            onClick={() => toggleTag(tag.id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                if (selectedTags.length < maxTags) {
+                  toggleTag(tag.id);
+                }
+              }
+            }}
+            disabled={selectedTags.length >= maxTags}
+            className="h-8 min-h-[32px] cursor-pointer hover:bg-brand-primary/10 hover:text-wine-text hover:border-brand-primary/30 active:scale-[0.98] transition-all focus-visible:ring-2 focus-visible:ring-brand-primary disabled:opacity-50 disabled:cursor-not-allowed"
+            aria-label={`Add tag ${tag.name}`}
+            aria-disabled={selectedTags.length >= maxTags}
           >
-            <Plus className="w-3.5 h-3.5" />
+            {tag.name}
           </Button>
-        </div>
-      )}
+        ))}
+      </div>
 
       {selectedTags.length >= maxTags && (
         <p className="text-tiny text-text-tertiary">Maximum {maxTags} tags selected</p>

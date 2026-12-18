@@ -42,7 +42,7 @@ import {
   Loader2,
 } from "@/lib/icons";
 import Link from "next/link";
-import { usePrivateDraft } from "./use-private-draft";
+import { usePrivateDraft, useUnsavedPostGuard } from "./use-private-draft";
 import { submissionAttempt } from "./submission";
 import { createPostRequest } from "./create-post-request";
 
@@ -89,6 +89,14 @@ function PostEditor() {
     setSelectedTags
   );
   const saved = draft.snapshot === JSON.stringify([formData, selectedTags]);
+  const initialSnapshot = useRef(JSON.stringify([formData, selectedTags]));
+  useUnsavedPostGuard(
+    Boolean(
+      mediaFiles.length ||
+      isMediaUploading ||
+      (draft.snapshot || initialSnapshot.current) !== JSON.stringify([formData, selectedTags])
+    )
+  );
   const busy = isSaving || isMediaUploading || draft.saving;
 
   useEffect(() => {
@@ -534,12 +542,14 @@ function PostEditor() {
                     <Hash size={18} className="text-wine-text" />
                     Tags
                   </label>
-                  <TagSelector
-                    category="content"
-                    selectedTags={selectedTags}
-                    onChange={setSelectedTags}
-                    maxTags={5}
-                  />
+                  <fieldset disabled={busy}>
+                    <TagSelector
+                      category="content"
+                      selectedTags={selectedTags}
+                      onChange={setSelectedTags}
+                      maxTags={5}
+                    />
+                  </fieldset>
                   <p className="text-small text-text-tertiary flex items-center gap-2 mt-3">
                     <Info size={14} />
                     {selectedTags.length}/5 tags • Add tags to help users discover your content
@@ -636,10 +646,11 @@ function PostEditor() {
                     </p>
 
                     {/* Price Suggestions */}
-                    <div className="flex gap-2 mt-3">
+                    <div className="flex flex-wrap gap-2 mt-3">
                       {["2.99", "4.99", "9.99", "19.99"].map((suggested) => (
                         <button
                           key={suggested}
+                          disabled={busy}
                           type="button"
                           onClick={() => setFormData({ ...formData, price: suggested })}
                           className="flex-1 px-3 py-2 bg-surface-base border border-border-base rounded-lg text-small font-semibold hover:bg-[var(--wine)]/10 hover:border-[var(--border-wine)]/30 transition-all"

@@ -18,7 +18,6 @@ const requireDeps = createRequire(path.join(deps, "package.json"));
 const { build } = requireDeps(path.join(deps, "node_modules/.pnpm/node_modules/esbuild"));
 await mkdir(evidence, { recursive: true });
 const fixtureImports = new Set([
-  "@/components/tag-selector",
   "@/components/multi-media-upload",
   "@/contexts/auth-context",
   "next/navigation",
@@ -92,6 +91,7 @@ assert(
 await writeFile(path.join(evidence, "creator-library.js"), browserScript);
 const productSources = [
   "app/creator/new-post/page.tsx",
+  "components/tag-selector.tsx",
   "app/creator/studio/post/success/PublishSuccessPageClient.tsx",
   "app/creator/studio/post/list/page.tsx",
 ];
@@ -348,7 +348,13 @@ const cases = [
       const save = page.getByRole("button", { name: "Save text draft" });
       await expect(save).toBeDisabled();
       await text.fill("First private copy");
-      await page.getByText("Add fixture tag").click();
+      const search = page.getByRole("searchbox", { name: "Search available tags" });
+      await search.fill("unknown");
+      await search.press("Enter");
+      await expect(page.getByText("No matching tags available.")).toBeVisible();
+      await search.fill("travel");
+      await search.press("Enter");
+      await expect(page.getByRole("button", { name: "Remove tag Travel" })).toBeVisible();
       await save.click();
       await expect(page.getByText("Text draft saved.", { exact: true })).toBeVisible();
       await text.fill("Revised private copy");
@@ -374,6 +380,12 @@ const cases = [
       await text.fill("Keep my edits");
       await page.getByRole("button", { name: "Save text draft" }).click();
       await expect(page.getByText(/already exists/)).toBeVisible();
+      const confirmation = page.waitForEvent("dialog").then(async (dialog) => {
+        assert.equal(dialog.type(), "confirm");
+        await dialog.dismiss();
+      });
+      await page.getByRole("link", { name: "Back to Studio", exact: true }).first().click();
+      await confirmation;
       await expect(text).toHaveValue("Keep my edits");
     },
   ],
@@ -431,7 +443,7 @@ const cases = [
     async (page) => {
       const text = page.getByTestId("post-content");
       await text.fill("A private draft");
-      await page.getByText("Add fixture tag").click();
+      await page.getByRole("button", { name: "Add tag Travel" }).click();
       await page.getByText("Add fixture media").click();
       await expect(page.getByText(/1 file\(s\) uploaded/)).toBeVisible();
       await expect(page.getByText(/1\/5 tags/)).toBeVisible();

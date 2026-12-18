@@ -44,6 +44,8 @@ allowed=(
   "app/api/webhooks/stripe/route.ts"
   # subscriptions: cancel/list subscriptions, needs admin bypass for RLS
   "app/api/subscriptions/route.ts"
+  # Private draft RPC only: requireMediaViewer(creator), expected user header, owner from session.
+  "app/api/creator/draft/route.ts"
   # creator application: insert into creator_applications (or profiles metadata fallback)
   "app/api/creator/apply/route.ts"
   # creator: creator profile creation (auth-gated, 401 if not signed in)
