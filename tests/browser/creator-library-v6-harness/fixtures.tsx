@@ -201,6 +201,7 @@ export function installTransport() {
             },
           ];
     if (fixture.paged) {
+      if (listStatus !== 200) return Response.json({ success: false }, { status: listStatus });
       const slice = secondPage
         ? [
             {

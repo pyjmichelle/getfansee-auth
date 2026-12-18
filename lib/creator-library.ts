@@ -12,7 +12,11 @@ export function readLibraryCursor(value: string): LibraryCursor | null {
     !id ||
     !UUID_RE.test(id) ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(created) ||
-    !Number.isFinite(Date.parse(created))
+    created.startsWith("0000-") ||
+    Number(created.slice(11, 13)) > 23 ||
+    !Number.isFinite(Date.parse(created)) ||
+    new Date(created.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) !==
+      created.slice(0, 10)
   )
     return null;
   return { created, id };

@@ -74,6 +74,8 @@ export default function CreatorPostListPage() {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [review, setReview] = useState("all");
+  type LoadBatch = (all: boolean) => Promise<Post[] | null>;
+  const [pager, setPager] = useState<{ load: LoadBatch } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [visible, setVisible] = useState(LIBRARY_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState("");
@@ -93,6 +95,7 @@ export default function CreatorPostListPage() {
     const generation = ++requests.generation;
     setPosts([]);
     setLoadingMore(false);
+    setPager(null);
     setVisible(LIBRARY_PAGE_SIZE);
     setDataOwner(viewerId);
     setLoadError(null);
@@ -112,21 +115,41 @@ export default function CreatorPostListPage() {
         role: "creator",
         avatar: auth.profile.avatar_url || undefined,
       });
-      void (async () => {
+      const pages = loadLibrary(viewerId, controller.signal);
+      const stale = () => controller.signal.aborted || generation !== requests.generation;
+      let busy = false;
+      const load: LoadBatch = async (all) => {
+        if (stale() || busy) return null;
+        busy = true;
+        setLoadingMore(true);
         try {
-          for await (const batch of loadLibrary(viewerId, controller.signal)) {
-            if (controller.signal.aborted || generation !== requests.generation) return;
-            setPosts((previous) => previous.concat(batch.posts));
-            setLoadingMore(batch.more);
+          const added: Post[] = [];
+          let more = false;
+          do {
+            const batch = await pages.next();
+            if (stale() || batch.done) return null;
+            added.push(...batch.value.posts);
+            more = batch.value.more;
+          } while (more && all);
+          setPosts((previous) => previous.concat(added));
+          setPager(more ? { load } : null);
+          return added;
+        } catch {
+          if (!stale()) {
+            setPager(null);
+            setPosts([]);
+            setLoadError("Content library temporarily unavailable. Please try again.");
+          }
+          return null;
+        } finally {
+          busy = false;
+          if (!stale()) {
+            setLoadingMore(false);
             setIsLoading(false);
           }
-        } catch {
-          if (!controller.signal.aborted && generation === requests.generation)
-            setLoadError("Content library temporarily unavailable. Please try again.");
-        } finally {
-          if (!controller.signal.aborted && generation === requests.generation) setIsLoading(false);
         }
-      })();
+      };
+      void load(false);
     }
     return () => {
       controller.abort();
@@ -146,7 +169,12 @@ export default function CreatorPostListPage() {
   ]);
 
   const loadingLibrary = isLoading || dataOwner !== viewerId;
-  const filteredPosts = posts.filter((post) => {
+  const filtering = !!searchQuery.trim() || filterStatus !== "all" || review !== "all";
+  useEffect(() => {
+    if (filtering && pager && !loadingMore && !loadingLibrary && creatorAllowed)
+      void pager.load(true);
+  }, [filtering, pager, loadingMore, loadingLibrary, creatorAllowed]);
+  const matches = (post: Post) => {
     const query = searchQuery.trim().toLowerCase();
     return (
       (!query ||
@@ -155,7 +183,8 @@ export default function CreatorPostListPage() {
       (filterStatus === "all" || post.visibility === filterStatus) &&
       (review === "all" || reviewStatus(post.review_status) === review)
     );
-  });
+  };
+  const filteredPosts = posts.filter(matches);
   const handleDelete = async () => {
     if (!selectedPostId || isDeleting || requests.deleteController) return;
     const postId = selectedPostId;
@@ -182,14 +211,19 @@ export default function CreatorPostListPage() {
       if (!controller.signal.aborted && generation === requests.generation) setIsDeleting(false);
     }
   };
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    const generation = requests.generation;
+    const extra = pager ? await pager.load(true) : [];
+    if (!extra || generation !== requests.generation) return;
+    const exportRows = filteredPosts.concat(extra.filter(matches));
+    if (!exportRows.length) return;
     const csvCell = (value: string) => {
       const safe = /^[\s]*[=+\-@]|^[\t\r]/.test(value) ? `'${value}` : value;
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const rows = [
       ["Title", "Access", "Price (USD)", "Likes", "Created (UTC)", "Review status"],
-      ...filteredPosts.map((post) => [
+      ...exportRows.map((post) => [
         post.title || post.content?.slice(0, 50) || "Untitled post",
         post.visibility || "Unknown",
         post.visibility === "ppv" ? priceLabel(post) : "",
@@ -237,7 +271,13 @@ export default function CreatorPostListPage() {
                 <Button
                   variant="outline"
                   onClick={handleExportCsv}
-                  disabled={loadingLibrary || loadingMore || !!loadError || !filteredPosts.length}
+                  disabled={
+                    loadingLibrary ||
+                    loadingMore ||
+                    !!loadError ||
+                    isDeleting ||
+                    !filteredPosts.length
+                  }
                 >
                   <Download size={17} />
                   Export
@@ -299,7 +339,9 @@ export default function CreatorPostListPage() {
                 >
                   {label}
                   {value === "all" && (
-                    <span>{loadingLibrary || loadError ? "—" : posts.length}</span>
+                    <span>
+                      {loadingLibrary || loadError ? "—" : posts.length + (pager ? "+" : "")}
+                    </span>
                   )}
                 </button>
               ))}
@@ -358,7 +400,7 @@ export default function CreatorPostListPage() {
                   {searchQuery.trim() || filterStatus !== "all" || review !== "all"
                     ? " matching your filters"
                     : " in your library"}
-                  {loadingMore && " · Loading more posts…"}
+                  {loadingMore ? " · Loading more posts…" : pager ? " · More available" : null}
                 </p>
                 <div className={`cl-items cl-${viewMode}`} data-testid="creator-post-list">
                   {filteredPosts.slice(0, visible).map((post) => (
@@ -432,16 +474,21 @@ export default function CreatorPostListPage() {
                     </article>
                   ))}
                 </div>
-                {filteredPosts.length > visible && (
+                {(filteredPosts.length > visible || pager) && (
                   <Button
                     variant="outline"
                     className="mt-4 w-full"
-                    onClick={() => setVisible((n) => n + LIBRARY_PAGE_SIZE)}
+                    disabled={loadingMore}
+                    onClick={async () => {
+                      if (filteredPosts.length <= visible && pager && !(await pager.load(false)))
+                        return;
+                      setVisible((n) => n + LIBRARY_PAGE_SIZE);
+                    }}
                   >
                     Show more posts
                   </Button>
                 )}
-                {!loadingMore && filteredPosts.length === 0 && (
+                {!pager && !loadingMore && filteredPosts.length === 0 && (
                   <div className="cl-empty">
                     <FileText size={32} aria-hidden="true" />
                     <h2>No content found</h2>

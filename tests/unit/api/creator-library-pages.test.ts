@@ -27,6 +27,12 @@ it("uses a one-row lookahead and preserves sub-millisecond precision", async () 
   expect(list).toHaveBeenLastCalledWith("creator", undefined, { cursor: { created, id } });
   expect(await last.json()).toMatchObject({ nextCursor: null, posts: [post] });
 });
+it("accepts leap day while rejecting impossible dates", () => {
+  expect(readLibraryCursor("2024-02-29T00:00:00Z|" + id)).not.toBeNull();
+  expect(readLibraryCursor("2026-02-29T00:00:00Z|" + id)).toBeNull();
+  expect(readLibraryCursor("2026-02-31T00:00:00Z|" + id)).toBeNull();
+  expect(readLibraryCursor("2026-01-01T24:00:00Z|" + id)).toBeNull();
+});
 it.each([
   "",
   created + "|bad",

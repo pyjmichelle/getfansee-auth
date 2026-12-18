@@ -465,6 +465,19 @@ describe("country-independent public creator eligibility", () => {
     }
   );
 
+  it.each(["missing", "blocked"])(
+    "fails a later private page if eligibility is %s",
+    async (condition) => {
+      state.user = { id: "creator", email: "creator@example.com" };
+      state.creatorMissing = condition === "missing";
+      state.blocked = condition === "blocked";
+      await expect(
+        listCreatorPosts("creator", "JP", {
+          cursor: { created: "2026-01-01T01:00:00Z", id: "11111111-1111-4111-8111-111111111111" },
+        })
+      ).rejects.toMatchObject({ status: 403, code: "LIBRARY_UNAVAILABLE" });
+    }
+  );
   it("requires public eligibility for owner listings as before with a known country", async () => {
     state.user = { id: "creator", email: "creator@example.com" };
     state.creatorMissing = true;

@@ -266,11 +266,52 @@ async function captureDeleteState(page, state) {
 }
 const cases = [
   [
+    "review-retry",
+    { paged: true },
+    async (page) => {
+      const rows = page.getByTestId("creator-post-list-item");
+      const download = page.getByRole("button", { name: "Export", exact: true });
+      await expect(rows).toHaveCount(24);
+      await page.evaluate(() => (window.libraryFixture.listStatus = 403));
+      await download.click();
+      await expect(
+        page.getByRole("alert", { name: "Content library temporarily unavailable" })
+      ).toBeVisible();
+      await expect(download).toBeDisabled();
+      await expect(rows).toHaveCount(0);
+      assert.equal(await page.evaluate(() => window.libraryFixture.exports.length), 0);
+      await page.evaluate(() => (window.libraryFixture.listStatus = 200));
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(rows).toHaveCount(24);
+      await download.click();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.exports.length)).toBe(1);
+      const text = await page.evaluate(() => window.libraryFixture.exports[0]);
+      assert.equal(text.split("\n").length, 26);
+      assert(text.includes("Final portrait") && text.includes("Page one 0"));
+      await page.getByRole("combobox", { name: "Review status" }).selectOption("approved");
+      await expect(rows).toHaveCount(1);
+    },
+  ],
+  [
+    "review-search",
+    { paged: true },
+    async (page) => {
+      const rows = page.getByTestId("creator-post-list-item");
+      await expect(rows).toHaveCount(24);
+      await page.getByRole("searchbox", { name: "Search your content" }).fill("Final portrait");
+      await expect(item(page, "last")).toBeVisible();
+      await expect(rows).toHaveCount(1);
+      assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 2);
+    },
+  ],
+
+  [
     "review-pages",
     { paged: true },
     async (page) => {
       const rows = page.getByTestId("creator-post-list-item");
       await expect(rows).toHaveCount(24);
+      assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 1);
       await page.getByRole("button", { name: "Show more posts" }).click();
       await expect(rows).toHaveCount(25);
       const control = page.getByRole("combobox", { name: "Review status" });

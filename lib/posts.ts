@@ -277,8 +277,13 @@ export async function listCreatorPosts(
     // Eligibility is required even when no visitor country is available.
     const creators = await getEligibleCreatorProfiles([creatorId]);
     const creator = creators.get(creatorId);
-    if (!creator) return [];
-    if (visitorCountry && isCountryBlocked(creator.blocked_countries, visitorCountry)) return [];
+    if (
+      !creator ||
+      (visitorCountry && isCountryBlocked(creator.blocked_countries, visitorCountry))
+    ) {
+      if (page) throw new HttpError(403, "LIBRARY_UNAVAILABLE", "Creator library unavailable");
+      return [];
+    }
 
     // 查询 posts（过滤已删除的，不再需要 JOIN profiles，因为我们已经单独查询了）
     let postsQuery = supabase
