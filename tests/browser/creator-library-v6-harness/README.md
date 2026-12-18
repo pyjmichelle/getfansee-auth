@@ -6,13 +6,17 @@ confirmation. Stable Auth identities, router, HTTP transport and wallet lookup
 are synthetic boundaries. There is no Supabase SDK/Auth/Storage connection and
 no real persistence acceptance; those remain **BLOCKED**.
 
-The UI uses the existing `GET /api/posts/creator` and owner-checked
-`DELETE /api/posts/[id]/delete` contracts. No publishing state is inferred from
-visibility: the API does not project `review_status`. No Archive, Bundle or
-moderation actions are invented. Price remains integer USD cents at the API and
-dollars in the UI/CSV. A known zero is retained; null/absent likes and price are
-unknown. CSV escapes formula-leading user text. The upstream null-preserving
-projection is a separate backend change, not a claim of this UI fixture.
+The library starts with `GET /api/posts/creator?paged=1` and uses the server
+cursor to request older posts. The owner-projected `review_status` drives its
+own filter alongside the existing access controls. Prices use USD cents in the
+API and dollars in the UI and CSV. A known zero is retained. Missing prices and
+likes stay unknown. CSV escapes formula-leading user text.
+
+The review-pages scenario checks that only the first page is requested before
+keyboard pagination. Review-search finds a post on the next page. Review-retry
+denies a later page, verifies no partial CSV, then checks recovery and all 25
+exported rows. Use `--case=390/review-pages`, `--case=390/review-search` or
+`--case=390/review-retry` individually.
 
 Run from the integrated checkout with generated CSS from that same build:
 
@@ -28,7 +32,8 @@ node tests/browser/creator-library-v6-harness/run.mjs
 `--compile-only` validates bundling/selection without launching a browser. Exact
 repeatable selectors, e.g. `--case=390/delete-cancel-keyboard-focus`, permit only
 specified failed cases to rerun. Empty, duplicate or unknown selectors fail.
-Default: 22 cases, nine scenarios each at 390/1440 and layout at 320/375/430/768.
+The default runs the complete scenario list at 390 and 1440 px plus layout and
+receipt scenarios at 320, 375, 430 and 768 px.
 
 Coverage: list/grid and keyboard controls; labeled search/access filters; empty
 and no results; HTTP/malformed failure and retry; unknown/zero price and likes;
@@ -40,15 +45,16 @@ response isolation; fan/guest redirects without a library API call.
 
 All browser requests are intercepted. Only the exact same-origin fixture
 document and existing local fan avatar JPEG are allowed; any unknown/external
-request is recorded, aborted and asserted absent. Fetch permits only the exact
-library GET and the single scenario's DELETE `/api/posts/paid/delete`, with no
-request body; unknown requests throw and are recorded even if caught by product
-error handling. Reports preserve source SHA, actual source/bundle/CSS hashes,
+request is recorded, aborted and asserted absent. The fixture handles owner-bound page requests, individual review reads,
+held editor submissions and the synthetic paid-post deletion. It records
+unexpected requests even if product code catches an error. Reports preserve source SHA, actual source/bundle/CSS hashes,
 per-case request/unknown/error logs and screenshots. Each run appends the newly
 bundled route CSS to the supplied build CSS. Final build/CSS validation belongs
 to the integrated source, not an older product build.
 
-Implementation checkpoint: compile-only, targeted TypeScript/ESLint, and the
+## Historical implementation checkpoints
+
+Initial compile-only, targeted TypeScript/ESLint, and the
 unchanged `creator-post-list-failure.test.ts` ten tests passed. Browser status
 **BLOCKED / zero cases executed**: initial local launch lacked the browser-path
 variable, then the existing Chromium binary hit sandbox `shutdown: Operation not

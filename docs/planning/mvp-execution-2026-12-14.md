@@ -4,6 +4,10 @@
 
 保留 Next.js、React、Supabase 与现有账号、媒体、订单和权限数据。优先重做准入与审批、发布审核回执、隐私采集控制及隔离 CI。以[原始 HTML](../design/getfansee_mockup_2026-11-05.html)、[PRD](../design/GetFanSee_PRD_v1_2026-11-05.md)和[实现契约](../design/implementation-contract.md)核对 35 屏、59 个现有页面、95 个 API 与新增路由。补充参考不能批准地区、年龄、奖励或资金政策。
 
+## 第二阶段进度
+
+第一阶段快照 `743a4cedfd629a246d4be756a0bbfce67e292439` 已推送到独立分支 [feat/mvp-phase1-743a4ce](https://github.com/pyjmichelle/getfansee-auth/tree/feat/mvp-phase1-743a4ce)。主分支未变。第二阶段从 [C11 内容库](../reports/phase2-c11-2026-12-18.md) 开始。当前可在本机验证数据库和 REST，完整 Supabase Auth、Storage 及真实角色联调仍待完成。
+
 ## 本轮可以并行启动的工作
 
 下表为预分工。开始写入前记录实际分支、独立工作树、完整基线和文件清单。共享类型、组件与 SQL 迁移按依赖串行。已有代码和历史测试的状态见审查报告。首批已完成局部集成，详见[12 月 16 日交付与独立审计](../reports/mvp-first-batch-2026-12-16.md)。第一阶段服务联调仍阻塞，阶段二的发布回执、防重和账号隔离已有本地证据。
