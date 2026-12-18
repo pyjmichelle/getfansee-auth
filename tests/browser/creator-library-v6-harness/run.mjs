@@ -394,14 +394,18 @@ const cases = [
       await expect(page.getByTestId("post-content")).toHaveCount(0);
     },
   ],
-  ["draft-switch", {editor:true,draftMode:"hold"}, async page=>{
-    await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
-    await page.evaluate(() => window.libraryFixture.switchIdentity("fan"));
-    await expect(page.getByText(/New Creator approvals are currently unavailable/)).toBeVisible();
-    await page.evaluate(() => window.libraryFixture.releases.shift()());
-    await expect(page.getByTestId("post-content")).toHaveCount(0);
-    await expect(page.getByText("Sensitive text")).toHaveCount(0);
-  }],
+  [
+    "draft-switch",
+    { editor: true, draftMode: "hold" },
+    async (page) => {
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
+      await page.evaluate(() => window.libraryFixture.switchIdentity("fan"));
+      await expect(page.getByText(/New Creator approvals are currently unavailable/)).toBeVisible();
+      await page.evaluate(() => window.libraryFixture.releases.shift()());
+      await expect(page.getByTestId("post-content")).toHaveCount(0);
+      await expect(page.getByText("Sensitive text")).toHaveCount(0);
+    },
+  ],
   [
     "draft-library",
     { draftMode: "saved" },
