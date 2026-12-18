@@ -235,6 +235,7 @@ const upgrades = [
   "20261206144916_kyc_identity_fact_transaction.sql",
   "20261207130056_kyc_session_lifecycle.sql",
   "20261214040000_creator_post_requests.sql",
+  "20261218090000_creator_post_drafts.sql",
 ];
 assert.deepEqual(
   readdirSync("migrations")
@@ -305,6 +306,52 @@ await db.exec(
 );
 await checkAudience("pending");
 await db.exec("RESET ROLE");
+// Private text drafts are never posts and do not share the post lifecycle.
+{
+  const read = `SELECT creator_post_draft('${creator}','read',NULL,NULL) AS draft`;
+  for (const role of ["anon", "authenticated"]) {
+    await db.exec(`SET ROLE ${role}`);
+    await assert.rejects(db.query(read), { code: "42501" });
+    await assert.rejects(db.query("SELECT * FROM creator_post_drafts"), { code: "42501" });
+    await db.exec("RESET ROLE");
+  }
+  await db.exec("SET ROLE service_role");
+  await assert.rejects(db.query(read.replace(creator, fan)), { code: "GF403" });
+  assert.equal((await db.query(read)).rows[0].draft, null);
+  const count = "SELECT count(*) AS n FROM posts";
+  const before = (await db.query(count)).rows[0].n;
+  const save = (version = "NULL") =>
+    `SELECT creator_post_draft('${creator}','save',${version},'{"title":"private draft","content":"","visibility":"free","priceCents":null,"previewEnabled":false,"watermarkEnabled":false,"tagIds":[]}') AS draft`;
+  const initial = (await db.query(save())).rows[0].draft;
+  assert.equal(initial.title, "private draft");
+  assert.deepEqual((await db.query(read)).rows[0].draft, initial);
+  await assert.rejects(db.query(save()), { code: "GF409" });
+  const update = save(`'${initial.version}'`);
+  await db.exec("BEGIN");
+  const next = (await db.query(update)).rows[0].draft;
+  assert.notEqual(next.version, initial.version);
+  if (nativeSql) {
+    const peer = await db.connectSibling();
+    try {
+      await peer.exec("SET ROLE service_role");
+      const stale = assert.rejects(peer.query(update), { code: "GF409" });
+      await db.exec("COMMIT");
+      await stale;
+    } finally {
+      await peer.close();
+    }
+  } else await db.exec("COMMIT");
+  await assert.rejects(db.query(update), { code: "GF409" });
+  const remove = (version) =>
+    `SELECT creator_post_draft('${creator}','delete','${version}',NULL) AS removed`;
+  await assert.rejects(db.query(remove(initial.version)), { code: "GF409" });
+  assert.deepEqual((await db.query(read)).rows[0].draft, next);
+  assert.equal((await db.query(remove(next.version))).rows[0].removed, true);
+  assert.equal((await db.query(read)).rows[0].draft, null);
+  await assert.rejects(db.query(update), { code: "GF409" });
+  assert.equal((await db.query(count)).rows[0].n, before);
+  await db.exec("RESET ROLE");
+}
 const moderatedPost = "a1111111-1111-4111-8111-111111111111";
 const deleteReport = "b1111111-1111-4111-8111-111111111111";
 const banReport = "c1111111-1111-4111-8111-111111111111";
