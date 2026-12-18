@@ -43,6 +43,7 @@ export default function Link({
 }
 
 type Fixture = {
+  paged?: boolean;
   editor?: boolean;
   receipt?: string;
   listStatus: number;
@@ -114,9 +115,13 @@ export function installTransport() {
         { status: fixture.listStatus }
       );
     }
+    const cursor = "2026-12-01T00:00:00.123456Z|" + secondId;
+    const secondPage = path === "/api/posts/creator?" + new URLSearchParams({ paged: "1", cursor });
     const valid =
       bodyAbsent &&
-      ((path === "/api/posts/creator" && method === "GET") ||
+      (((path === "/api/posts/creator?paged=1" || (fixture.paged && secondPage)) &&
+        method === "GET" &&
+        new Headers(init?.headers).get("X-Expected-User-Id") === owner) ||
         (path === "/api/posts/paid/delete" && method === "DELETE"));
     if (!valid) {
       fixture.unknownRequests.push({ path, method });
@@ -164,6 +169,7 @@ export function installTransport() {
               ...post,
               id: "zero",
               title: "Zero price",
+              review_status: "rejected",
               visibility: "ppv",
               price_cents: 0,
               likes_count: 0,
@@ -182,6 +188,7 @@ export function installTransport() {
               ...post,
               id: "subscriber",
               title: "Subscriber post",
+              review_status: "approved",
               visibility: "subscribers",
               likes_count: 2,
             },
@@ -193,10 +200,35 @@ export function installTransport() {
               likes_count: 3,
             },
           ];
+    if (fixture.paged) {
+      const slice = secondPage
+        ? [
+            {
+              ...post,
+              id: "last",
+              title: "Final portrait",
+              visibility: "ppv",
+              price_cents: 700,
+              review_status: "approved",
+            },
+          ]
+        : Array.from({ length: 24 }, (_, i) => ({
+            ...post,
+            id: "row-" + i,
+            title: "Page one " + i,
+            visibility: "free",
+            review_status: "pending",
+          }));
+      return Response.json({ success: true, posts: slice, nextCursor: secondPage ? null : cursor });
+    }
     return Response.json(
       malformed
         ? { success: true }
-        : { success: true, posts: empty ? [] : posts.filter((post) => !deleted.has(post.id)) },
+        : {
+            success: true,
+            nextCursor: null,
+            posts: empty ? [] : posts.filter((post) => !deleted.has(post.id)),
+          },
       { status: listStatus }
     );
   };

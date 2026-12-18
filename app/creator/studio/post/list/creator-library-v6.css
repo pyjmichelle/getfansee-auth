@@ -314,3 +314,27 @@
     padding-inline: 12px;
   }
 }
+.creator-library-v6 .cl-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 16px;
+  color: #d5d8dd;
+  font-size: 14px;
+}
+.creator-library-v6 .cl-review select {
+  color-scheme: dark;
+  background: #101114;
+  color: #f4f2ef;
+  border: 1px solid #43464d;
+  border-radius: 24px;
+  min-height: 44px;
+  padding: 0 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+.creator-library-v6 .cl-review select:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}

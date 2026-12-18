@@ -145,7 +145,7 @@ async function assertLibraryBounds(page, stage) {
     };
     const label = (el) => el.id || el.getAttribute("aria-label") || `${el.tagName}.${el.className}`;
     const selectors =
-      ".cl-header, .cl-header h1, .cl-header-actions, .cl-header-actions a, .cl-header-actions button, .cl-search, .cl-search input, .cl-view, .cl-view button, .cl-filters, .cl-items, .cl-item, .cl-thumbnail, .cl-item-body, .cl-item-actions, .cl-item-actions a, .cl-item-actions button";
+      ".cl-header, .cl-header h1, .cl-header-actions, .cl-header-actions a, .cl-header-actions button, .cl-search, .cl-search input, .cl-view, .cl-view button, .cl-filters, .cl-review select, .cl-items, .cl-item, .cl-thumbnail, .cl-item-body, .cl-item-actions, .cl-item-actions a, .cl-item-actions button";
     const targets = [workspace, ...workspace.querySelectorAll(selectors)].map((el) => {
       let left = 0,
         right = innerWidth;
@@ -266,6 +266,33 @@ async function captureDeleteState(page, state) {
 }
 const cases = [
   [
+    "review-pages",
+    { paged: true },
+    async (page) => {
+      const rows = page.getByTestId("creator-post-list-item");
+      await expect(rows).toHaveCount(24);
+      await page.getByRole("button", { name: "Show more posts" }).click();
+      await expect(rows).toHaveCount(25);
+      const control = page.getByRole("combobox", { name: "Review status" });
+      await control.selectOption("approved");
+      await expect(rows).toHaveCount(1);
+      await expect(item(page, "last")).toContainText("Final portrait");
+      await page.getByRole("button", { name: "Free", exact: true }).click();
+      await expect(rows).toHaveCount(0);
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(control).toHaveValue("all");
+      await page.getByRole("searchbox", { name: "Search your content" }).fill("Final portrait");
+      await expect(rows).toHaveCount(1);
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => window.libraryFixture.exports.length)).toBe(1);
+      const csv = await page.evaluate(() => window.libraryFixture.exports[0]);
+      assert(
+        csv.includes("Final portrait") && csv.includes("Approved") && !csv.includes("Page one")
+      );
+      assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 2);
+    },
+  ],
+  [
     "editor-switch",
     { editor: true },
     async (page) => {
@@ -342,10 +369,21 @@ const cases = [
       await ready(page);
       await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
       await expect(item(page, "paid").getByText("Pending review")).toBeVisible();
+      const review = page.getByRole("combobox", { name: "Review status" });
+      await review.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(review).toHaveValue("pending");
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(1);
+      await expect(item(page, "paid")).toBeVisible();
+      await review.selectOption("rejected");
+      await expect(item(page, "zero")).toBeVisible();
+      await expect(item(page, "unknown")).toHaveCount(0);
+      await review.selectOption("all");
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(5);
       await assertLibraryBounds(page, "initial-grid");
       const metrics = await page.locator(".cl-workspace").evaluate((element) => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
-        targets: [...element.querySelectorAll("button, a, input")]
+        targets: [...element.querySelectorAll("button, a, input, select")]
           .map((el) => el.getBoundingClientRect())
           .filter((rect) => rect.height > 0)
           .map(({ width, height }) => ({ width, height })),

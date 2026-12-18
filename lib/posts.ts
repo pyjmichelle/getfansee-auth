@@ -1,3 +1,4 @@
+import { LIBRARY_PAGE_SIZE, type LibraryCursor } from "./creator-library";
 import { reviewStatus } from "./post-review";
 import "server-only";
 
@@ -257,13 +258,16 @@ export async function createPost(params: {
  */
 export async function listCreatorPosts(
   creatorId: string,
-  visitorCountry?: string | null
+  visitorCountry?: string | null,
+  page?: { cursor: LibraryCursor | null }
 ): Promise<Post[]> {
   try {
     // Use admin client to bypass RLS — creator profile pages must show all
     // posts (with lock overlays) even to fans who haven't subscribed/purchased.
     const liveViewer = await requireMediaViewer();
     const { user } = liveViewer;
+    if (page && (user.id !== creatorId || liveViewer.profile.role !== "creator"))
+      throw new HttpError(403, "CREATOR_REQUIRED", "Creator access required");
     const supabase = getSupabaseAdminClient();
     // 如果没有提供访客国家，尝试从 headers 获取
     if (visitorCountry === undefined) {
@@ -283,7 +287,16 @@ export async function listCreatorPosts(
       .eq("creator_id", creatorId)
       .is("deleted_at", null);
     if (user?.id !== creatorId) postsQuery = postsQuery.eq("review_status", "approved");
-    const { data, error } = await postsQuery.order("created_at", { ascending: false });
+    if (page?.cursor) {
+      const { created, id } = page.cursor;
+      postsQuery = postsQuery.or(
+        `created_at.lt.${created},and(created_at.eq.${created},id.lt.${id})`
+      );
+    }
+    const ordered = postsQuery.order("created_at", { ascending: false });
+    const { data, error } = await (page
+      ? ordered.order("id", { ascending: false }).limit(LIBRARY_PAGE_SIZE + 1)
+      : ordered);
 
     if (error) {
       console.error("[posts] listCreatorPosts error:", error);

@@ -8,6 +8,7 @@ import { StudioShell } from "@/components/shells/studio-shell";
 import { MediaAsset } from "@/components/media-display";
 import { useAuth } from "@/contexts/auth-context";
 import { reviewLabels, reviewStatus } from "@/lib/post-review";
+import { LIBRARY_PAGE_SIZE, loadLibrary } from "@/lib/creator-library";
 import type { Post } from "@/lib/types";
 import { Edit, Trash2, Eye, Plus, Search, List, Grid3X3, FileText, Download } from "@/lib/icons";
 import { formatUsd } from "@/lib/format";
@@ -72,6 +73,9 @@ export default function CreatorPostListPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [review, setReview] = useState("all");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [visible, setVisible] = useState(LIBRARY_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [deleteOpener, setDeleteOpener] = useState<HTMLButtonElement | null>(null);
@@ -88,6 +92,8 @@ export default function CreatorPostListPage() {
     const controller = new AbortController();
     const generation = ++requests.generation;
     setPosts([]);
+    setLoadingMore(false);
+    setVisible(LIBRARY_PAGE_SIZE);
     setDataOwner(viewerId);
     setLoadError(null);
     setIsLoading(true);
@@ -108,13 +114,12 @@ export default function CreatorPostListPage() {
       });
       void (async () => {
         try {
-          const response = await fetch("/api/posts/creator", { signal: controller.signal });
-          if (!response.ok) throw new Error("Post list request failed");
-          const data = await response.json();
-          if (data?.success !== true || !Array.isArray(data.posts))
-            throw new Error("Invalid post list response");
-          if (!controller.signal.aborted && generation === requests.generation)
-            setPosts(data.posts);
+          for await (const batch of loadLibrary(viewerId, controller.signal)) {
+            if (controller.signal.aborted || generation !== requests.generation) return;
+            setPosts((previous) => previous.concat(batch.posts));
+            setLoadingMore(batch.more);
+            setIsLoading(false);
+          }
         } catch {
           if (!controller.signal.aborted && generation === requests.generation)
             setLoadError("Content library temporarily unavailable. Please try again.");
@@ -147,7 +152,8 @@ export default function CreatorPostListPage() {
       (!query ||
         post.title?.toLowerCase().includes(query) ||
         post.content?.toLowerCase().includes(query)) &&
-      (filterStatus === "all" || post.visibility === filterStatus)
+      (filterStatus === "all" || post.visibility === filterStatus) &&
+      (review === "all" || reviewStatus(post.review_status) === review)
     );
   });
   const handleDelete = async () => {
@@ -182,13 +188,14 @@ export default function CreatorPostListPage() {
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const rows = [
-      ["Title", "Access", "Price (USD)", "Likes", "Created (UTC)"],
+      ["Title", "Access", "Price (USD)", "Likes", "Created (UTC)", "Review status"],
       ...filteredPosts.map((post) => [
         post.title || post.content?.slice(0, 50) || "Untitled post",
         post.visibility || "Unknown",
         post.visibility === "ppv" ? priceLabel(post) : "",
         likesLabel(post.likes_count),
         dateLabel(post.created_at),
+        reviewLabels[reviewStatus(post.review_status) ?? "unavailable"],
       ]),
     ];
     const blob = new Blob([rows.map((row) => row.map(csvCell).join(",")).join("\n")], {
@@ -230,7 +237,7 @@ export default function CreatorPostListPage() {
                 <Button
                   variant="outline"
                   onClick={handleExportCsv}
-                  disabled={loadingLibrary || !!loadError || !filteredPosts.length}
+                  disabled={loadingLibrary || loadingMore || !!loadError || !filteredPosts.length}
                 >
                   <Download size={17} />
                   Export
@@ -250,7 +257,10 @@ export default function CreatorPostListPage() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setVisible(LIBRARY_PAGE_SIZE);
+                  }}
                   placeholder="Search your content"
                   disabled={loadingLibrary || !!loadError}
                 />
@@ -281,7 +291,10 @@ export default function CreatorPostListPage() {
                 <button
                   key={value}
                   aria-pressed={filterStatus === value}
-                  onClick={() => setFilterStatus(value)}
+                  onClick={() => {
+                    setFilterStatus(value);
+                    setVisible(LIBRARY_PAGE_SIZE);
+                  }}
                   disabled={loadingLibrary || !!loadError}
                 >
                   {label}
@@ -291,6 +304,24 @@ export default function CreatorPostListPage() {
                 </button>
               ))}
             </div>
+            <label className="cl-review">
+              Review status
+              <select
+                disabled={loadingLibrary || !!loadError}
+                value={review}
+                onChange={(e) => {
+                  setReview(e.target.value);
+                  setVisible(LIBRARY_PAGE_SIZE);
+                }}
+              >
+                <option value="all">Any status</option>
+                {(["pending", "approved", "rejected"] as const).map((status) => (
+                  <option key={status} value={status}>
+                    {reviewLabels[status]}
+                  </option>
+                ))}
+              </select>
+            </label>
             {loadingLibrary ? (
               <div className="cl-loading" role="status" aria-live="polite">
                 <p>Loading content library…</p>
@@ -324,12 +355,13 @@ export default function CreatorPostListPage() {
               <>
                 <p className="cl-result" role="status">
                   {filteredPosts.length} {filteredPosts.length === 1 ? "post" : "posts"}
-                  {searchQuery.trim() || filterStatus !== "all"
+                  {searchQuery.trim() || filterStatus !== "all" || review !== "all"
                     ? " matching your filters"
                     : " in your library"}
+                  {loadingMore && " · Loading more posts…"}
                 </p>
                 <div className={`cl-items cl-${viewMode}`} data-testid="creator-post-list">
-                  {filteredPosts.map((post) => (
+                  {filteredPosts.slice(0, visible).map((post) => (
                     <article
                       key={post.id}
                       className="cl-item"
@@ -400,13 +432,22 @@ export default function CreatorPostListPage() {
                     </article>
                   ))}
                 </div>
-                {filteredPosts.length === 0 && (
+                {filteredPosts.length > visible && (
+                  <Button
+                    variant="outline"
+                    className="mt-4 w-full"
+                    onClick={() => setVisible((n) => n + LIBRARY_PAGE_SIZE)}
+                  >
+                    Show more posts
+                  </Button>
+                )}
+                {!loadingMore && filteredPosts.length === 0 && (
                   <div className="cl-empty">
                     <FileText size={32} aria-hidden="true" />
                     <h2>No content found</h2>
                     <p>
                       {posts.length
-                        ? "Try another search or access filter."
+                        ? "Try another search, access or review filter."
                         : "Create your first post to get started"}
                     </p>
                     {posts.length ? (
@@ -415,6 +456,8 @@ export default function CreatorPostListPage() {
                         onClick={() => {
                           setSearchQuery("");
                           setFilterStatus("all");
+                          setReview("all");
+                          setVisible(LIBRARY_PAGE_SIZE);
                         }}
                       >
                         Clear filters
