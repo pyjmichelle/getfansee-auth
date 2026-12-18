@@ -23,6 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PrivateDraft } from "./private-draft";
 import "./creator-library-v6.css";
 
 const FILTERS = [
@@ -297,6 +298,7 @@ export default function CreatorPostListPage() {
                 </Button>
               </div>
             </header>
+            <PrivateDraft key={viewerId} ownerId={viewerId} />
             <div className="cl-controls">
               <label className="cl-search">
                 <span className="sr-only">Search your content</span>

@@ -339,3 +339,39 @@
   outline: 2px solid white;
   outline-offset: 3px;
 }
+.creator-library-v6 .cl-draft {
+  margin-bottom: 20px;
+  border: 1px solid #32353b;
+  border-radius: 16px;
+  background: #101114;
+}
+.creator-library-v6 .cl-draft > button {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 16px;
+}
+.creator-library-v6 .cl-draft > button span {
+  margin-left: auto;
+  font-size: 18px;
+}
+.creator-library-v6 #private-draft-panel {
+  padding: 0 16px 16px;
+}
+.creator-library-v6 .cl-draft p {
+  color: #bec3ca;
+  font-size: 14px;
+  margin-block: 6px;
+}
+.creator-library-v6 .cl-draft h2 {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.creator-library-v6 .cl-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.creator-library-v6 .cl-draft-actions :is(a, button) {
+  border-radius: 999px;
+}
