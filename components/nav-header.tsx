@@ -52,11 +52,13 @@ interface NavHeaderProps {
     avatar?: string;
     creatorStatus?: "pending" | "approved";
   };
+  beforeNavigate?: () => boolean;
   notificationCount?: number;
 }
 
 export function NavHeader({
   user: legacyUserProp,
+  beforeNavigate,
   notificationCount = 0,
   theme = "legacy",
 }: NavHeaderProps) {
@@ -91,6 +93,7 @@ export function NavHeader({
   const showBecomeCreator = user && !isCreator;
 
   const handleSignOut = async () => {
+    if (beforeNavigate && !beforeNavigate()) return;
     try {
       await signOut();
       if (typeof window !== "undefined") {
@@ -285,6 +288,7 @@ export function NavHeader({
                   onKeyDown={(e) => {
                     if (e.key === "Escape") closeSearch();
                     if (e.key === "Enter" && searchInput.trim()) {
+                      if (beforeNavigate && !beforeNavigate()) return;
                       router.push(`/search?q=${encodeURIComponent(searchInput)}`);
                       closeSearch();
                     }

@@ -373,6 +373,26 @@ const cases = [
     },
   ],
   [
+    "draft-history",
+    { editor: true, draftMode: "new" },
+    async (page) => {
+      await page.evaluate(() => history.pushState({ editor: true }, "", "/creator/new-post"));
+      const text = page.getByTestId("post-content");
+      await text.fill("Dirty copy");
+      for (const leave of [false, true]) {
+        const confirmation = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+          assert.equal(dialog.type(), "confirm");
+          if (leave) await dialog.accept();
+          else await dialog.dismiss();
+        });
+        await page.evaluate(() => history.back());
+        await confirmation;
+        await expect(page).toHaveURL(leave ? /studio\/post\/list$/ : /creator\/new-post$/);
+        if (!leave) await expect(text).toHaveValue("Dirty copy");
+      }
+    },
+  ],
+  [
     "draft-conflict",
     { editor: true, draftMode: "conflict" },
     async (page) => {

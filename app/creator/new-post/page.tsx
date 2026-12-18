@@ -90,7 +90,7 @@ function PostEditor() {
   );
   const saved = draft.snapshot === JSON.stringify([formData, selectedTags]);
   const initialSnapshot = useRef(JSON.stringify([formData, selectedTags]));
-  useUnsavedPostGuard(
+  const beforeNavigate = useUnsavedPostGuard(
     Boolean(
       mediaFiles.length ||
       isMediaUploading ||
@@ -333,7 +333,13 @@ function PostEditor() {
   };
 
   return (
-    <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
+    <PageShell
+      user={currentUser}
+      notificationCount={0}
+      maxWidth="5xl"
+      hideBottomNav
+      beforeNavigate={beforeNavigate}
+    >
       <div data-testid="page-ready" className="pb-24">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">

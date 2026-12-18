@@ -17,6 +17,7 @@ interface PageShellProps {
     role: "fan" | "creator";
     avatar?: string;
   } | null;
+  beforeNavigate?: () => boolean;
   notificationCount?: number;
   maxWidth?: MaxWidth;
   className?: string;
@@ -43,6 +44,7 @@ export function PageShell({
   children,
   theme = "legacy",
   user,
+  beforeNavigate,
   notificationCount = 0,
   maxWidth = "4xl",
   className,
@@ -58,7 +60,12 @@ export function PageShell({
         className
       )}
     >
-      <NavHeader theme={theme} user={user ?? undefined} notificationCount={notificationCount} />
+      <NavHeader
+        beforeNavigate={beforeNavigate}
+        theme={theme}
+        user={user ?? undefined}
+        notificationCount={notificationCount}
+      />
       <main
         className={cn(
           "flex-1 pt-4 md:pt-6 overflow-x-hidden",

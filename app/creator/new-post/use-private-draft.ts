@@ -130,6 +130,12 @@ export function usePrivateDraft(
   return { loading, unavailable, saving, notice, snapshot, save };
 }
 
+function confirmExit() {
+  return window.confirm(
+    "Leave this editor? Unsaved changes will be lost. Your saved text draft will stay in the library."
+  );
+}
+
 export function useUnsavedPostGuard(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
@@ -154,20 +160,28 @@ export function useUnsavedPostGuard(dirty: boolean) {
         link.hasAttribute("download")
       )
         return;
-      if (
-        !window.confirm(
-          "Leave this editor? Unsaved changes will be lost. Your saved text draft will stay in the library."
-        )
-      ) {
+      if (!confirmExit()) {
         event.preventDefault();
         event.stopPropagation();
       }
     }
+    // Same-document history traversals skip beforeunload. Handle them before
+    // the App Router unmounts the editor. Only restore an entry on cancellation.
+    const editorUrl = window.location.href;
+    const editorState = window.history.state;
+    function onHistory(event: PopStateEvent) {
+      if (window.location.href === editorUrl || confirmExit()) return;
+      event.stopImmediatePropagation();
+      window.history.pushState(editorState, "", editorUrl);
+    }
+    window.addEventListener("popstate", onHistory, true);
     window.addEventListener("beforeunload", onUnload);
     document.addEventListener("click", onLink, true);
     return () => {
+      window.removeEventListener("popstate", onHistory, true);
       window.removeEventListener("beforeunload", onUnload);
       document.removeEventListener("click", onLink, true);
     };
   }, [dirty]);
+  return dirty ? confirmExit : undefined;
 }
