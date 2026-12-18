@@ -44,6 +44,9 @@ export default function Link({
 
 type Fixture = {
   paged?: boolean;
+  draftMode?: "new" | "saved" | "conflict" | "stale" | "hold";
+  draftBody?: Record<string, unknown>;
+  remount?: () => void;
   editor?: boolean;
   receipt?: string;
   listStatus: number;
@@ -96,6 +99,37 @@ export function installTransport() {
     const method = init?.method || (input instanceof Request ? input.method : "GET");
     const owner = fixture.owner;
     fixture.requests.push({ path, method, owner });
+    if (
+      fixture.draftMode &&
+      path === "/api/creator/draft" &&
+      new Headers(init?.headers).get("X-Expected-User-Id") === owner
+    ) {
+      if (method === "GET") {
+        if (fixture.draftMode === "hold")
+          await new Promise<void>((resolve) => fixture.releases.push(resolve));
+        return Response.json({
+          draft: fixture.draftBody || {
+            version: fixture.draftMode === "stale" ? creatorId : secondId,
+            title: "My private copy",
+            content: "Sensitive text",
+            visibility: "ppv",
+            priceCents: 1234,
+            previewEnabled: false,
+            watermarkEnabled: true,
+            tagIds: [secondId],
+          },
+        });
+      }
+      const input = JSON.parse(String(init?.body));
+      if (method === "PUT" && fixture.draftMode === "conflict")
+        return Response.json({}, { status: 409 });
+      if (method === "PUT" && input.version === (fixture.draftBody?.version ?? null)) {
+        fixture.draftBody = { ...input, version: input.version === null ? secondId : creatorId };
+        return Response.json({ draft: fixture.draftBody });
+      }
+      if (method === "DELETE" && input.version === secondId)
+        return Response.json({ success: true });
+    }
     if (fixture.editor && path === "/api/posts" && method === "POST" && init?.body) {
       const headers = new Headers(init.headers);
       if (headers.get("X-Expected-User-Id") !== owner || !headers.get("Idempotency-Key"))
@@ -237,7 +271,7 @@ export function installTransport() {
 
 export function TagSelector({ onChange }: { onChange: (values: string[]) => void }) {
   return (
-    <button type="button" onClick={() => onChange(["tag"])}>
+    <button type="button" onClick={() => onChange([secondId])}>
       Add fixture tag
     </button>
   );

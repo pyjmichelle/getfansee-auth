@@ -341,6 +341,87 @@ const cases = [
     },
   ],
   [
+    "draft-save",
+    { editor: true, draftMode: "new" },
+    async (page) => {
+      const text = page.getByTestId("post-content");
+      const save = page.getByRole("button", { name: "Save text draft" });
+      await expect(save).toBeDisabled();
+      await text.fill("First private copy");
+      await page.getByText("Add fixture tag").click();
+      await save.click();
+      await expect(page.getByText("Text draft saved.", { exact: true })).toBeVisible();
+      await text.fill("Revised private copy");
+      await save.click();
+      await expect(page.getByText("Text draft saved.", { exact: true })).toBeVisible();
+      await page.evaluate(() => window.libraryFixture.remount());
+      await expect
+        .poll(() => page.evaluate(() => window.libraryFixture.requests.map((r) => r.method)))
+        .toEqual(["PUT", "PUT", "GET"]);
+      await expect(text).toHaveValue("Revised private copy");
+      await expect(page.getByText(/1\/5 tags/)).toBeVisible();
+      await text.fill("Media copy");
+      await page.getByText("Add fixture media").click();
+      await expect(save).toBeDisabled();
+      await expect(page.getByText(/cannot store media/)).toBeVisible();
+    },
+  ],
+  [
+    "draft-conflict",
+    { editor: true, draftMode: "conflict" },
+    async (page) => {
+      const text = page.getByTestId("post-content");
+      await text.fill("Keep my edits");
+      await page.getByRole("button", { name: "Save text draft" }).click();
+      await expect(page.getByText(/already exists/)).toBeVisible();
+      await expect(text).toHaveValue("Keep my edits");
+    },
+  ],
+  [
+    "draft-restore",
+    { editor: true, draftMode: "saved" },
+    async (page) => {
+      await expect(page.getByTestId("price-input")).toHaveValue("12.34");
+      await expect(page.getByTestId("post-content")).toHaveValue("Sensitive text");
+      await expect(page.locator("#title")).toHaveValue("My private copy");
+    },
+  ],
+  [
+    "draft-stale",
+    { editor: true, draftMode: "stale" },
+    async (page) => {
+      await expect(page.getByText(/draft could not be opened/)).toBeVisible();
+      await expect(page.getByTestId("post-content")).toHaveCount(0);
+    },
+  ],
+  ["draft-switch", {editor:true,draftMode:"hold"}, async page=>{
+    await expect.poll(() => page.evaluate(() => window.libraryFixture.releases.length)).toBe(1);
+    await page.evaluate(() => window.libraryFixture.switchIdentity("fan"));
+    await expect(page.getByText(/New Creator approvals are currently unavailable/)).toBeVisible();
+    await page.evaluate(() => window.libraryFixture.releases.shift()());
+    await expect(page.getByTestId("post-content")).toHaveCount(0);
+    await expect(page.getByText("Sensitive text")).toHaveCount(0);
+  }],
+  [
+    "draft-library",
+    { draftMode: "saved" },
+    async (page) => {
+      const button = page.getByRole("button", { name: "Private draft", exact: true });
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("link", { name: "Continue editing" })).toHaveAttribute(
+        "href",
+        "/creator/new-post?draft=22222222-2222-4222-8222-222222222222"
+      );
+      await page.getByRole("button", { name: "Delete draft", exact: true }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      await expect(page.getByText(/Draft deleted/)).toBeVisible();
+    },
+  ],
+  [
     "editor-switch",
     { editor: true },
     async (page) => {
@@ -750,6 +831,11 @@ try {
     });
     try {
       await page.goto(origin + "/creator/studio/post/list");
+      if (config.editor && ["hold", "stale", "saved"].includes(config.draftMode)) {
+        await page.evaluate(() =>
+          history.replaceState(null, "", "?draft=22222222-2222-4222-8222-222222222222")
+        );
+      }
       await page.addStyleTag({ content: css });
       await page.addScriptTag({ content: browserScript });
       await run(page);

@@ -42,6 +42,7 @@ import {
   Loader2,
 } from "@/lib/icons";
 import Link from "next/link";
+import { usePrivateDraft } from "./use-private-draft";
 import { submissionAttempt } from "./submission";
 import { createPostRequest } from "./create-post-request";
 
@@ -81,6 +82,14 @@ function PostEditor() {
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
   const [isMediaUploading, setIsMediaUploading] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+
+  const draft = usePrivateDraft(
+    auth.authenticated && auth.profile?.role === "creator" ? (auth.user?.id ?? null) : null,
+    setFormData,
+    setSelectedTags
+  );
+  const saved = draft.snapshot === JSON.stringify([formData, selectedTags]);
+  const busy = isSaving || isMediaUploading || draft.saving;
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -122,7 +131,7 @@ function PostEditor() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (isSaving || isMediaUploading) return;
+    if (busy) return;
 
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted) return;
@@ -215,7 +224,7 @@ function PostEditor() {
   };
 
   // Show minimal loading state during auth check
-  if (isLoading) {
+  if (isLoading || draft.loading) {
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
         <div className="pb-24 space-y-6 animate-pulse">
@@ -256,6 +265,17 @@ function PostEditor() {
     );
   }
 
+  if (draft.unavailable) {
+    return (
+      <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
+        <p role="alert">This draft could not be opened. It may have changed or been deleted.</p>
+        <Link href="/creator/studio/post/list" className="underline">
+          Return to content library
+        </Link>
+      </PageShell>
+    );
+  }
+
   const visibilityOptions = [
     {
       value: "free" as const,
@@ -285,7 +305,7 @@ function PostEditor() {
     !isMediaUploading &&
     (formData.visibility !== "ppv" || (formData.price && parseFloat(formData.price) > 0));
   const handleDiscardAndExit = async () => {
-    if (isSaving || isMediaUploading) return;
+    if (busy) return;
     setIsSaving(true);
     const cancellations = await Promise.allSettled(
       mediaFiles.map((file) => deleteFile(file.uploadId))
@@ -329,7 +349,7 @@ function PostEditor() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={isSaving || isMediaUploading}
+                  disabled={busy}
                   className="px-5 py-2.5 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all flex items-center gap-2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
                 >
                   Discard & Exit
@@ -337,9 +357,10 @@ function PostEditor() {
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Discard this post draft?</AlertDialogTitle>
+                  <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    You have unsaved changes. This action cannot be undone.
+                    Unsaved edits and pending uploads will be discarded. Any saved text draft stays
+                    in your library.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -352,7 +373,7 @@ function PostEditor() {
             </AlertDialog>
             <Button
               onClick={handleSubmit}
-              disabled={!canPublish || isSaving}
+              disabled={!canPublish || busy}
               variant="gradient"
               className="px-6 py-2.5 text-white rounded-xl font-semibold hover:opacity-90 transition-all disabled:opacity-40 disabled:cursor-not-allowed 2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
               data-testid="submit-button"
@@ -375,6 +396,48 @@ function PostEditor() {
         <p className="mb-4 text-sm">
           Posts are reviewed before they become visible to your audience.
         </p>
+        <section
+          aria-label="Private text draft"
+          className="mb-6 flex flex-wrap items-center gap-4 rounded-2xl border border-neutral-700 bg-neutral-900 p-4 text-white"
+        >
+          <div className="min-w-0 flex-1 basis-56 text-sm">
+            <h2 className="font-semibold">Private text draft</h2>
+            <p className="text-neutral-300">
+              One draft saves text, tags and settings. It stays in your{" "}
+              <a
+                className="underline"
+                href="/creator/studio/post/list"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                library (new tab)
+              </a>{" "}
+              after publishing.
+            </p>
+            <p role="status" className="mt-1 font-medium">
+              {mediaFiles.length || isMediaUploading
+                ? "Drafts cannot store media. Remove attachments to save."
+                : draft.saving
+                  ? "Saving…"
+                  : draft.notice ||
+                    (saved ? "Text draft saved." : draft.snapshot ? "Unsaved changes" : "")}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="min-h-11 rounded-full bg-white px-5 text-sm font-semibold text-black disabled:opacity-50 focus-visible:outline-offset-4"
+            disabled={
+              busy ||
+              !currentUserId ||
+              saved ||
+              mediaFiles.length > 0 ||
+              !(formData.title.trim() || formData.content.trim())
+            }
+            onClick={() => void draft.save(formData, selectedTags, lifetime.current?.signal)}
+          >
+            Save text draft
+          </button>
+        </section>
         {/* Error Message */}
         {error && (
           <div className="mb-6 p-4 bg-error/10 border border-error/20 rounded-xl flex items-center gap-3">
@@ -400,7 +463,7 @@ function PostEditor() {
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   placeholder="Give your post a title..."
                   maxLength={200}
-                  disabled={isSaving || isMediaUploading}
+                  disabled={busy}
                   className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all text-text-primary placeholder:text-text-quaternary"
                   data-testid="post-title"
                 />
@@ -424,7 +487,7 @@ function PostEditor() {
                   placeholder="What do you want to share with your fans? Share your thoughts, updates, or exclusive content..."
                   rows={10}
                   maxLength={5000}
-                  disabled={isSaving || isMediaUploading}
+                  disabled={busy}
                   className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all resize-none text-text-primary placeholder:text-text-quaternary"
                   data-testid="post-content"
                 />
@@ -455,7 +518,7 @@ function PostEditor() {
                   }}
                   onUploadStateChange={setIsMediaUploading}
                   maxFiles={MAX_MEDIA_FILES}
-                  disabled={isSaving}
+                  disabled={isSaving || draft.saving}
                 />
                 {mediaFiles.length > 0 && (
                   <p className="text-small text-text-tertiary mt-3">
@@ -516,7 +579,7 @@ function PostEditor() {
                               price: option.value === "ppv" ? formData.price : "",
                             })
                           }
-                          disabled={isSaving || isMediaUploading}
+                          disabled={busy}
                           className="mt-1"
                         />
                         <div className="flex-1">
@@ -562,7 +625,7 @@ function PostEditor() {
                         placeholder="0.00"
                         min="1.00"
                         step="0.01"
-                        disabled={isSaving || isMediaUploading}
+                        disabled={busy}
                         className="w-full pl-9 pr-4 py-3 bg-surface-base border border-border-base rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all"
                         data-testid="price-input"
                       />
@@ -643,7 +706,7 @@ function PostEditor() {
                         onCheckedChange={(checked) =>
                           setFormData({ ...formData, watermark_enabled: checked })
                         }
-                        disabled={isSaving || isMediaUploading}
+                        disabled={busy}
                       />
                     </div>
                   )}
@@ -660,7 +723,7 @@ function PostEditor() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={isSaving || isMediaUploading}
+                disabled={busy}
                 className="flex-1 py-3 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
               >
                 Discard & Exit
@@ -668,9 +731,10 @@ function PostEditor() {
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Discard this post draft?</AlertDialogTitle>
+                <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  You have unsaved changes. This action cannot be undone.
+                  Unsaved edits and pending uploads will be discarded. Any saved text draft stays in
+                  your library.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -681,7 +745,7 @@ function PostEditor() {
           </AlertDialog>
           <Button
             onClick={handleSubmit}
-            disabled={!canPublish || isSaving}
+            disabled={!canPublish || busy}
             variant="gradient"
             className="flex-1 py-3 text-white rounded-xl font-semibold disabled:opacity-40 :scale-95 focus-visible:ring-2 focus-visible:ring-[var(--wine)] disabled:shadow-none"
             data-testid="submit-button-mobile"
