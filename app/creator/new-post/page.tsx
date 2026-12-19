@@ -26,7 +26,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { MAX_MEDIA_FILES, type MediaFile } from "@/lib/media-contract";
+import {
+  MAX_MEDIA_FILES,
+  type MediaFile,
+  validateFile,
+  UUID_RE,
+  pendingMediaUrl,
+} from "@/lib/media-contract";
 import { deleteFile } from "@/lib/storage";
 import { Analytics } from "@/lib/analytics";
 import {
@@ -44,7 +50,7 @@ import {
   Loader2,
 } from "@/lib/icons";
 import Link from "next/link";
-import { usePrivateDraft, useUnsavedPostGuard } from "./use-private-draft";
+import { draftSnapshot, usePrivateDraft, useUnsavedPostGuard } from "./use-private-draft";
 import { submissionAttempt } from "./submission";
 import { createPostRequest } from "./create-post-request";
 
@@ -88,16 +94,22 @@ function PostEditor() {
   const draft = usePrivateDraft(
     auth.authenticated && auth.profile?.role === "creator" ? (auth.user?.id ?? null) : null,
     setFormData,
-    setSelectedTags
+    setSelectedTags,
+    setMediaFiles
   );
-  const saved = draft.snapshot === JSON.stringify([formData, selectedTags]);
-  const initialSnapshot = useRef(JSON.stringify([formData, selectedTags]));
+  const completeMedia = mediaFiles.every(
+    (file) =>
+      UUID_RE.test(file.uploadId) &&
+      file.url === pendingMediaUrl(file.uploadId) &&
+      file.fileName?.trim() &&
+      validateFile({ type: file.mimeType, size: file.fileSize }).valid &&
+      file.type === (file.mimeType.startsWith("image/") ? "image" : "video")
+  );
+  const currentSnapshot = draftSnapshot(formData, selectedTags, mediaFiles);
+  const saved = draft.snapshot === currentSnapshot;
+  const initialSnapshot = useRef(currentSnapshot);
   const beforeNavigate = useUnsavedPostGuard(
-    Boolean(
-      mediaFiles.length ||
-      isMediaUploading ||
-      (draft.snapshot || initialSnapshot.current) !== JSON.stringify([formData, selectedTags])
-    )
+    isMediaUploading || (draft.snapshot || initialSnapshot.current) !== currentSnapshot
   );
   const busy = isSaving || isMediaUploading || draft.saving;
 
@@ -343,16 +355,21 @@ function PostEditor() {
   const handleDiscardAndExit = async () => {
     if (busy) return;
     setIsSaving(true);
+    const pending = mediaFiles.filter((file) => !draft.protectedIds.includes(file.uploadId));
     const cancellations = await Promise.allSettled(
-      mediaFiles.map((file) => deleteFile(file.uploadId))
+      pending.map((file) => deleteFile(file.uploadId))
     );
     if (lifetime.current?.signal.aborted) return;
-    const remaining = mediaFiles.filter((_, index) => {
-      const result = cancellations[index];
-      return result.status === "rejected" || !result.value;
-    });
-    setMediaFiles(remaining);
-    if (remaining.length > 0) {
+    const cancelled = new Set(
+      pending
+        .filter((_, index) => {
+          const result = cancellations[index];
+          return result.status === "fulfilled" && result.value;
+        })
+        .map((file) => file.uploadId)
+    );
+    if (cancelled.size !== pending.length) {
+      setMediaFiles(mediaFiles.filter((file) => !cancelled.has(file.uploadId)));
       setError("Some pending uploads could not be cancelled. Retry discarding your draft.");
       setIsSaving(false);
       return;
@@ -390,8 +407,8 @@ function PostEditor() {
               <AlertDialogHeader>
                 <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Unsaved edits and pending uploads will be discarded. Any saved text draft stays in
-                  your library.
+                  Unsaved edits and pending uploads will be discarded. Any saved draft stays in your
+                  library.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -427,6 +444,7 @@ function PostEditor() {
                 <MultiMediaUpload
                   ownerId={currentUserId ?? ""}
                   files={mediaFiles}
+                  protectedUploadIds={draft.protectedIds}
                   onUploadComplete={(files) => {
                     setMediaFiles(files);
                     setError(null);
@@ -440,6 +458,11 @@ function PostEditor() {
                   maxFiles={MAX_MEDIA_FILES}
                   disabled={isSaving || draft.saving}
                 />
+                {draft.protectedIds.length > 0 && (
+                  <p className="text-small text-text-tertiary mt-3">
+                    Save again to update which attachments stay in the draft.
+                  </p>
+                )}
                 {mediaFiles.length > 0 && (
                   <p className="text-small text-text-tertiary mt-3">
                     {mediaFiles.length} file(s) uploaded
@@ -693,11 +716,11 @@ function PostEditor() {
                 <p className="pe-review">
                   Posts are reviewed before they become visible to your audience.
                 </p>
-                <section aria-label="Private text draft" className="pe-draft">
+                <section aria-label="Private draft" className="pe-draft">
                   <div className="min-w-0 flex-1 basis-56 text-sm">
-                    <h2 className="font-semibold">Private text draft</h2>
+                    <h2 className="font-semibold">Private draft</h2>
                     <p className="text-neutral-300">
-                      Save text, tags and settings in one draft. It stays in your{" "}
+                      Save a title or caption with media, tags and settings in your{" "}
                       <a
                         className="underline"
                         href="/creator/studio/post/list"
@@ -705,16 +728,16 @@ function PostEditor() {
                         rel="noopener noreferrer"
                       >
                         library (new tab)
-                      </a>{" "}
-                      after publishing.
+                      </a>
+                      . Publishing moves used attachments to the post and keeps your saved text.
                     </p>
                     <p role="status" className="mt-1 font-medium">
-                      {mediaFiles.length || isMediaUploading
-                        ? "Drafts cannot store media. Remove attachments to save."
+                      {!completeMedia || isMediaUploading
+                        ? "Drafts cannot store media until uploads are complete."
                         : draft.saving
                           ? "Saving…"
                           : draft.notice ||
-                            (saved ? "Text draft saved." : draft.snapshot ? "Unsaved changes" : "")}
+                            (saved ? "Draft saved." : draft.snapshot ? "Unsaved changes" : "")}
                     </p>
                   </div>
                   <button
@@ -724,14 +747,14 @@ function PostEditor() {
                       busy ||
                       !currentUserId ||
                       saved ||
-                      mediaFiles.length > 0 ||
+                      !completeMedia ||
                       !(formData.title.trim() || formData.content.trim())
                     }
                     onClick={() =>
-                      void draft.save(formData, selectedTags, lifetime.current?.signal)
+                      void draft.save(formData, selectedTags, mediaFiles, lifetime.current?.signal)
                     }
                   >
-                    Save text draft
+                    Save draft
                   </button>
                 </section>
 

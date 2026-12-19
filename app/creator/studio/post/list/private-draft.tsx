@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import type { CreatorDraft } from "@/lib/creator-draft";
-import { UUID_RE } from "@/lib/media-contract";
+import { parseCreatorDraft, type CreatorDraft } from "@/lib/creator-draft";
 import { FileText } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-type Preview = Pick<CreatorDraft, "version" | "title" | "content">;
+type Preview = Pick<CreatorDraft, "version" | "title" | "content"> & { attachments: number };
 type State =
   | { status: "closed" | "loading" | "empty" | "deleted" }
   | { status: "error"; message: string }
@@ -67,15 +66,16 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
       } else if (result?.draft === null) {
         setState({ status: "empty" });
       } else {
-        const { title, content, version: revision } = result.draft;
-        if (
-          typeof title !== "string" ||
-          typeof content !== "string" ||
-          typeof revision !== "string" ||
-          !UUID_RE.test(revision)
-        )
-          throw new Error();
-        setState({ status: "ready", draft: { title, content, version: revision } });
+        const draft = parseCreatorDraft(result.draft);
+        setState({
+          status: "ready",
+          draft: {
+            title: draft.title,
+            content: draft.content,
+            version: draft.version,
+            attachments: draft.mediaFiles?.length ?? 0,
+          },
+        });
       }
     } catch {
       if (!signal.aborted) {
@@ -111,8 +111,8 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
       </Button>
       <div id="private-draft-panel" hidden={!expanded}>
         <p>
-          Save one draft with text, tags and settings. Media is excluded. Publishing keeps the
-          draft.
+          Save one draft with text, media, tags and settings. Publishing moves used attachments to
+          the post and keeps your saved text.
         </p>
         {state.status === "loading" && <p role="status">Loading draft…</p>}
         {state.status === "empty" && <p role="status">No saved draft yet.</p>}
@@ -136,6 +136,12 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
             <h2 dir="auto">
               {state.draft.title.trim() || state.draft.content.trim().slice(0, 120)}
             </h2>
+            {state.draft.attachments > 0 && (
+              <p>
+                {state.draft.attachments}{" "}
+                {state.draft.attachments === 1 ? "attachment" : "attachments"}
+              </p>
+            )}
             <div className="cl-draft-actions">
               <Button asChild>
                 <Link prefetch={false} href={`/creator/new-post?draft=${state.draft.version}`}>
@@ -165,7 +171,8 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Delete your private draft?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This cannot be undone. Published posts will stay in your library.
+                      This removes the draft and its attachments. Published posts will stay in your
+                      library.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

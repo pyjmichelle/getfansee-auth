@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { parseCreatorDraft, type CreatorDraft } from "@/lib/creator-draft";
-import { UUID_RE } from "@/lib/media-contract";
+import { UUID_RE, type MediaFile } from "@/lib/media-contract";
 import type { PostVisibility } from "@/lib/types";
 
 type Form = {
@@ -11,6 +11,10 @@ type Form = {
   preview_enabled: boolean;
   watermark_enabled: boolean;
 };
+
+export function draftSnapshot(form: Form, tagIds: string[], files: MediaFile[]) {
+  return JSON.stringify([form, tagIds, files.map((file) => file.uploadId)]);
+}
 
 const endpoint = "/api/creator/draft";
 
@@ -28,12 +32,14 @@ function formFromDraft(draft: CreatorDraft): Form {
 export function usePrivateDraft(
   owner: string | null,
   setForm: Dispatch<SetStateAction<Form>>,
-  setTags: Dispatch<SetStateAction<string[]>>
+  setTags: Dispatch<SetStateAction<string[]>>,
+  setMedia: Dispatch<SetStateAction<MediaFile[]>>
 ) {
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [protectedIds, setProtectedIds] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -61,7 +67,10 @@ export function usePrivateDraft(
         const form = formFromDraft(draft);
         setForm(form);
         setTags(draft.tagIds);
-        setSnapshot(JSON.stringify([form, draft.tagIds]));
+        const files = draft.mediaFiles ?? [];
+        setMedia(files);
+        setProtectedIds(files.map((file) => file.uploadId));
+        setSnapshot(draftSnapshot(form, draft.tagIds, files));
         setVersion(key);
       } catch {
         if (!signal.aborted) setUnavailable(true);
@@ -71,9 +80,9 @@ export function usePrivateDraft(
     }
     void restore();
     return () => controller.abort();
-  }, [owner, setForm, setTags]);
+  }, [owner, setForm, setTags, setMedia]);
 
-  async function save(form: Form, tagIds: string[], signal?: AbortSignal) {
+  async function save(form: Form, tagIds: string[], files: MediaFile[], signal?: AbortSignal) {
     if (!owner || saving || !signal || signal.aborted) return;
     const price = form.visibility === "ppv" ? form.price : "";
     const priceCents = price ? Math.round(Number(price) * 100) : null;
@@ -86,6 +95,7 @@ export function usePrivateDraft(
       );
       return;
     }
+    const uploadIds = files.map((file) => file.uploadId);
     setSaving(true);
     setNotice("");
     try {
@@ -101,10 +111,15 @@ export function usePrivateDraft(
           previewEnabled: form.preview_enabled,
           watermarkEnabled: form.watermark_enabled,
           tagIds,
+          uploadIds,
         }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       });
       if (signal.aborted) return;
+      if (response.status === 422) {
+        setNotice("Draft media is unavailable. Check your uploads and try again.");
+        return;
+      }
       if (response.status === 409) {
         setNotice(
           "Your saved draft changed or already exists. Copy your edits before opening the library in a new tab."
@@ -114,25 +129,36 @@ export function usePrivateDraft(
       if (!response.ok) throw Error();
       const draft = parseCreatorDraft((await response.json()).draft);
       if (signal.aborted) return;
+      const received = draft.mediaFiles ?? [];
+      if (
+        draft.version === version ||
+        received.length !== uploadIds.length ||
+        received.some((file, i) => file.uploadId !== uploadIds[i])
+      )
+        throw Error("Invalid draft receipt");
+      setProtectedIds(uploadIds);
       setVersion(draft.version);
       const url = new URL(window.location.href);
       url.searchParams.set("draft", draft.version);
       window.history.replaceState(null, "", url);
-      setSnapshot(JSON.stringify([form, tagIds]));
+      setSnapshot(draftSnapshot(form, tagIds, files));
     } catch {
-      if (!signal.aborted)
+      if (!signal.aborted) {
+        // A failed response may follow a committed write. Never cancel these uploads blindly.
+        setProtectedIds((previous) => Array.from(new Set([...previous, ...uploadIds])));
         setNotice("Save could not be confirmed. Keep this page open and check your library.");
+      }
     } finally {
       if (!signal.aborted) setSaving(false);
     }
   }
 
-  return { loading, unavailable, saving, notice, snapshot, save };
+  return { loading, unavailable, saving, notice, snapshot, protectedIds, save };
 }
 
 function confirmExit() {
   return window.confirm(
-    "Leave this editor? Unsaved changes will be lost. Your saved text draft will stay in the library."
+    "Leave this editor? Unsaved changes will be lost. Your saved draft will stay in the library."
   );
 }
 

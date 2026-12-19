@@ -22,6 +22,7 @@ export type MultiMediaUploadProps = {
   onUploadStateChange?: (isUploading: boolean) => void;
   maxFiles?: number;
   files?: MediaFile[];
+  protectedUploadIds?: readonly string[];
   disabled?: boolean;
   className?: string;
 };
@@ -33,6 +34,7 @@ export function MultiMediaUpload({
   onUploadStateChange,
   maxFiles = MAX_MEDIA_FILES,
   files,
+  protectedUploadIds,
   disabled = false,
   className = "",
 }: MultiMediaUploadProps) {
@@ -105,7 +107,10 @@ export function MultiMediaUpload({
     setError(null);
     onUploadStateChange?.(true);
     try {
-      if (!(await deleteFile(file.uploadId))) throw new Error("Cancel failed");
+      // Removing saved media edits the local selection until the draft CAS succeeds.
+      if (!protectedUploadIds?.includes(file.uploadId) && !(await deleteFile(file.uploadId))) {
+        throw new Error("Cancel failed");
+      }
       const next = uploadedFiles.filter((item) => item.uploadId !== file.uploadId);
       setUploadedFiles(next);
       onUploadComplete(next);
