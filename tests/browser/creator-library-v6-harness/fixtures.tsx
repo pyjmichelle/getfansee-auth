@@ -1,3 +1,7 @@
+import {
+  MultiMediaUpload as RealUpload,
+  type MultiMediaUploadProps,
+} from "../../../components/multi-media-upload";
 import { createContext, useContext, type ComponentProps } from "react";
 export const creatorId = "11111111-1111-4111-8111-111111111111";
 export const secondId = "22222222-2222-4222-8222-222222222222";
@@ -48,6 +52,7 @@ type Fixture = {
   draftBody?: Record<string, unknown>;
   remount?: () => void;
   editor?: boolean;
+  realUpload?: boolean;
   receipt?: string;
   listStatus: number;
   deleteStatus: number;
@@ -275,11 +280,12 @@ export function installTransport() {
   };
 }
 
-export function MultiMediaUpload({
-  onUploadComplete,
-}: {
-  onUploadComplete: (files: unknown[]) => void;
-}) {
+export async function uploadFiles(): Promise<never> {
+  throw Error("Unexpected media upload");
+}
+export function MultiMediaUpload(props: MultiMediaUploadProps) {
+  if (window.libraryConfig?.realUpload) return <RealUpload {...props} />;
+  const onUploadComplete = props.onUploadComplete as (files: unknown[]) => void;
   return (
     <button
       type="button"

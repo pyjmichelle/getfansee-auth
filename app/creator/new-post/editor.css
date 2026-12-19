@@ -1,0 +1,212 @@
+.post-editor {
+  max-width: 1024px;
+  margin: auto;
+  padding: 0 clamp(12px, 3vw, 28px) calc(36px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+.pe-heading,
+.pe-heading a,
+.post-editor .pe-publish {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pe-heading {
+  margin: 4px 0 22px;
+}
+.pe-heading a {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  border-radius: 50%;
+  background: #191a1d;
+}
+.pe-heading h1 {
+  flex: 1;
+  font-size: clamp(19px, 4vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.post-editor .pe-heading button,
+.gfs-neutral.pe-discard button {
+  min-height: 44px;
+  padding: 0 14px;
+  background: #191a1d;
+  border: 1px solid #393b40;
+  border-radius: 999px;
+  color: #f4f2ef;
+  font-size: 14px;
+}
+.pe-grid,
+.pe-stack,
+.pe-options {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pe-stack {
+  align-content: start;
+}
+.pe-block {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 20px);
+  background: #101114;
+  border: 1px solid #292c31;
+  border-radius: 20px;
+}
+.pe-block > label,
+.pe-block > h2,
+.pe-block label[for="content"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pe-block > label,
+.pe-block > .flex.mb-4 {
+  margin-bottom: 12px;
+}
+.pe-block :is(input:not([type="radio"]), textarea) {
+  background: #1b1d21;
+  border: 1px solid #393b40;
+  border-radius: 14px;
+  min-height: 46px;
+  color: #f4f2ef;
+  font-size: 16px;
+  box-shadow: none;
+}
+.post-editor .pe-block textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+.pe-block fieldset {
+  min-width: 0;
+}
+.pe-block fieldset button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  border-radius: 999px;
+}
+.pe-block [aria-busy] > button {
+  padding: 20px 12px;
+  border-width: 1px;
+  background: #191a1d;
+  border-radius: 16px;
+}
+.pe-block [data-testid="upload-preview"]:empty {
+  margin: 0;
+}
+.pe-block .text-tiny,
+.pe-block .text-small,
+.pe-review,
+.pe-draft p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pe-block .text-tiny,
+.pe-block .text-small,
+.pe-review {
+  color: #bec1c7;
+}
+.pe-options {
+  gap: 8px;
+}
+.pe-option {
+  display: block;
+  cursor: pointer;
+  padding: 12px;
+  border: 1px solid #36393e;
+  border-radius: 14px;
+}
+.pe-option:has(:checked) {
+  background: #24262a;
+  border-color: #f4f2ef;
+}
+.pe-option input {
+  accent-color: white;
+  width: 16px;
+  height: 16px;
+}
+.pe-option span {
+  font-size: 14px;
+}
+.pe-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(67px, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.post-editor .pe-prices button {
+  padding: 0 4px;
+  min-height: 44px;
+  background: #1b1d21;
+  border: 1px solid #393b40;
+  border-radius: 999px;
+  font-size: 14px;
+}
+.pe-review {
+  margin: 6px 0 14px;
+}
+.pe-draft {
+  border-top: 1px solid #32353b;
+  padding-top: 14px;
+}
+.pe-draft h2 {
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.pe-draft button,
+.post-editor .pe-publish {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pe-draft button {
+  background: #212327;
+  color: #f4f2ef;
+  border: 1px solid #44474c;
+}
+.post-editor .pe-prices [aria-pressed="true"],
+.post-editor .pe-publish,
+.pe-discard.gfs-neutral button:last-child {
+  background: #f4f2ef;
+  color: #101114;
+}
+.post-editor button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.post-editor :is(button, a, input, textarea):focus-visible,
+.pe-discard button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+  scroll-margin-block: 90px;
+}
+.pe-discard.gfs-v6.gfs-neutral {
+  background: #16171a;
+  border: 1px solid #393b40;
+  max-height: 90dvh;
+  overflow: auto;
+}
+.post-editor [data-testid="submit-button"] {
+  display: none;
+}
+@media (min-width: 768px) {
+  .pe-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+    gap: 24px;
+  }
+  .post-editor [data-testid="submit-button"] {
+    display: flex;
+  }
+  .post-editor [data-testid="submit-button-mobile"] {
+    display: none;
+  }
+}

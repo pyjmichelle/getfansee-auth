@@ -119,6 +119,7 @@ const report = {
 for (const file of [
   ...productSources,
   "app/creator/studio/post/list/creator-library-v6.css",
+  "app/creator/new-post/editor.css",
   "components/page-shell.tsx",
   "components/shells/studio-shell.tsx",
   "components/ui/sonner.tsx",
@@ -338,6 +339,55 @@ const cases = [
         csv.includes("Final portrait") && csv.includes("Approved") && !csv.includes("Page one")
       );
       assert.equal(await page.evaluate(() => window.libraryFixture.requests.length), 2);
+    },
+  ],
+  [
+    "editor-layout",
+    { editor: true, realUpload: true },
+    async (page) => {
+      const editor = page.locator(".post-editor");
+      await expect(editor.getByRole("heading", { name: "New post" })).toBeVisible();
+      const caption = editor.getByLabel("Caption", { exact: true });
+      await expect(editor.getByTestId("file-input")).toHaveCount(1);
+      await expect(editor.getByRole("button", { name: /Click or drag files/ })).toBeVisible();
+      await caption.fill("A new post");
+      assert((await caption.boundingBox()).height >= 100);
+      const media = await editor.getByTestId("upload-zone").boundingBox();
+      assert(media.y < (await caption.boundingBox()).y);
+      const trigger = editor.getByRole("button", { name: "Discard & Exit" });
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      await expect(caption).toHaveValue("A new post");
+      const publish = editor.locator('[data-testid^="submit-button"]:visible');
+      await expect(publish).toHaveCount(1);
+      await editor.getByRole("radio", { name: /Pay Per View/ }).check();
+      const price = editor.getByLabel("Unlock price (USD)");
+      await price.fill("1.999");
+      await expect(publish).toBeDisabled();
+      await editor.getByRole("button", { name: "$4.99", exact: true }).click();
+      await expect(price).toHaveValue("4.99");
+      await expect(publish).toHaveText("Publish · $4.99");
+      await expect(publish).toBeEnabled();
+      await expect(editor.getByTestId("new-post-alpha-notice")).toBeVisible();
+      const layout = await editor.evaluate((el) => ({
+        over: [el, ...el.querySelectorAll(".pe-block,.pe-heading,.pe-prices")].some(
+          (e) => e.scrollWidth > e.clientWidth + 1
+        ),
+        fixed: [...el.querySelectorAll("button")].some(
+          (b) => getComputedStyle(b).position === "fixed"
+        ),
+        targets: [...el.querySelectorAll(".pe-prices button,.pe-publish,.pe-draft button")]
+          .filter((b) => b.offsetWidth)
+          .every((b) => b.offsetHeight >= 44),
+      }));
+      assert.deepEqual(layout, { over: false, fixed: false, targets: true });
+      await publish.scrollIntoViewIfNeeded();
+      await expect(publish).toBeInViewport();
     },
   ],
   [
@@ -759,7 +809,10 @@ const cases = [
 const availableCases = [390, 1440, 320, 375, 430, 768].flatMap((width) =>
   ([390, 1440].includes(width)
     ? cases
-    : cases.filter(([name]) => name === "layout-filter-export" || name === "receipt")
+    : cases.filter(
+        ([name]) =>
+          name === "layout-filter-export" || name === "receipt" || name === "editor-layout"
+      )
   ).map(([name, config, run]) => ({ key: `${width}/${name}`, width, name, config, run }))
 );
 const args = process.argv.slice(2);

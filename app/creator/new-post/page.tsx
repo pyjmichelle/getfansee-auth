@@ -1,5 +1,7 @@
 "use client";
 
+import "./editor.css";
+
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
@@ -136,6 +138,10 @@ function PostEditor() {
     checkAuth();
   }, [router, auth.authenticated, auth.user, auth.profile]);
 
+  const validPrice =
+    /^\d+(\.\d{1,2})?$/.test(formData.price) &&
+    Number(formData.price) >= 1 &&
+    Number(formData.price) <= 21474836.47;
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -155,9 +161,8 @@ function PostEditor() {
 
     // 验证 PPV 价格
     if (formData.visibility === "ppv") {
-      const priceValue = parseFloat(formData.price);
-      if (!formData.price.trim() || isNaN(priceValue) || priceValue < 1.0) {
-        setError("PPV price must be at least $1.00");
+      if (!validPrice) {
+        setError("Enter $1.00 to $21,474,836.47 with up to two decimals.");
         return;
       }
     }
@@ -234,11 +239,17 @@ function PostEditor() {
   // Show minimal loading state during auth check
   if (isLoading || draft.loading) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
+      <PageShell
+        theme="neutral"
+        user={currentUser}
+        notificationCount={0}
+        maxWidth="5xl"
+        hideBottomNav
+      >
         <div className="pb-24 space-y-6 animate-pulse">
           <div className="h-10 w-64 bg-surface-raised rounded" />
           <div className="grid md:grid-cols-3 gap-6">
-            <div className="md:col-span-2 space-y-6">
+            <div className="pe-stack">
               <div className="h-64 bg-surface-raised rounded-2xl" />
               <div className="h-48 bg-surface-raised rounded-2xl" />
             </div>
@@ -251,7 +262,13 @@ function PostEditor() {
 
   if (error && currentUser?.role !== "creator") {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
+      <PageShell
+        theme="neutral"
+        user={currentUser}
+        notificationCount={0}
+        maxWidth="5xl"
+        hideBottomNav
+      >
         <div className="pb-24">
           <div className="bg-surface-raised border border-border-base rounded-2xl p-8 text-center">
             <div className="w-16 h-16 bg-[var(--wine)]/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
@@ -275,7 +292,13 @@ function PostEditor() {
 
   if (draft.unavailable) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="5xl" hideBottomNav>
+      <PageShell
+        theme="neutral"
+        user={currentUser}
+        notificationCount={0}
+        maxWidth="5xl"
+        hideBottomNav
+      >
         <p role="alert">This draft could not be opened. It may have changed or been deleted.</p>
         <Link href="/creator/studio/post/list" className="underline">
           Return to content library
@@ -311,7 +334,12 @@ function PostEditor() {
   const canPublish =
     formData.content.trim().length > 0 &&
     !isMediaUploading &&
-    (formData.visibility !== "ppv" || (formData.price && parseFloat(formData.price) > 0));
+    (formData.visibility !== "ppv" || validPrice);
+  const publishLabel = isSaving
+    ? "Submitting…"
+    : formData.visibility === "ppv" && validPrice
+      ? "Publish · $" + Number(formData.price).toFixed(2)
+      : "Publish";
   const handleDiscardAndExit = async () => {
     if (busy) return;
     setIsSaving(true);
@@ -334,127 +362,51 @@ function PostEditor() {
 
   return (
     <PageShell
+      theme="neutral"
       user={currentUser}
       notificationCount={0}
       maxWidth="5xl"
       hideBottomNav
       beforeNavigate={beforeNavigate}
     >
-      <div data-testid="page-ready" className="pb-24">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4">
-            <Link
-              href="/creator/studio"
-              className="p-2.5 hover:bg-surface-raised rounded-xl transition-colors active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
-              aria-label="Back to Studio"
-            >
-              <ArrowLeft size={24} />
-            </Link>
-            <div>
-              <h1 className="text-3xl font-bold mb-1 text-text-primary">Create New Post</h1>
-              <p className="text-text-tertiary text-small">Share your content with your audience</p>
-            </div>
-          </div>
-
-          <div className="hidden md:flex items-center gap-3">
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  className="px-5 py-2.5 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all flex items-center gap-2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
-                >
-                  Discard & Exit
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Unsaved edits and pending uploads will be discarded. Any saved text draft stays
-                    in your library.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Keep editing</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleDiscardAndExit}>
-                    Discard & Exit
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-            <Button
-              onClick={handleSubmit}
-              disabled={!canPublish || busy}
-              variant="gradient"
-              className="px-6 py-2.5 text-white rounded-xl font-semibold hover:opacity-90 transition-all disabled:opacity-40 disabled:cursor-not-allowed 2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
-              data-testid="submit-button"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  Submitting...
-                </>
-              ) : (
-                <>
-                  <Send size={18} />
-                  Publish
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-
-        <p className="mb-4 text-sm">
-          Posts are reviewed before they become visible to your audience.
-        </p>
-        <section
-          aria-label="Private text draft"
-          className="mb-6 flex flex-wrap items-center gap-4 rounded-2xl border border-neutral-700 bg-neutral-900 p-4 text-white"
-        >
-          <div className="min-w-0 flex-1 basis-56 text-sm">
-            <h2 className="font-semibold">Private text draft</h2>
-            <p className="text-neutral-300">
-              One draft saves text, tags and settings. It stays in your{" "}
-              <a
-                className="underline"
-                href="/creator/studio/post/list"
-                target="_blank"
-                rel="noopener noreferrer"
+      <div data-testid="page-ready" className="post-editor">
+        <header className="pe-heading">
+          <Link href="/creator/studio" aria-label="Back to Studio">
+            <ArrowLeft size={20} />
+          </Link>
+          <h1>New post</h1>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                className="px-5 py-2.5 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all flex items-center gap-2 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
               >
-                library (new tab)
-              </a>{" "}
-              after publishing.
-            </p>
-            <p role="status" className="mt-1 font-medium">
-              {mediaFiles.length || isMediaUploading
-                ? "Drafts cannot store media. Remove attachments to save."
-                : draft.saving
-                  ? "Saving…"
-                  : draft.notice ||
-                    (saved ? "Text draft saved." : draft.snapshot ? "Unsaved changes" : "")}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="min-h-11 rounded-full bg-white px-5 text-sm font-semibold text-black disabled:opacity-50 focus-visible:outline-offset-4"
-            disabled={
-              busy ||
-              !currentUserId ||
-              saved ||
-              mediaFiles.length > 0 ||
-              !(formData.title.trim() || formData.content.trim())
-            }
-            onClick={() => void draft.save(formData, selectedTags, lifetime.current?.signal)}
-          >
-            Save text draft
-          </button>
-        </section>
+                Discard & Exit
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="gfs-v6 gfs-neutral pe-discard">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Unsaved edits and pending uploads will be discarded. Any saved text draft stays in
+                  your library.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep editing</AlertDialogCancel>
+                <AlertDialogAction onClick={handleDiscardAndExit}>Discard & Exit</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </header>
         {/* Error Message */}
         {error && (
-          <div className="mb-6 p-4 bg-error/10 border border-error/20 rounded-xl flex items-center gap-3">
+          <div
+            role="alert"
+            className="mb-6 p-4 bg-error/10 border border-error/20 rounded-xl flex items-center gap-3"
+          >
             <Info size={20} className="text-error flex-shrink-0" />
             <p className="text-small text-error">{error}</p>
           </div>
@@ -462,61 +414,14 @@ function PostEditor() {
 
         {/* Main Content */}
         <form onSubmit={handleSubmit}>
-          <div className="grid md:grid-cols-3 gap-8">
+          <div className="pe-grid">
             {/* Left Column - Content */}
-            <div className="md:col-span-2 space-y-6">
-              {/* Post Title */}
-              <div className="card-block p-6">
-                <label className="font-semibold flex items-center gap-2 mb-4">
-                  <Edit3 size={18} className="text-wine-text" />
-                  Title (optional)
-                </label>
-                <Input
-                  id="title"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="Give your post a title..."
-                  maxLength={200}
-                  disabled={busy}
-                  className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all text-text-primary placeholder:text-text-quaternary"
-                  data-testid="post-title"
-                />
-              </div>
-
-              {/* Content Textarea */}
-              <div className="card-block p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <label className="font-semibold flex items-center gap-2">
-                    <Edit3 size={18} className="text-wine-text" />
-                    Post Content
-                  </label>
-                  <span className="text-small text-text-tertiary">
-                    {formData.content.length}/5000
-                  </span>
-                </div>
-                <Textarea
-                  id="content"
-                  value={formData.content}
-                  onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                  placeholder="What do you want to share with your fans? Share your thoughts, updates, or exclusive content..."
-                  rows={10}
-                  maxLength={5000}
-                  disabled={busy}
-                  className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all resize-none text-text-primary placeholder:text-text-quaternary"
-                  data-testid="post-content"
-                />
-                <div className="flex items-center gap-4 mt-3 text-small text-text-tertiary">
-                  <div className="flex items-center gap-1.5">
-                    <span>Markdown supported</span>
-                  </div>
-                </div>
-              </div>
-
+            <div className="pe-stack">
               {/* Media Upload */}
-              <div className="card-block p-6" data-testid="upload-zone">
+              <div className="pe-block" data-testid="upload-zone">
                 <label className="font-semibold flex items-center gap-2 mb-4">
                   <Image size={18} className="text-wine-text" />
-                  Media Attachments
+                  Media
                 </label>
                 <MultiMediaUpload
                   ownerId={currentUserId ?? ""}
@@ -541,9 +446,57 @@ function PostEditor() {
                 )}
               </div>
 
+              {/* Post Title */}
+              <div className="pe-block">
+                <label htmlFor="title" className="font-semibold flex items-center gap-2 mb-4">
+                  <Edit3 size={18} className="text-wine-text" />
+                  Title (optional)
+                </label>
+                <Input
+                  id="title"
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  placeholder="Give your post a title..."
+                  maxLength={200}
+                  disabled={busy}
+                  className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all text-text-primary placeholder:text-text-quaternary"
+                  data-testid="post-title"
+                />
+              </div>
+
+              {/* Content Textarea */}
+              <div className="pe-block">
+                <div className="flex items-center justify-between mb-4">
+                  <label htmlFor="content" className="font-semibold flex items-center gap-2">
+                    <Edit3 size={18} className="text-wine-text" />
+                    Caption
+                  </label>
+                  <span className="text-small text-text-tertiary">
+                    {formData.content.length}/5000
+                  </span>
+                </div>
+                <Textarea
+                  id="content"
+                  required
+                  value={formData.content}
+                  onChange={(e) => setFormData({ ...formData, content: e.target.value })}
+                  placeholder="Write a caption…"
+                  rows={4}
+                  maxLength={5000}
+                  disabled={busy}
+                  className="w-full px-4 py-3 bg-surface-base border border-border-subtle rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--wine)]/30 focus:border-[var(--border-wine)] transition-all resize-none text-text-primary placeholder:text-text-quaternary"
+                  data-testid="post-content"
+                />
+                <div className="flex items-center gap-4 mt-3 text-small text-text-tertiary">
+                  <div className="flex items-center gap-1.5">
+                    <span>Markdown supported</span>
+                  </div>
+                </div>
+              </div>
+
               {/* Tags */}
               {!isLoading && currentUser?.role === "creator" && (
-                <div className="card-block p-6">
+                <div className="pe-block">
                   <label className="font-semibold flex items-center gap-2 mb-4">
                     <Hash size={18} className="text-wine-text" />
                     Tags
@@ -565,28 +518,22 @@ function PostEditor() {
             </div>
 
             {/* Right Column - Settings */}
-            <div className="space-y-6">
+            <div className="pe-stack">
               {/* Visibility Settings */}
-              <div className="card-block p-6 sticky top-24" data-testid="visibility-toggle">
+              <div className="pe-block" data-testid="visibility-toggle">
                 <label className="font-semibold flex items-center gap-2 mb-4">
                   <Eye size={18} className="text-wine-text" />
-                  Post Visibility
+                  Audience
                 </label>
 
-                <div className="space-y-3">
+                <div className="pe-options" role="radiogroup" aria-label="Audience">
                   {visibilityOptions.map((option) => (
-                    <label
-                      key={option.value}
-                      className={`block p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                        formData.visibility === option.value
-                          ? "border-[var(--border-wine)] 10"
-                          : "border-border-subtle hover:border-border-base bg-surface-base"
-                      }`}
-                    >
+                    <label key={option.value} className="pe-option">
                       <div className="flex items-start gap-3">
                         <input
                           type="radio"
                           name="visibility"
+                          value={option.value}
                           checked={formData.visibility === option.value}
                           onChange={() =>
                             setFormData({
@@ -600,7 +547,7 @@ function PostEditor() {
                         />
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
-                            <option.icon size={18} className={option.color} />
+                            <option.icon size={18} aria-hidden="true" />
                             <span className="font-semibold text-text-primary">{option.label}</span>
                           </div>
                           <p className="text-small text-text-tertiary">{option.description}</p>
@@ -618,9 +565,7 @@ function PostEditor() {
                   >
                     <Info size={14} className="text-wine-text mt-0.5 shrink-0" />
                     <p className="text-tiny text-text-secondary leading-relaxed">
-                      During the Alpha, fans can&apos;t unlock this in-app yet — they&apos;ll see
-                      your external links instead. Pricing is saved now and will activate
-                      automatically once in-app payments launch in Beta.
+                      Fans can’t unlock paid posts in the app yet.
                     </p>
                   </div>
                 )}
@@ -628,13 +573,18 @@ function PostEditor() {
                 {/* Price Input for PPV */}
                 {formData.visibility === "ppv" && (
                   <div className="mt-4 pt-4 border-t border-border-subtle">
-                    <label className="block mb-2 text-small font-semibold">Set Price</label>
+                    <label htmlFor="price" className="block mb-2 text-small font-semibold">
+                      Unlock price (USD)
+                    </label>
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary font-semibold">
                         $
                       </span>
                       <Input
                         id="price"
+                        inputMode="decimal"
+                        max="21474836.47"
+                        aria-describedby="price-info"
                         type="number"
                         value={formData.price}
                         onChange={(e) => setFormData({ ...formData, price: e.target.value })}
@@ -646,16 +596,22 @@ function PostEditor() {
                         data-testid="price-input"
                       />
                     </div>
-                    <p className="text-tiny text-text-tertiary mt-2 flex items-center gap-1">
+                    <p
+                      id="price-info"
+                      className="text-tiny text-text-tertiary mt-2 flex items-center gap-1"
+                    >
                       <Info size={12} />
-                      Minimum: $1.00 • Platform fee: 20%
+                      {formData.price && !validPrice
+                        ? "Enter $1.00 to $21,474,836.47 with up to two decimals."
+                        : "Minimum $1.00. Use up to two decimals."}
                     </p>
 
                     {/* Price Suggestions */}
-                    <div className="flex flex-wrap gap-2 mt-3">
+                    <div className="pe-prices">
                       {["2.99", "4.99", "9.99", "19.99"].map((suggested) => (
                         <button
                           key={suggested}
+                          aria-pressed={validPrice && Number(formData.price) === Number(suggested)}
                           disabled={busy}
                           type="button"
                           onClick={() => setFormData({ ...formData, price: suggested })}
@@ -666,7 +622,7 @@ function PostEditor() {
                       ))}
                     </div>
 
-                    {formData.price && parseFloat(formData.price) >= 1.0 && (
+                    {validPrice && (
                       <div className="mt-4 p-3 bg-success/10 border border-success/20 rounded-xl">
                         <p className="text-small text-text-tertiary">
                           Net earnings depend on the applicable platform fee and adjustments.
@@ -680,7 +636,7 @@ function PostEditor() {
               {/* Preview/Watermark Options */}
               {(mediaFiles.some((f) => f.type === "video") ||
                 mediaFiles.some((f) => f.type === "image")) && (
-                <div className="card-block p-6">
+                <div className="pe-block">
                   <label className="font-semibold flex items-center gap-2 mb-4">
                     <Calendar size={18} className="text-wine-text" />
                     Media Options
@@ -729,47 +685,69 @@ function PostEditor() {
                   )}
                 </div>
               )}
+              <section aria-label="Publishing" className="pe-block">
+                <h2>Publishing</h2>
+                <p className="pe-review">
+                  Posts are reviewed before they become visible to your audience.
+                </p>
+                <section aria-label="Private text draft" className="pe-draft">
+                  <div className="min-w-0 flex-1 basis-56 text-sm">
+                    <h2 className="font-semibold">Private text draft</h2>
+                    <p className="text-neutral-300">
+                      Save text, tags and settings in one draft. It stays in your{" "}
+                      <a
+                        className="underline"
+                        href="/creator/studio/post/list"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        library (new tab)
+                      </a>{" "}
+                      after publishing.
+                    </p>
+                    <p role="status" className="mt-1 font-medium">
+                      {mediaFiles.length || isMediaUploading
+                        ? "Drafts cannot store media. Remove attachments to save."
+                        : draft.saving
+                          ? "Saving…"
+                          : draft.notice ||
+                            (saved ? "Text draft saved." : draft.snapshot ? "Unsaved changes" : "")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-full bg-white px-5 text-sm font-semibold text-black disabled:opacity-50 focus-visible:outline-offset-4"
+                    disabled={
+                      busy ||
+                      !currentUserId ||
+                      saved ||
+                      mediaFiles.length > 0 ||
+                      !(formData.title.trim() || formData.content.trim())
+                    }
+                    onClick={() =>
+                      void draft.save(formData, selectedTags, lifetime.current?.signal)
+                    }
+                  >
+                    Save text draft
+                  </button>
+                </section>
+
+                {["submit-button", "submit-button-mobile"].map((id) => (
+                  <button
+                    key={id}
+                    type="submit"
+                    className="pe-publish"
+                    data-testid={id}
+                    disabled={!canPublish || busy}
+                  >
+                    {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                    {publishLabel}
+                  </button>
+                ))}
+              </section>
             </div>
           </div>
         </form>
-
-        {/* Mobile Action Buttons */}
-        <div className="md:hidden fixed bottom-0 left-0 right-0 p-4 bg-surface-base border-t border-border-base flex gap-3 z-[var(--z-bottom-nav)]">
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                className="flex-1 py-3 bg-surface-raised border border-border-base rounded-xl font-semibold hover:bg-surface-overlay transition-all active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--wine)]"
-              >
-                Discard & Exit
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Unsaved edits and pending uploads will be discarded. Any saved text draft stays in
-                  your library.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Keep editing</AlertDialogCancel>
-                <AlertDialogAction onClick={handleDiscardAndExit}>Discard & Exit</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-          <Button
-            onClick={handleSubmit}
-            disabled={!canPublish || busy}
-            variant="gradient"
-            className="flex-1 py-3 text-white rounded-xl font-semibold disabled:opacity-40 :scale-95 focus-visible:ring-2 focus-visible:ring-[var(--wine)] disabled:shadow-none"
-            data-testid="submit-button-mobile"
-          >
-            {isSaving ? "Submitting..." : "Publish"}
-          </Button>
-        </div>
       </div>
     </PageShell>
   );
