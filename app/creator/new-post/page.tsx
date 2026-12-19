@@ -413,7 +413,8 @@ function PostEditor() {
         )}
 
         {/* Main Content */}
-        <form onSubmit={handleSubmit}>
+        {/* Only an explicit activation of Publish may submit for review. */}
+        <form onSubmit={(event) => event.preventDefault()}>
           <div className="pe-grid">
             {/* Left Column - Content */}
             <div className="pe-stack">
@@ -585,6 +586,7 @@ function PostEditor() {
                         inputMode="decimal"
                         max="21474836.47"
                         aria-describedby="price-info"
+                        aria-invalid={Boolean(formData.price && !validPrice)}
                         type="number"
                         value={formData.price}
                         onChange={(e) => setFormData({ ...formData, price: e.target.value })}
@@ -598,6 +600,7 @@ function PostEditor() {
                     </div>
                     <p
                       id="price-info"
+                      aria-live="polite"
                       className="text-tiny text-text-tertiary mt-2 flex items-center gap-1"
                     >
                       <Info size={12} />
@@ -735,7 +738,8 @@ function PostEditor() {
                 {["submit-button", "submit-button-mobile"].map((id) => (
                   <button
                     key={id}
-                    type="submit"
+                    type="button"
+                    onClick={handleSubmit}
                     className="pe-publish"
                     data-testid={id}
                     disabled={!canPublish || busy}

@@ -368,6 +368,7 @@ const cases = [
       await editor.getByRole("radio", { name: /Pay Per View/ }).check();
       const price = editor.getByLabel("Unlock price (USD)");
       await price.fill("1.999");
+      await expect(price).toHaveAttribute("aria-invalid", "true");
       await expect(publish).toBeDisabled();
       await editor.getByRole("button", { name: "$4.99", exact: true }).click();
       await expect(price).toHaveValue("4.99");
@@ -388,6 +389,26 @@ const cases = [
       assert.deepEqual(layout, { over: false, fixed: false, targets: true });
       await publish.scrollIntoViewIfNeeded();
       await expect(publish).toBeInViewport();
+      const postCount = () =>
+        page.evaluate(
+          () =>
+            window.libraryFixture.requests.filter(
+              (r) => r.method === "POST" && r.path === "/api/posts"
+            ).length
+        );
+      await editor.getByTestId("post-title").press("Enter");
+      await price.press("Enter");
+      await expect(publish).toBeEnabled();
+      assert.equal(await postCount(), 0);
+      await publish.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(postCount).toBe(1);
+      await expect(publish).toBeDisabled();
+      await page.evaluate(() => window.libraryFixture.releases.shift()());
+      await expect
+        .poll(() => page.evaluate(() => window.libraryFixture.routes))
+        .toEqual(["/creator/studio/post/success?postId=22222222-2222-4222-8222-222222222222"]);
+      assert.equal(await postCount(), 1);
     },
   ],
   [
