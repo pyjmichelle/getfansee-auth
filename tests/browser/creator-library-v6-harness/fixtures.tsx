@@ -48,7 +48,7 @@ export default function Link({
 
 type Fixture = {
   paged?: boolean;
-  draftMode?: "new" | "saved" | "conflict" | "stale" | "hold";
+  draftMode?: "media" | "missing" | "new" | "saved" | "conflict" | "stale" | "hold";
   draftBody?: Record<string, unknown>;
   remount?: () => void;
   editor?: boolean;
@@ -135,7 +135,15 @@ export function installTransport() {
       if (method === "PUT" && fixture.draftMode === "conflict")
         return Response.json({}, { status: 409 });
       if (method === "PUT" && input.version === (fixture.draftBody?.version ?? null)) {
-        fixture.draftBody = { ...input, version: input.version === null ? secondId : creatorId };
+        const { uploadIds, ...fields } = input;
+        if (fixture.draftMode === "missing") return Response.json({}, { status: 422 });
+        if (!Array.isArray(uploadIds) || uploadIds.some((id) => id !== creatorId))
+          throw Error("Unexpected attachment IDs");
+        fixture.draftBody = {
+          ...fields,
+          version: input.version === null ? secondId : creatorId,
+          ...(uploadIds.length ? { mediaFiles: [attachment] } : {}),
+        };
         return Response.json({ draft: fixture.draftBody });
       }
       if (method === "DELETE" && input.version === secondId)
@@ -280,7 +288,16 @@ export function installTransport() {
   };
 }
 
-export async function uploadFiles(): Promise<never> {
+const attachment = {
+  uploadId: creatorId,
+  url: "/api/media/uploads/" + creatorId,
+  type: "image",
+  fileName: "photo.jpg",
+  fileSize: 128,
+  mimeType: "image/jpeg",
+};
+export async function uploadFiles() {
+  if (["media", "missing"].includes(window.libraryFixture.draftMode ?? "")) return [attachment];
   throw Error("Unexpected media upload");
 }
 export function MultiMediaUpload(props: MultiMediaUploadProps) {

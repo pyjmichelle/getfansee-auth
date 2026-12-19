@@ -59,6 +59,11 @@ export async function DELETE(request: NextRequest, { params }: Context) {
       .eq("owner_id", user.id)
       .in("state", ["pending", "ready", "deleting"])
       .select("id");
+    if (error?.code === "GF409")
+      return NextResponse.json(
+        { success: false, error: "Remove this attachment from your saved draft first." },
+        { status: 409, headers: PRIVATE_MEDIA_HEADERS }
+      );
     if (error) throw unavailable();
     if (data?.length !== 1) throw denied();
     const { error: removeError } = await admin.storage.from(MEDIA_BUCKET).remove([row.object_path]);

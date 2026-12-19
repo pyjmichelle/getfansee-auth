@@ -411,12 +411,56 @@ const cases = [
       assert.equal(await postCount(), 1);
     },
   ],
+  ...["media", "missing"].map((mode) => [
+    "draft-" + mode,
+    { editor: true, realUpload: true, draftMode: mode },
+    async (page) => {
+      const text = page.getByTestId("post-content");
+      const save = page.getByRole("button", { name: "Save draft", exact: true });
+      const remove = page.getByRole("button", { name: "Remove photo.jpg" });
+      await text.fill("Attachment test");
+      await page
+        .getByTestId("file-input")
+        .setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(128) });
+      await expect(remove).toBeVisible();
+      await save.click();
+      if (mode === "missing") {
+        await expect(page.getByText(/Draft media is unavailable/)).toBeVisible();
+        await expect(remove).toBeVisible();
+        await expect(text).toHaveValue("Attachment test");
+        await expect(save).toBeEnabled();
+        return;
+      }
+      await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
+      await expect(save).toBeDisabled();
+      await page.evaluate(() => window.libraryFixture.remount());
+      await expect
+        .poll(() => page.evaluate(() => window.libraryFixture.requests.map((r) => r.method)))
+        .toEqual(["PUT", "GET"]);
+      await expect(text).toHaveValue("Attachment test");
+      await expect(remove).toBeVisible();
+      await remove.click();
+      await expect(remove).toHaveCount(0);
+      await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+      await page.evaluate(() => window.libraryFixture.remount());
+      await expect(remove).toBeVisible();
+      await remove.click();
+      await save.click();
+      await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
+      await page.evaluate(() => window.libraryFixture.remount());
+      await expect
+        .poll(() => page.evaluate(() => window.libraryFixture.requests.map((r) => r.method)))
+        .toEqual(["PUT", "GET", "GET", "PUT", "GET"]);
+      await expect(text).toHaveValue("Attachment test");
+      await expect(remove).toHaveCount(0);
+    },
+  ]),
   [
     "draft-save",
     { editor: true, draftMode: "new" },
     async (page) => {
       const text = page.getByTestId("post-content");
-      const save = page.getByRole("button", { name: "Save text draft" });
+      const save = page.getByRole("button", { name: "Save draft" });
       await expect(save).toBeDisabled();
       await text.fill("First private copy");
       const search = page.getByRole("searchbox", { name: "Search available tags" });
@@ -427,10 +471,10 @@ const cases = [
       await search.press("Enter");
       await expect(page.getByRole("button", { name: "Remove tag Travel" })).toBeVisible();
       await save.click();
-      await expect(page.getByText("Text draft saved.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
       await text.fill("Revised private copy");
       await save.click();
-      await expect(page.getByText("Text draft saved.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
       await page.evaluate(() => window.libraryFixture.remount());
       await expect
         .poll(() => page.evaluate(() => window.libraryFixture.requests.map((r) => r.method)))
@@ -469,7 +513,7 @@ const cases = [
     async (page) => {
       const text = page.getByTestId("post-content");
       await text.fill("Keep my edits");
-      await page.getByRole("button", { name: "Save text draft" }).click();
+      await page.getByRole("button", { name: "Save draft" }).click();
       await expect(page.getByText(/already exists/)).toBeVisible();
       const confirmation = page.waitForEvent("dialog").then(async (dialog) => {
         assert.equal(dialog.type(), "confirm");
@@ -930,6 +974,18 @@ try {
         url.origin === origin &&
         !url.search &&
         url.pathname === "/images/avatars/fan-default.jpg" &&
+        request.resourceType() === "image"
+      )
+        return route.fulfill({
+          contentType: "image/jpeg",
+          body: await readFile(path.join(deps, "public/images/avatars/fan-default.jpg")),
+        });
+      if (
+        ["media", "missing"].includes(config.draftMode) &&
+        request.method() === "GET" &&
+        url.origin === origin &&
+        !url.search &&
+        url.pathname === "/api/media/uploads/11111111-1111-4111-8111-111111111111" &&
         request.resourceType() === "image"
       )
         return route.fulfill({

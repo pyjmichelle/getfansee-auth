@@ -78,6 +78,17 @@ it.each([null, version])("passes only editor fields and a separate CAS token %s"
 it.each([
   { owner_id: owner },
   { mediaFiles: [] },
+  { uploadIds: null },
+  { uploadIds: "invalid" },
+  { uploadIds: ["invalid"] },
+  { uploadIds: [owner, owner] },
+  {
+    uploadIds: Array.from(
+      { length: 11 },
+      (_, i) => owner.slice(0, -2) + String(i).padStart(2, "0")
+    ),
+  },
+  { uploadIds: [{ id: version }] },
   { version: "bad" },
   { version: undefined },
   { title: "  " },
@@ -123,6 +134,7 @@ it("never deletes without a matching version and a successful receipt", async ()
 it.each([
   ["GF409", 409],
   ["GF403", 403],
+  ["GF422", 422],
   ["other", 503],
 ] as const)("sanitizes database errors %s", async (code, status) => {
   rpc.mockResolvedValue({ error: { code, message: "sensitive" } });
@@ -133,4 +145,41 @@ it.each([
     expect(result.status).toBe(status);
     expect(await result.text()).not.toContain("sensitive");
   }
+});
+
+const file = {
+  uploadId: owner,
+  url: "/api/media/uploads/" + owner,
+  type: "image",
+  mimeType: "image/jpeg",
+  fileSize: 120,
+  fileName: "saved.jpg",
+};
+it("accepts ordered IDs only and returns canonical preview metadata", async () => {
+  const second = { ...file, uploadId: version, url: "/api/media/uploads/" + version };
+  const mediaFiles = [second, file];
+  rpc.mockResolvedValue({ data: { ...saved, mediaFiles } });
+  const result = await PUT(request("PUT", { ...saved, uploadIds: [version, owner] }));
+  expect(await result.json()).toEqual({ draft: { ...saved, mediaFiles } });
+  expect(rpc).toHaveBeenCalledWith("creator_post_draft", {
+    p_owner: owner,
+    p_action: "save",
+    p_version: version,
+    p_payload: { ...fields, uploadIds: [version, owner] },
+  });
+  expect(await (await GET(request("GET"))).json()).toEqual({ draft: { ...saved, mediaFiles } });
+});
+it.each([
+  [file, file],
+  [{ ...file, object_path: "private" }],
+  [{ ...file, url: "https://external.test/file" }],
+  [{ ...file, fileSize: 0 }],
+  [{ ...file, type: "video" }],
+])("fails closed for unsafe stored attachments %#", async (...mediaFiles) => {
+  rpc.mockResolvedValue({ data: { ...saved, mediaFiles } });
+  expect((await GET(request("GET"))).status).toBe(503);
+});
+it("does not acknowledge silently dropped attachments", async () => {
+  rpc.mockResolvedValue({ data: saved });
+  expect((await PUT(request("PUT", { ...saved, uploadIds: [owner] }))).status).toBe(503);
 });

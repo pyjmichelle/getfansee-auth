@@ -11,7 +11,7 @@ async function draft(request: NextRequest, action: "read" | "save" | "delete") {
       return privateMediaJson({ error: "Account changed" }, { status: 409 });
 
     let version: string | null = null;
-    let payload: Omit<ReturnType<typeof parseCreatorDraft>, "version"> | null = null;
+    let payload: Omit<ReturnType<typeof saveCreatorDraft.parse>, "version"> | null = null;
     if (action === "save") {
       const input = saveCreatorDraft.safeParse(await request.json());
       if (!input.success) return privateMediaJson({ error: "Invalid draft" }, { status: 400 });
@@ -30,6 +30,8 @@ async function draft(request: NextRequest, action: "read" | "save" | "delete") {
       p_version: version,
       p_payload: payload,
     });
+    if (error?.code === "GF422")
+      return privateMediaJson({ error: "Draft media unavailable" }, { status: 422 });
     if (error?.code === "GF409")
       return privateMediaJson({ error: "Draft changed. Reload before editing." }, { status: 409 });
     if (error?.code === "GF403")
@@ -39,9 +41,14 @@ async function draft(request: NextRequest, action: "read" | "save" | "delete") {
       if (data !== true) throw new Error("Missing draft deletion receipt");
       return privateMediaJson({ success: true });
     }
-    return privateMediaJson({
-      draft: action === "read" && data === null ? null : parseCreatorDraft(data),
-    });
+    const result = action === "read" && data === null ? null : parseCreatorDraft(data);
+    if (action === "save") {
+      const uploads = payload?.uploadIds ?? [];
+      const saved = result?.mediaFiles ?? [];
+      if (uploads.length !== saved.length || uploads.some((id, i) => id !== saved[i].uploadId))
+        throw new Error("Draft media receipt mismatch");
+    }
+    return privateMediaJson({ draft: result });
   } catch (error) {
     return mediaError(error);
   }

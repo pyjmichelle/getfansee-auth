@@ -40,6 +40,7 @@ vi.mock("@/lib/supabase-admin", () => ({
           return { data: null, error: null };
         }
         if (write === "update") {
+          if (state.fail === "saved") return { data: null, error: { code: "GF409" } };
           if (!state.cas) return { data: [], error: null };
           if (state.row) Object.assign(state.row, values);
           return { data: [{ id: state.row?.id }], error: null };
@@ -236,6 +237,13 @@ describe("trusted media uploads", () => {
     expect((await complete(request("POST"), context)).status).toBe(404);
     expect((await abandon(request("DELETE"), context)).status).toBe(404);
     expect(state.removed).toEqual([]);
+  });
+  it("does not remove a file pinned by a saved draft", async () => {
+    state.fail = "saved";
+    state.row!.state = "ready";
+    expect((await abandon(request("DELETE"), context)).status).toBe(409);
+    expect(state.removed).toEqual([]);
+    expect(state.row!.state).toBe("ready");
   });
   it("abandon fences attachment and supports retry after Storage failure", async () => {
     state.fail = "remove";
