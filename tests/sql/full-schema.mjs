@@ -236,6 +236,7 @@ const upgrades = [
   "20261207130056_kyc_session_lifecycle.sql",
   "20261214040000_creator_post_requests.sql",
   "20261218090000_creator_post_drafts.sql",
+  "20261220010000_creator_draft_media.sql",
 ];
 assert.deepEqual(
   readdirSync("migrations")
@@ -350,6 +351,137 @@ await db.exec("RESET ROLE");
   assert.equal((await db.query(read)).rows[0].draft, null);
   await assert.rejects(db.query(update), { code: "GF409" });
   assert.equal((await db.query(count)).rows[0].n, before);
+  await db.exec("RESET ROLE");
+}
+// Retention is scoped to the current creator and the exact saved media set.
+{
+  const [image, video, other, pending, expired, missing] = Array.from(
+    { length: 6 },
+    (_, i) => `acacacac-1111-4111-8111-11111111111${i}`
+  );
+  await db.exec("SET ROLE service_role");
+  for (const id of [image, video, other, pending, expired]) {
+    const owner = id === other ? fan : creator;
+    const extension = id === video ? "mp4" : "jpg";
+    await db.exec(`INSERT INTO media_uploads(id,owner_id,object_path,file_name,file_size,mime_type,state,expires_at)
+      VALUES('${id}','${owner}','${owner}/pending/${id}/source.${extension}','file.${extension}',42,
+        '${id === video ? "video/mp4" : "image/jpeg"}','${id === pending ? "pending" : "ready"}',
+        now() + interval '${id === expired ? "-1" : "1"} hour')`);
+  }
+  const read = async () =>
+    (await db.query(`SELECT creator_post_draft('${creator}','read',NULL,NULL) d`)).rows[0].d;
+  const save = (ids, version = null) => {
+    const payload = JSON.stringify({
+      title: "private media",
+      content: "",
+      visibility: "free",
+      priceCents: null,
+      previewEnabled: false,
+      watermarkEnabled: true,
+      tagIds: [],
+      uploadIds: ids,
+    });
+    return `SELECT creator_post_draft('${creator}','save',${version ? `'${version}'` : "NULL"},'${payload}') d`;
+  };
+  const remove = (version) => `SELECT creator_post_draft('${creator}','delete','${version}',NULL)`;
+  const retained = (id) =>
+    db
+      .query(
+        `SELECT draft_position,expires_at > now()+interval '1 year' retained,state FROM media_uploads WHERE id='${id}'`
+      )
+      .then((result) => result.rows[0]);
+  const initial = (await db.query(save([video, image]))).rows[0].d;
+  assert.deepEqual(await read(), initial);
+  assert.deepEqual(initial.mediaFiles[0], {
+    uploadId: video,
+    url: `/api/media/uploads/${video}`,
+    type: "video",
+    fileName: "file.mp4",
+    fileSize: 42,
+    mimeType: "video/mp4",
+  });
+  assert.deepEqual(await retained(image), { draft_position: 2, retained: true, state: "ready" });
+  for (const ids of [
+    [other],
+    [image, other],
+    [expired],
+    [missing],
+    [pending],
+    [image, image],
+    Array(11).fill(video),
+    ["invalid"],
+    null,
+  ]) {
+    await assert.rejects(db.query(save(ids, initial.version)), { code: "GF422" });
+  }
+  await assert.rejects(db.query(save(undefined, initial.version)), { code: "GF409" });
+  await assert.rejects(db.query(`UPDATE media_uploads SET state='deleting' WHERE id='${image}'`), {
+    code: "GF409",
+  });
+  await assert.rejects(db.query(`DELETE FROM media_uploads WHERE id='${video}'`), {
+    code: "GF409",
+  });
+  assert.deepEqual(await read(), initial);
+  const reordered = (await db.query(save([image, video], initial.version))).rows[0].d;
+  assert.deepEqual(
+    reordered.mediaFiles.map((file) => file.uploadId),
+    [image, video]
+  );
+  const trimmed = (await db.query(save([video], reordered.version))).rows[0].d;
+  assert.deepEqual(await retained(image), {
+    draft_position: null,
+    retained: false,
+    state: "ready",
+  });
+  await db.exec(remove(trimmed.version));
+  assert.deepEqual(await retained(video), {
+    draft_position: null,
+    retained: false,
+    state: "ready",
+  });
+  const ready = (await db.query(save([video, image]))).rows[0].d;
+  const publishDraft = `SELECT create_post_once('${creator}','${missing}','{"content":"From draft","visibility":"free"}',ARRAY['${video}']::uuid[],false) AS id`;
+  await db.exec("BEGIN");
+  const post = (await db.query(publishDraft)).rows[0].id;
+  if (nativeSql) {
+    const peer = await db.connectSibling();
+    try {
+      await peer.exec("SET ROLE service_role");
+      const stale = assert.rejects(peer.query(remove(ready.version)), { code: "GF409" });
+      await db.exec("COMMIT");
+      await stale;
+    } finally {
+      await peer.close();
+    }
+  } else await db.exec("COMMIT");
+  const after = await read();
+  assert.notEqual(after.version, ready.version);
+  assert.equal(after.title, ready.title);
+  assert.deepEqual(
+    after.mediaFiles.map((file) => file.uploadId),
+    [image]
+  );
+  await assert.rejects(db.query(remove(ready.version)), { code: "GF409" });
+  await assert.rejects(db.query(save([video], after.version)), { code: "GF422" });
+  assert.equal((await db.query(publishDraft)).rows[0].id, post);
+  await db.exec(remove(after.version));
+  assert.deepEqual(await retained(image), {
+    draft_position: null,
+    retained: false,
+    state: "ready",
+  });
+  assert.equal(
+    (
+      await db.query(
+        `SELECT attached_post_id FROM media_uploads WHERE id='${video}' AND state='attached' AND draft_position IS NULL`
+      )
+    ).rows[0].attached_post_id,
+    post
+  );
+  assert.equal(
+    (await db.query(`SELECT post_id FROM post_media WHERE upload_id='${video}'`)).rows[0].post_id,
+    post
+  );
   await db.exec("RESET ROLE");
 }
 const moderatedPost = "a1111111-1111-4111-8111-111111111111";
