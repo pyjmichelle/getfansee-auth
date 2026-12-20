@@ -136,7 +136,8 @@ export function installTransport() {
         return Response.json({}, { status: 409 });
       if (method === "PUT" && input.version === (fixture.draftBody?.version ?? null)) {
         const { uploadIds, ...fields } = input;
-        if (fixture.draftMode === "missing") return Response.json({}, { status: 422 });
+        if (fixture.draftMode === "missing" && uploadIds?.length)
+          return Response.json({}, { status: 422 });
         if (!Array.isArray(uploadIds) || uploadIds.some((id) => id !== creatorId))
           throw Error("Unexpected attachment IDs");
         fixture.draftBody = {

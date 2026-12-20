@@ -171,8 +171,9 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Delete your private draft?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This removes the draft and its attachments. Published posts will stay in your
-                      library.
+                      This deletes your draft. Published posts stay in your library.
+                      {state.draft.attachments > 0 &&
+                        " You can still use the detached uploads in an open editor for up to 24 hours."}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

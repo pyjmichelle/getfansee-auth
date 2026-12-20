@@ -446,6 +446,7 @@ function PostEditor() {
                   files={mediaFiles}
                   protectedUploadIds={draft.protectedIds}
                   onUploadComplete={(files) => {
+                    draft.clearMediaWarning();
                     setMediaFiles(files);
                     setError(null);
                   }}
@@ -458,11 +459,16 @@ function PostEditor() {
                   maxFiles={MAX_MEDIA_FILES}
                   disabled={isSaving || draft.saving}
                 />
-                {draft.protectedIds.length > 0 && (
-                  <p className="text-small text-text-tertiary mt-3">
-                    Save again to update which attachments stay in the draft.
-                  </p>
-                )}
+                {draft.snapshot &&
+                  !saved &&
+                  draft.protectedIds.some(
+                    (id) => !mediaFiles.some((file) => file.uploadId === id)
+                  ) && (
+                    <p className="text-small text-text-tertiary mt-3">
+                      Save to remove attachments from the draft. You can still use the removed
+                      uploads in an open editor for up to 24 hours.
+                    </p>
+                  )}
                 {mediaFiles.length > 0 && (
                   <p className="text-small text-text-tertiary mt-3">
                     {mediaFiles.length} file(s) uploaded

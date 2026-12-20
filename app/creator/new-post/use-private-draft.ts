@@ -42,6 +42,7 @@ export function usePrivateDraft(
   const [protectedIds, setProtectedIds] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState("");
   const [notice, setNotice] = useState("");
+  const [mediaUnavailable, setMediaUnavailable] = useState(false);
 
   useEffect(() => {
     const key = new URLSearchParams(window.location.search).get("draft");
@@ -96,6 +97,7 @@ export function usePrivateDraft(
       return;
     }
     const uploadIds = files.map((file) => file.uploadId);
+    setMediaUnavailable(false);
     setSaving(true);
     setNotice("");
     try {
@@ -117,7 +119,10 @@ export function usePrivateDraft(
       });
       if (signal.aborted) return;
       if (response.status === 422) {
-        setNotice("Draft media is unavailable. Check your uploads and try again.");
+        // An expired or already attached upload can no longer be cancelled.
+        // Let the creator detach it locally without trying to delete the object.
+        setProtectedIds((previous) => Array.from(new Set([...previous, ...uploadIds])));
+        setMediaUnavailable(true);
         return;
       }
       if (response.status === 409) {
@@ -153,7 +158,16 @@ export function usePrivateDraft(
     }
   }
 
-  return { loading, unavailable, saving, notice, snapshot, protectedIds, save };
+  return {
+    loading,
+    unavailable,
+    saving,
+    notice: mediaUnavailable ? "Draft media is unavailable. Remove it and try again." : notice,
+    snapshot,
+    protectedIds,
+    save,
+    clearMediaWarning: () => setMediaUnavailable(false),
+  };
 }
 
 function confirmExit() {

@@ -429,6 +429,11 @@ const cases = [
         await expect(remove).toBeVisible();
         await expect(text).toHaveValue("Attachment test");
         await expect(save).toBeEnabled();
+        await remove.click();
+        await expect(remove).toHaveCount(0);
+        await expect(page.getByText(/Draft media is unavailable/)).toHaveCount(0);
+        await save.click();
+        await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
         return;
       }
       await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
@@ -441,6 +446,7 @@ const cases = [
       await expect(remove).toBeVisible();
       await remove.click();
       await expect(remove).toHaveCount(0);
+      await expect(page.getByText(/up to 24 hours/)).toBeVisible();
       await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
       await page.evaluate(() => window.libraryFixture.remount());
       await expect(remove).toBeVisible();
