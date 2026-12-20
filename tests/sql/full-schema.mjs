@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createTestDatabase, nativeSql } from "./sql-runtime.mjs";
 import { buildEmptySchemaBootstrap } from "../../scripts/ops/build-empty-schema-bootstrap.mjs";
 
+import { expansion, gatewayRemainder } from "../../scripts/ops/media-rollout.mjs";
+
 const db = await createTestDatabase();
 // Emulate only Supabase-managed auth/storage primitives. All application
 // tables, functions, views and policies come from the repository migration plan.
@@ -244,6 +246,47 @@ assert.deepEqual(
     .sort(),
   upgrades
 );
+// Exercise a production-shaped staged rollout in a rollback-only transaction.
+// Then run the unchanged full upgrade stream below, starting from the same base.
+const textDraft = readFileSync("migrations/20261218090000_creator_post_drafts.sql", "utf8")
+  .replace(/^BEGIN;/, "")
+  .replace(/COMMIT;\s*$/, "");
+const legacyAccess = async () =>
+  (
+    await db.query(`SELECT relname,relacl::text AS acl
+  FROM pg_class WHERE oid IN ('public.posts'::regclass,'public.post_media'::regclass,'storage.objects'::regclass)
+  ORDER BY relname`)
+  ).rows;
+const beforeExpansion = await legacyAccess();
+await db.exec("BEGIN;" + textDraft);
+const oldSave = `SELECT creator_post_draft('${creator}','save',NULL,'{"title":"before upgrade","content":""}') AS draft`;
+const previousDraft = (await db.query(oldSave)).rows[0].draft;
+await db.exec(expansion);
+assert.deepEqual(await legacyAccess(), beforeExpansion);
+assert.deepEqual(
+  (await db.query(`SELECT creator_post_draft('${creator}','read',NULL,NULL) AS draft`)).rows[0]
+    .draft,
+  previousDraft
+);
+assert.equal(
+  (await db.query("SELECT to_regclass('public.media_upload_issuances') AS name")).rows[0].name,
+  null
+);
+await db.exec(gatewayRemainder);
+assert.equal(
+  (
+    await db.query(
+      "SELECT to_regprocedure('public.commit_media_post(uuid,uuid,jsonb,uuid[])') IS NOT NULL AS present"
+    )
+  ).rows[0].present,
+  true
+);
+await db.exec("ROLLBACK");
+assert.equal(
+  (await db.query("SELECT to_regclass('public.media_uploads') AS name")).rows[0].name,
+  null
+);
+
 for (const migration of upgrades) {
   await db.exec(readFileSync(`migrations/${migration}`, "utf8"));
 }
