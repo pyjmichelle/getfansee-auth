@@ -121,6 +121,7 @@ export function installTransport() {
         return Response.json({
           draft: fixture.draftBody || {
             version: fixture.draftMode === "stale" ? creatorId : secondId,
+            ...(fixture.draftMode === "media" ? { mediaFiles: [attachment] } : {}),
             title: "My private copy",
             content: "Sensitive text",
             visibility: "ppv",

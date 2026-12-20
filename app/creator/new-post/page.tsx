@@ -461,9 +461,7 @@ function PostEditor() {
                 />
                 {draft.snapshot &&
                   !saved &&
-                  draft.protectedIds.some(
-                    (id) => !mediaFiles.some((file) => file.uploadId === id)
-                  ) && (
+                  draft.savedIds.some((id) => !mediaFiles.some((file) => file.uploadId === id)) && (
                     <p className="text-small text-text-tertiary mt-3">
                       Save to remove attachments from the draft. You can still use the removed
                       uploads in an open editor for up to 24 hours.

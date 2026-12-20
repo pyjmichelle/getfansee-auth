@@ -39,6 +39,7 @@ export function usePrivateDraft(
   const [unavailable, setUnavailable] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [protectedIds, setProtectedIds] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState("");
   const [notice, setNotice] = useState("");
@@ -70,7 +71,9 @@ export function usePrivateDraft(
         setTags(draft.tagIds);
         const files = draft.mediaFiles ?? [];
         setMedia(files);
-        setProtectedIds(files.map((file) => file.uploadId));
+        const ids = files.map((file) => file.uploadId);
+        setProtectedIds(ids);
+        setSavedIds(ids);
         setSnapshot(draftSnapshot(form, draft.tagIds, files));
         setVersion(key);
       } catch {
@@ -142,6 +145,7 @@ export function usePrivateDraft(
       )
         throw Error("Invalid draft receipt");
       setProtectedIds(uploadIds);
+      setSavedIds(uploadIds);
       setVersion(draft.version);
       const url = new URL(window.location.href);
       url.searchParams.set("draft", draft.version);
@@ -165,6 +169,7 @@ export function usePrivateDraft(
     notice: mediaUnavailable ? "Draft media is unavailable. Remove it and try again." : notice,
     snapshot,
     protectedIds,
+    savedIds,
     save,
     clearMediaWarning: () => setMediaUnavailable(false),
   };

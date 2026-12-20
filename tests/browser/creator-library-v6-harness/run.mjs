@@ -418,6 +418,11 @@ const cases = [
       const text = page.getByTestId("post-content");
       const save = page.getByRole("button", { name: "Save draft", exact: true });
       const remove = page.getByRole("button", { name: "Remove photo.jpg" });
+      if (mode === "missing") {
+        await text.fill("Saved without attachments");
+        await save.click();
+        await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
+      }
       await text.fill("Attachment test");
       await page
         .getByTestId("file-input")
@@ -432,6 +437,7 @@ const cases = [
         await remove.click();
         await expect(remove).toHaveCount(0);
         await expect(page.getByText(/Draft media is unavailable/)).toHaveCount(0);
+        await expect(page.getByText(/up to 24 hours/)).toHaveCount(0);
         await save.click();
         await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
         return;
@@ -561,7 +567,7 @@ const cases = [
   ],
   [
     "draft-library",
-    { draftMode: "saved" },
+    { draftMode: "media" },
     async (page) => {
       const button = page.getByRole("button", { name: "Private draft", exact: true });
       await button.focus();
@@ -570,7 +576,9 @@ const cases = [
         "href",
         "/creator/new-post?draft=22222222-2222-4222-8222-222222222222"
       );
+      await expect(page.getByText("1 attachment", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Delete draft", exact: true }).click();
+      await expect(page.getByRole("alertdialog")).toContainText("up to 24 hours");
       await page
         .getByRole("alertdialog")
         .getByRole("button", { name: "Delete", exact: true })
