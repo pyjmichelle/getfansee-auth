@@ -579,6 +579,15 @@ const cases = [
       await expect(page.getByText("1 attachment", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Delete draft", exact: true }).click();
       await expect(page.getByRole("alertdialog")).toContainText("up to 24 hours");
+      const confirmDelete = page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete", exact: true });
+      await page.mouse.move(0, 0);
+      await expect(confirmDelete).toHaveCSS("color", "rgb(16, 17, 20)");
+      await expect(confirmDelete).toHaveCSS("background-color", "rgb(244, 242, 239)");
+      await confirmDelete.hover();
+      await expect(confirmDelete).toHaveCSS("background-color", "rgb(222, 219, 215)");
+      await expect(confirmDelete).toHaveCSS("color", "rgb(16, 17, 20)");
       await page
         .getByRole("alertdialog")
         .getByRole("button", { name: "Delete", exact: true })

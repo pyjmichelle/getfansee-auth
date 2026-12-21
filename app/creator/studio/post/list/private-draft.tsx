@@ -179,6 +179,7 @@ export function PrivateDraft({ ownerId }: { ownerId: string }) {
                   <AlertDialogFooter>
                     <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
                     <AlertDialogAction
+                      data-slot="button"
                       disabled={deleting}
                       onClick={(event) => {
                         event.preventDefault();
