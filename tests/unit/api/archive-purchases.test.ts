@@ -60,6 +60,12 @@ describe("purchase history preserves access via detail, not a copy of the body",
   beforeEach(() =>
     Object.assign(state, { fail: false, removed: false, blocked: false, fields: "", owner: "" })
   );
+  it("rejects untrusted pagination expressions", async () => {
+    expect(
+      (await GET(new NextRequest("https://example.test/api/purchases?cursor=or%28true%29"))).status
+    ).toBe(400);
+    expect(state.fields).toBe("");
+  });
   it("uses buyer-scoped records and the permitted title projection", async () => {
     const result = await request();
     expect(result.headers.get("cache-control")).toContain("no-store");

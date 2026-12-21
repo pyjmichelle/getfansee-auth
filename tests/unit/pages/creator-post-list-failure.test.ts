@@ -7,8 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const harness = vi.hoisted(() => ({
   slots: [] as unknown[],
   cursor: 0,
-  effect: null as (() => void) | null,
-  deps: [] as unknown[],
+  effects: [] as (() => void)[],
   fetch: vi.fn(),
   push: vi.fn(),
   auth: {
@@ -29,10 +28,16 @@ vi.mock("react", async (importOriginal) => ({
       },
     ];
   },
-  useEffect: (effect: () => void, deps: unknown[]) => {
-    if (deps.some((value, index) => !Object.is(value, harness.deps[index]))) {
-      harness.effect = effect;
-      harness.deps = deps;
+  useRef: (initial: unknown) => {
+    const index = harness.cursor++;
+    return (harness.slots[index] ??= { current: initial });
+  },
+  useEffect: (effect: () => void, deps?: unknown[]) => {
+    const index = harness.cursor++;
+    const previous = harness.slots[index] as unknown[] | undefined;
+    if (!previous || !deps || deps.some((value, i) => !Object.is(value, previous[i]))) {
+      harness.effects.push(effect);
+      harness.slots[index] = deps;
     }
   },
 }));
@@ -67,9 +72,7 @@ function render() {
   return CreatorPostListPage();
 }
 async function settle() {
-  const effect = harness.effect;
-  harness.effect = null;
-  effect?.();
+  for (const effect of harness.effects.splice(0)) effect();
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   return render();
 }
@@ -86,8 +89,7 @@ function findRetry(
 beforeEach(() => {
   harness.slots = [];
   harness.cursor = 0;
-  harness.effect = null;
-  harness.deps = [];
+  harness.effects = [];
   vi.clearAllMocks();
   vi.stubGlobal("fetch", harness.fetch);
 });
@@ -113,7 +115,10 @@ describe("Creator library request failures", () => {
         ok: true,
         json: async () => ({
           success: true,
-          posts: [{ id: "recovered", title: "Recovered post", visibility: "free" }],
+          nextCursor: null,
+          posts: [
+            { creator_id: "creator", id: "recovered", title: "Recovered post", visibility: "free" },
+          ],
         }),
       });
       retry.props.onClick();
@@ -129,7 +134,10 @@ describe("Creator library request failures", () => {
   );
 
   it("shows the original empty state for a successful empty request", async () => {
-    harness.fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, posts: [] }) });
+    harness.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, posts: [], nextCursor: null }),
+    });
     render();
     const html = renderToStaticMarkup(await settle());
     expect(html).toContain("No content found");

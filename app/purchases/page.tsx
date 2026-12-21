@@ -60,15 +60,27 @@ function PurchaseHistory({ owner }: { owner: string }) {
       setIsLoading(true);
       setLoadError(null);
       try {
-        const response = await fetch("/api/purchases", {
-          cache: "no-store",
-          signal: controller.signal,
-          headers: { "X-Expected-User-Id": owner },
-        });
-        if (!response.ok) throw Error();
-        const payload = await response.json();
-        if (!Array.isArray(payload?.data) || payload.degraded) throw Error();
-        if (active) setPurchases(payload.data);
+        const receipts = new Map<string, Purchase>();
+        const seen = new Set<string>();
+        let url = "/api/purchases";
+        while (active) {
+          const response = await fetch(url, {
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { "X-Expected-User-Id": owner },
+          });
+          if (!response.ok) throw Error();
+          const payload = await response.json();
+          if (!Array.isArray(payload?.data) || payload.degraded) throw Error();
+          for (const row of payload.data) receipts.set(row.id, row);
+          const cursor = payload.nextCursor;
+          if (cursor == null) break;
+          if (typeof cursor !== "string" || !cursor || seen.has(cursor) || !payload.data.length)
+            throw Error();
+          seen.add(cursor);
+          url = "/api/purchases?" + new URLSearchParams({ cursor });
+        }
+        if (active) setPurchases([...receipts.values()]);
       } catch {
         if (active) setLoadError("Could not load your purchases. Please try again.");
       } finally {

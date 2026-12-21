@@ -1,3 +1,4 @@
+import { readLibraryCursor } from "@/lib/creator-library";
 import type { NextRequest } from "next/server";
 import { requireMediaViewer } from "@/lib/media-server";
 import { mediaError, privateMediaJson } from "@/lib/media-response";
@@ -12,7 +13,12 @@ export async function GET(request: NextRequest) {
     if (expected !== null && expected !== user.id)
       return privateMediaJson({ error: "Account changed" }, { status: 409 });
     const supabase = await getSupabaseServerClient();
-    const { data, error } = await supabase
+    const raw = request.nextUrl.searchParams.get("cursor");
+    const cursor = raw === null ? null : readLibraryCursor(raw);
+    if (raw !== null && !cursor)
+      return privateMediaJson({ error: "Invalid cursor" }, { status: 400 });
+    const pageSize = 200;
+    let query = supabase
       .from("purchases")
       .select(
         `
@@ -27,9 +33,15 @@ export async function GET(request: NextRequest) {
         )
       `
       )
-      .eq("fan_id", user.id)
+      .eq("fan_id", user.id);
+    if (cursor)
+      query = query.or(
+        `created_at.lt.${cursor.created},and(created_at.eq.${cursor.created},id.lt.${cursor.id})`
+      );
+    const { data, error } = await query
       .order("created_at", { ascending: false })
-      .limit(200);
+      .order("id", { ascending: false })
+      .limit(pageSize + 1);
 
     if (error) throw error;
 
@@ -47,7 +59,7 @@ export async function GET(request: NextRequest) {
       posts: PurchasePost | PurchasePost[] | null;
     };
 
-    const rows = ((data || []) as unknown as PurchaseRow[]).map((row) => ({
+    const rows = ((data || []) as unknown as PurchaseRow[]).slice(0, pageSize).map((row) => ({
       ...row,
       posts: row.posts ?? null,
     }));
@@ -104,7 +116,11 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return privateMediaJson({ data: list });
+    const last = rows.at(-1);
+    const nextCursor =
+      last && data && data.length > pageSize ? last.created_at + "|" + last.id : null;
+    if (nextCursor && !readLibraryCursor(nextCursor)) throw Error("Invalid purchase cursor");
+    return privateMediaJson({ data: list, nextCursor });
   } catch (error) {
     return mediaError(error);
   }
