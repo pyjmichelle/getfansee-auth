@@ -48,6 +48,7 @@ export default function Link({
 
 type Fixture = {
   paged?: boolean;
+  archiveMode?: "success" | "conflict" | "hold" | "bad-receipt";
   draftMode?: "media" | "missing" | "new" | "saved" | "conflict" | "stale" | "hold";
   draftBody?: Record<string, unknown>;
   remount?: () => void;
@@ -94,6 +95,10 @@ export function installTransport() {
   };
   window.libraryFixture = fixture;
   const deleted = new Set<string>();
+  let archiveFields: { archive_version: string; archived_at: string | null } = {
+    archive_version: creatorId,
+    archived_at: null,
+  };
   const originalCreateUrl = URL.createObjectURL;
   URL.createObjectURL = (blob) => {
     if (blob instanceof Blob) void blob.text().then((text) => fixture.exports.push(text));
@@ -159,6 +164,31 @@ export function installTransport() {
       // Simulate an already committed server response even if the client aborted.
       return Response.json({ success: true, postId: secondId });
     }
+    if (
+      fixture.archiveMode &&
+      path === "/api/posts/paid/archive" &&
+      method === "POST" &&
+      new Headers(init?.headers).get("X-Expected-User-Id") === creatorId &&
+      owner === creatorId
+    ) {
+      const input = JSON.parse(String(init?.body));
+      const restore = archiveFields.archived_at !== null;
+      if (
+        input.action !== (restore ? "restore" : "archive") ||
+        input.version !== archiveFields.archive_version
+      )
+        throw Error("Bad archive request");
+      if (fixture.archiveMode === "conflict")
+        return Response.json({ success: false }, { status: 409 });
+      if (fixture.archiveMode === "bad-receipt") return Response.json({ success: true });
+      if (fixture.archiveMode === "hold")
+        await new Promise<void>((resolve) => fixture.releases.push(resolve));
+      archiveFields = {
+        archive_version: crypto.randomUUID(),
+        archived_at: restore ? null : "2026-12-21T12:00:00Z",
+      };
+      return Response.json({ success: true, ...archiveFields });
+    }
     const bodyAbsent = init?.body == null && !(input instanceof Request && input.body);
     if (fixture.receipt && path === "/api/posts/" + secondId && method === "GET" && bodyAbsent) {
       return Response.json(
@@ -215,7 +245,8 @@ export function installTransport() {
               ...post,
               id: "paid",
               title: "Paid portrait",
-              review_status: "pending",
+              review_status: fixture.archiveMode ? "approved" : "pending",
+              ...(fixture.archiveMode ? archiveFields : {}),
               visibility: "ppv",
               price_cents: 550,
               likes_count: 0,

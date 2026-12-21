@@ -9,7 +9,9 @@ import { MediaAsset } from "@/components/media-display";
 import { useAuth } from "@/contexts/auth-context";
 import { reviewLabels, reviewStatus } from "@/lib/post-review";
 import { LIBRARY_PAGE_SIZE, loadLibrary } from "@/lib/creator-library";
-import type { Post } from "@/lib/types";
+import { ArchiveDialog, type ArchiveTarget, type ArchiveFields } from "./archive-dialog";
+import { UUID_RE } from "@/lib/media-contract";
+import type { Post as BasePost } from "@/lib/types";
 import { Edit, Trash2, Eye, Plus, Search, List, Grid3X3, FileText, Download } from "@/lib/icons";
 import { formatUsd } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -26,11 +28,14 @@ import {
 import { PrivateDraft } from "./private-draft";
 import "./creator-library-v6.css";
 
+type Post = BasePost & Partial<ArchiveFields>;
+
 const FILTERS = [
   ["all", "All"],
   ["free", "Free"],
   ["subscribers", "Subscribers"],
   ["ppv", "Pay per view"],
+  ["archived", "Archived"],
 ] as const;
 function priceLabel(post: Post) {
   if (post.visibility === "free") return "Free";
@@ -87,6 +92,8 @@ export default function CreatorPostListPage() {
   }, [focusPost]);
   const [visible, setVisible] = useState(LIBRARY_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState("");
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
+  const [archiveNotice, setArchiveNotice] = useState("");
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [deleteOpener, setDeleteOpener] = useState<HTMLButtonElement | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -108,6 +115,8 @@ export default function CreatorPostListPage() {
     setDataOwner(viewerId);
     setLoadError(null);
     setIsLoading(true);
+    setArchiveTarget(null);
+    setArchiveNotice("");
     setSelectedPostId(null);
     setIsDeleting(false);
     setDeleteError(null);
@@ -188,7 +197,10 @@ export default function CreatorPostListPage() {
       (!query ||
         post.title?.toLowerCase().includes(query) ||
         post.content?.toLowerCase().includes(query)) &&
-      (filterStatus === "all" || post.visibility === filterStatus) &&
+      (filterStatus === "all" ||
+        (filterStatus === "archived"
+          ? post.archived_at != null
+          : post.visibility === filterStatus)) &&
       (review === "all" || reviewStatus(post.review_status) === review)
     );
   };
@@ -404,6 +416,11 @@ export default function CreatorPostListPage() {
               </div>
             ) : (
               <>
+                {archiveNotice && (
+                  <p role="status" className="cl-result">
+                    {archiveNotice}
+                  </p>
+                )}
                 <p className="cl-result" role="status">
                   {filteredPosts.length} {filteredPosts.length === 1 ? "post" : "posts"}
                   {searchQuery.trim() || filterStatus !== "all" || review !== "all"
@@ -446,20 +463,25 @@ export default function CreatorPostListPage() {
                         <p className="cl-date">
                           {reviewLabels[reviewStatus(post.review_status) ?? "unavailable"]}
                         </p>
+                        {post.archived_at != null && (
+                          <p className="cl-archived">Archived · {dateLabel(post.archived_at)}</p>
+                        )}
                         <p className="cl-date">Created {dateLabel(post.created_at)}</p>
                         <p className="cl-likes">
                           <strong>{likesLabel(post.likes_count)}</strong> likes
                         </p>
                         <div className="cl-item-actions">
-                          <Button asChild variant="outline">
-                            <Link
-                              href={`/creator/studio/post/edit/${encodeURIComponent(post.id)}`}
-                              aria-label={`Edit ${post.title || "post"}`}
-                            >
-                              <Edit size={16} />
-                              Edit
-                            </Link>
-                          </Button>
+                          {post.archived_at == null && (
+                            <Button asChild variant="outline">
+                              <Link
+                                href={`/creator/studio/post/edit/${encodeURIComponent(post.id)}`}
+                                aria-label={`Edit ${post.title || "post"}`}
+                              >
+                                <Edit size={16} />
+                                Edit
+                              </Link>
+                            </Button>
+                          )}
                           <Button asChild variant="ghost">
                             <Link
                               href={`/posts/${encodeURIComponent(post.id)}`}
@@ -469,18 +491,44 @@ export default function CreatorPostListPage() {
                               View
                             </Link>
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Delete ${post.title || "post"}`}
-                            onClick={(event) => {
-                              setSelectedPostId(post.id);
-                              setDeleteOpener(event.currentTarget);
-                              setDeleteError(null);
-                            }}
-                          >
-                            <Trash2 size={17} />
-                          </Button>
+                          {post.review_status === "approved" &&
+                            (post.visibility === "free" || post.visibility === "ppv") &&
+                            post.archive_version &&
+                            UUID_RE.test(post.archive_version) && (
+                              <Button
+                                variant="outline"
+                                aria-label={`${post.archived_at != null ? "Restore" : "Archive"} ${post.title || "post"}`}
+                                onClick={(event) => {
+                                  if (!post.archive_version) return;
+                                  setArchiveNotice("");
+                                  setArchiveTarget({
+                                    id: post.id,
+                                    title:
+                                      post.title || post.content?.slice(0, 50) || "Untitled post",
+                                    version: post.archive_version,
+                                    restore: post.archived_at != null,
+                                    paid: post.visibility === "ppv",
+                                    opener: event.currentTarget,
+                                  });
+                                }}
+                              >
+                                {post.archived_at != null ? "Restore" : "Archive"}
+                              </Button>
+                            )}
+                          {post.archived_at == null && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Delete ${post.title || "post"}`}
+                              onClick={(event) => {
+                                setSelectedPostId(post.id);
+                                setDeleteOpener(event.currentTarget);
+                                setDeleteError(null);
+                              }}
+                            >
+                              <Trash2 size={17} />
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -545,6 +593,29 @@ export default function CreatorPostListPage() {
               </>
             )}
           </div>
+          {archiveTarget && dataOwner === viewerId && !loadError && (
+            <ArchiveDialog
+              key={viewerId}
+              owner={viewerId}
+              target={archiveTarget}
+              close={() => setArchiveTarget(null)}
+              commit={(fields) => {
+                setPosts((rows) =>
+                  rows.map((row) =>
+                    row.id === archiveTarget.id && row.archive_version === archiveTarget.version
+                      ? { ...row, ...fields }
+                      : row
+                  )
+                );
+                setArchiveNotice(archiveTarget.restore ? "Post restored." : "Post archived.");
+                setArchiveTarget(null);
+              }}
+              reload={() => {
+                setArchiveTarget(null);
+                setLoadAttempt((n) => n + 1);
+              }}
+            />
+          )}
           <AlertDialog
             open={selectedPostId !== null}
             onOpenChange={(open) => {

@@ -94,6 +94,7 @@ const productSources = [
   "components/tag-selector.tsx",
   "app/creator/studio/post/success/PublishSuccessPageClient.tsx",
   "app/creator/studio/post/list/page.tsx",
+  "app/creator/studio/post/list/archive-dialog.tsx",
 ];
 for (const file of productSources) {
   assert(
@@ -266,6 +267,71 @@ async function captureDeleteState(page, state) {
   (report.dialogScreenshots ||= []).push({ width, state, screenshot, geometry });
 }
 const cases = [
+  [
+    "archive-roundtrip",
+    { archiveMode: "success" },
+    async (page) => {
+      const paid = item(page, "paid");
+      const dialog = page.getByRole("alertdialog");
+      const archive = paid.getByRole("button", { name: "Archive Paid portrait" });
+      await expect(item(page, "subscriber").getByRole("button", { name: /Archive/ })).toHaveCount(
+        0
+      );
+      await archive.click();
+      await expect(dialog).toContainText("Existing buyers keep access");
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(archive).toBeFocused();
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+      await expect(page.getByText("Post archived.", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Archived", exact: true }).click();
+      await expect(page.getByTestId("creator-post-list-item")).toHaveCount(1);
+      await expect(paid.getByRole("link", { name: /Edit/ })).toHaveCount(0);
+      await expect(paid.getByRole("button", { name: /Delete/ })).toHaveCount(0);
+      await expect(paid).toContainText("Archived · Dec 21, 2026");
+      await assertLibraryBounds(page, "archive");
+      await paid.getByRole("button", { name: "Restore Paid portrait" }).click();
+      await dialog.getByRole("button", { name: "Restore", exact: true }).click();
+      await expect(page.getByText("Post restored.", { exact: true })).toBeVisible();
+      await expect(paid).toHaveCount(0);
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(archive).toBeVisible();
+      await expect(paid.getByRole("link", { name: /Edit/ })).toBeVisible();
+    },
+  ],
+  ...["conflict", "bad-receipt", "hold"].map((archiveMode) => [
+    "archive-" + archiveMode,
+    { archiveMode },
+    async (page) => {
+      const dialog = page.getByRole("alertdialog");
+      const button = item(page, "paid").getByRole("button", { name: "Archive Paid portrait" });
+      await button.click();
+      await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+      if (archiveMode === "hold") {
+        await expect(dialog.getByRole("button", { name: "Saving…" })).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeVisible();
+        await page.evaluate(() => window.libraryFixture.switchIdentity("second"));
+        await expect(item(page, "second")).toBeVisible();
+        await page.evaluate(() => window.libraryFixture.releases.shift()());
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByText("Post archived.", { exact: true })).toHaveCount(0);
+        await expect(item(page, "paid")).toHaveCount(0);
+      } else {
+        await expect(dialog.getByRole("alert")).toBeFocused();
+        await dialog.getByRole("button", { name: "Reload library" }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(button).toBeVisible();
+        assert.equal(
+          await page.evaluate(
+            () => window.libraryFixture.requests.filter((r) => r.method === "GET").length
+          ),
+          2
+        );
+      }
+    },
+  ]),
   [
     "review-retry",
     { paged: true },
