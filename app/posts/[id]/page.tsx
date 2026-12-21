@@ -20,7 +20,7 @@ import { ShareModal } from "@/components/share-modal";
 import { TipModal } from "@/components/tip-modal";
 import { formatDistanceToNow } from "date-fns";
 import { Analytics } from "@/lib/analytics";
-import { useCountUp } from "@/hooks/use-count-up";
+
 import { DEFAULT_AVATAR_CREATOR } from "@/lib/image-fallbacks";
 import { MOCK_POSTS as MOCK_POSTS_DATA, MOCK_CREATORS } from "@/lib/mock-data";
 import { formatUsd } from "@/lib/format";
@@ -157,7 +157,7 @@ export default function PostDetailPage() {
   const [showTipModal, setShowTipModal] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [relatedPosts, setRelatedPosts] = useState<Post[]>([]);
-  const socialUnlockCount = useCountUp(0, { duration: 900, decimals: 0 });
+  const [canInteract, setCanInteract] = useState(false);
 
   const isTestMode = process.env.NEXT_PUBLIC_TEST_MODE === "true";
 
@@ -225,6 +225,7 @@ export default function PostDetailPage() {
         }
 
         setPost(data.post);
+        setCanInteract(data.canInteract === true);
 
         const isCreator = viewerId != null && data.post.creator_id === viewerId;
         const isFree = data.post.visibility === "free";
@@ -413,12 +414,6 @@ export default function PostDetailPage() {
                         ? `Unlock this content for ${formatUsd(post.price_cents || 0)}`
                         : "This exclusive content requires unlocking"}
                   </p>
-                  <p className="text-tiny text-text-secondary mb-6">
-                    <span className="font-bold text-[var(--premium)]">
-                      {socialUnlockCount.toFixed(0)}
-                    </span>{" "}
-                    people already unlocked this content.
-                  </p>
                   <Button
                     size="lg"
                     className="px-8 active:scale-[0.98]"
@@ -439,64 +434,70 @@ export default function PostDetailPage() {
                 </div>
               )}
 
-              {/* Actions Bar */}
-              <div className="flex items-center gap-3 py-2 border-t border-border-subtle mb-1">
-                {currentUser && (
-                  <PostLikeButton
-                    postId={post.id}
-                    initialLikesCount={post.likes_count || 0}
-                    userId={currentUser.id}
-                  />
-                )}
-                <button
-                  className="flex items-center gap-1.5 text-text-muted hover:text-text-primary transition-colors text-small cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--wine)] focus-visible:rounded"
-                  onClick={() => {
-                    document
-                      .getElementById("comment-section")
-                      ?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  aria-label="View comments"
-                >
-                  <MessageCircle size={18} aria-hidden="true" />
-                  <span>{post.comments_count || 0}</span>
-                </button>
-                <button
-                  className="flex items-center gap-1.5 text-text-muted hover:text-text-primary transition-colors text-small cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--wine)] focus-visible:rounded"
-                  onClick={handleShare}
-                  aria-label="Share"
-                >
-                  <Share2 size={18} aria-hidden="true" />
-                </button>
-                {/* Tip — only on viewable posts that aren't the creator's own (wallet-based) */}
-                {WALLET_PATH_ACTIVE && !isCreator && canView && (
-                  <button
-                    className="ml-auto flex items-center gap-1.5 text-[var(--premium)] hover:text-[var(--premium)] transition-colors text-small font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--premium)] focus-visible:rounded"
-                    onClick={() => setShowTipModal(true)}
-                    aria-label="Send a tip"
-                    data-testid="post-tip-button"
-                  >
-                    <Heart size={18} aria-hidden="true" />
-                    <span>Tip</span>
-                  </button>
-                )}
-              </div>
+              {!canInteract ? (
+                <p role="status" className="text-small text-text-muted">
+                  Archived · Read only
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 py-2 border-t border-border-subtle mb-1">
+                    {currentUser && (
+                      <PostLikeButton
+                        postId={post.id}
+                        initialLikesCount={post.likes_count || 0}
+                        userId={currentUser.id}
+                      />
+                    )}
+                    <button
+                      className="flex items-center gap-1.5 text-text-muted hover:text-text-primary transition-colors text-small cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--wine)] focus-visible:rounded"
+                      onClick={() => {
+                        document
+                          .getElementById("comment-section")
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      aria-label="View comments"
+                    >
+                      <MessageCircle size={18} aria-hidden="true" />
+                      <span>{post.comments_count || 0}</span>
+                    </button>
+                    <button
+                      className="flex items-center gap-1.5 text-text-muted hover:text-text-primary transition-colors text-small cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--wine)] focus-visible:rounded"
+                      onClick={handleShare}
+                      aria-label="Share"
+                    >
+                      <Share2 size={18} aria-hidden="true" />
+                    </button>
+                    {/* Tip — only on viewable posts that aren't the creator's own (wallet-based) */}
+                    {WALLET_PATH_ACTIVE && !isCreator && canView && (
+                      <button
+                        className="ml-auto flex items-center gap-1.5 text-[var(--premium)] hover:text-[var(--premium)] transition-colors text-small font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--premium)] focus-visible:rounded"
+                        onClick={() => setShowTipModal(true)}
+                        aria-label="Send a tip"
+                        data-testid="post-tip-button"
+                      >
+                        <Heart size={18} aria-hidden="true" />
+                        <span>Tip</span>
+                      </button>
+                    )}
+                  </div>
 
-              {/* Like count */}
-              <p className="text-small font-semibold text-text-primary mb-3">
-                {post.likes_count || 0} likes
-              </p>
+                  {/* Like count */}
+                  <p className="text-small font-semibold text-text-primary mb-3">
+                    {post.likes_count || 0} likes
+                  </p>
 
-              {/* Comments Section */}
-              <div id="comment-section" className="border-t border-border-subtle pt-3">
-                {currentUser && (
-                  <CommentList
-                    postId={postId}
-                    currentUserId={currentUser.id}
-                    canComment={canView || isCreator}
-                  />
-                )}
-              </div>
-
+                  {/* Comments Section */}
+                  <div id="comment-section" className="border-t border-border-subtle pt-3">
+                    {currentUser && (
+                      <CommentList
+                        postId={postId}
+                        currentUserId={currentUser.id}
+                        canComment={canView || isCreator}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
               {/* More from creator */}
               {relatedPosts.length > 0 && (
                 <div className="mt-8 border-t border-border-subtle pt-6">

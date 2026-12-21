@@ -51,6 +51,8 @@ function PurchaseHistory({ owner }: { owner: string }) {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   useSkeletonMetric("purchases_page", isLoading);
   useEffect(() => {
     const controller = new AbortController();
@@ -60,27 +62,28 @@ function PurchaseHistory({ owner }: { owner: string }) {
       setIsLoading(true);
       setLoadError(null);
       try {
-        const receipts = new Map<string, Purchase>();
-        const seen = new Set<string>();
-        let url = "/api/purchases";
-        while (active) {
-          const response = await fetch(url, {
-            cache: "no-store",
-            signal: controller.signal,
-            headers: { "X-Expected-User-Id": owner },
-          });
-          if (!response.ok) throw Error();
-          const payload = await response.json();
-          if (!Array.isArray(payload?.data) || payload.degraded) throw Error();
-          for (const row of payload.data) receipts.set(row.id, row);
-          const cursor = payload.nextCursor;
-          if (cursor == null) break;
-          if (typeof cursor !== "string" || !cursor || seen.has(cursor) || !payload.data.length)
-            throw Error();
-          seen.add(cursor);
-          url = "/api/purchases?" + new URLSearchParams({ cursor });
-        }
-        if (active) setPurchases([...receipts.values()]);
+        const url = cursor ? "/api/purchases?" + new URLSearchParams({ cursor }) : "/api/purchases";
+        const response = await fetch(url, {
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { "X-Expected-User-Id": owner },
+        });
+        if (!response.ok) throw Error();
+        const payload = await response.json();
+        if (!Array.isArray(payload?.data) || payload.degraded) throw Error();
+        if (!active) return;
+        const next = payload.nextCursor;
+        if (
+          next != null &&
+          (typeof next !== "string" || !next || next === cursor || !payload.data.length)
+        )
+          throw Error();
+        setNextCursor(next ?? null);
+        setPurchases((previous) => {
+          const rows = new Map(previous.map((row) => [row.id, row]));
+          for (const row of payload.data) rows.set(row.id, row);
+          return Array.from(rows.values());
+        });
       } catch {
         if (active) setLoadError("Could not load your purchases. Please try again.");
       } finally {
@@ -94,7 +97,7 @@ function PurchaseHistory({ owner }: { owner: string }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [owner, reloadKey]);
+  }, [owner, cursor, reloadKey]);
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -109,7 +112,7 @@ function PurchaseHistory({ owner }: { owner: string }) {
   const animatedPurchaseCount = useCountUp(purchases.length, { duration: 900, decimals: 0 });
   const animatedSpent = useCountUp(totalSpentUsd, { duration: 900, decimals: 2 });
 
-  if (isLoading) {
+  if (isLoading && !purchases.length) {
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
         <div className="py-8 space-y-4">
@@ -126,7 +129,7 @@ function PurchaseHistory({ owner }: { owner: string }) {
     );
   }
 
-  if (loadError) {
+  if (loadError && !purchases.length) {
     return (
       <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
         <div className="py-16 flex flex-col items-center text-center gap-4">
@@ -146,9 +149,9 @@ function PurchaseHistory({ owner }: { owner: string }) {
         <div className="card-block bg-gradient-subtle p-6 md:p-8 mb-6">
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary mb-2">Your Purchases</h1>
           <p className="text-text-tertiary text-small md:text-body-lg">
-            You&apos;ve unlocked{" "}
+            Showing{" "}
             <span className="font-bold text-wine-text">{animatedPurchaseCount.toFixed(0)}</span>{" "}
-            exclusive pieces of content.
+            purchase records.
           </p>
         </div>
 
@@ -174,7 +177,7 @@ function PurchaseHistory({ owner }: { owner: string }) {
                     className="card-block p-4 md:p-6 animate-profile-reveal"
                     data-testid="purchase-item"
                     data-purchase-id={purchase.id}
-                    style={{ animationDelay: `${index * 80}ms` }}
+                    style={{ animationDelay: `${Math.min(index, 5) * 80}ms` }}
                   >
                     <div className="flex items-start gap-3 mb-3">
                       <div className="flex items-center gap-3 flex-1">
@@ -214,6 +217,19 @@ function PurchaseHistory({ owner }: { owner: string }) {
                     )}
                   </div>
                 ))}
+                {loadError && <p role="alert">{loadError}</p>}
+                {nextCursor && (
+                  <Button
+                    variant="outline"
+                    disabled={isLoading}
+                    onClick={() => {
+                      if (loadError) setReloadKey((k) => k + 1);
+                      else setCursor(nextCursor);
+                    }}
+                  >
+                    {isLoading ? "Loading…" : loadError ? "Try again" : "Load older purchases"}
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -225,14 +241,14 @@ function PurchaseHistory({ owner }: { owner: string }) {
                 <h2 className="text-small font-semibold text-text-primary mb-4">Summary</h2>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-small text-text-tertiary">Total Purchases</span>
+                    <span className="text-small text-text-tertiary">Purchases shown</span>
                     <span className="font-bold text-text-primary">
                       {animatedPurchaseCount.toFixed(0)}
                     </span>
                   </div>
                   <div className="h-px bg-border-base" />
                   <div className="flex items-center justify-between">
-                    <span className="text-small text-text-tertiary">Total Spent</span>
+                    <span className="text-small text-text-tertiary">Amount shown</span>
                     <span className="font-bold text-text-primary">${animatedSpent.toFixed(2)}</span>
                   </div>
                 </div>

@@ -103,6 +103,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     ) {
       return privateMediaJson({ success: false, error: "Post not found" }, { status: 404 });
     }
+    const canInteract = post.archived_at == null;
     delete post.archived_at;
     post.media = await getPostMedia(postId);
     post.media_url = null;
@@ -112,7 +113,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       {
         success: true,
         post: safePost,
-        canView: canView,
+        canView,
+        canInteract,
       },
       { headers: PRIVATE_MEDIA_HEADERS }
     );

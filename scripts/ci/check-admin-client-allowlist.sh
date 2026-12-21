@@ -38,6 +38,8 @@ allowed=(
   "app/api/unlock/route.ts"
   # posts: admin client used for RLS bypass on creator post management
   "app/api/posts/[id]/route.ts"
+  # Creator-only set_post_archive RPC. Owner from live session, version and expected account required.
+  "app/api/posts/[id]/archive/route.ts"
   # payments: create Stripe checkout session, needs user profile lookup
   "app/api/payments/create-checkout-session/route.ts"
   # payments: Stripe webhook handler, processes payment events server-side

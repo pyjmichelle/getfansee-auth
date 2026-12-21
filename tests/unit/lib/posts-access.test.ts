@@ -645,7 +645,8 @@ describe("ordinary creator archive", () => {
     state.purchases.set("paid", true);
     const response = await detail();
     expect(response.status).toBe(200);
-    const { post } = await response.json();
+    const { post, canInteract } = await response.json();
+    expect(canInteract).toBe(false);
     expect(post.content).toBe("paid secret body");
     expect(post).not.toHaveProperty("archived_at");
     state.rows = [{ ...archived, review_status: "rejected" }];
