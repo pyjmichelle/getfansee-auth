@@ -88,10 +88,34 @@ CREATE POLICY archive_limit ON public.posts AS RESTRICTIVE FOR SELECT
   USING (archived_at IS NULL OR creator_id=auth.uid() OR
     (visibility='ppv' AND review_status='approved' AND deleted_at IS NULL AND NOT removed_by_admin
       AND EXISTS(SELECT 1 FROM public.purchases p WHERE p.post_id=posts.id AND p.fan_id=auth.uid())));
+-- A tag preview does not confer paid access. Preserve discoverable locked
+-- previews without granting the caller access to private post columns.
+CREATE FUNCTION public.post_allows_discovery(p_post uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS(SELECT 1 FROM public.posts p WHERE p.id=p_post
+    AND p.archived_at IS NULL AND p.deleted_at IS NULL AND NOT p.removed_by_admin
+    AND (p.review_status='approved' OR p.creator_id=auth.uid()))
+$$;
+REVOKE ALL ON FUNCTION public.post_allows_discovery(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.post_allows_discovery(uuid) TO authenticated,service_role;
 CREATE POLICY archive_limit ON public.post_tags AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (EXISTS(SELECT 1 FROM public.posts p WHERE p.id=post_id));
+  USING (public.post_allows_discovery(post_id));
 CREATE POLICY archive_limit ON public.post_likes AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (EXISTS(SELECT 1 FROM public.posts p WHERE p.id=post_id));
+  USING (public.post_allows_discovery(post_id));
+CREATE POLICY archive_delete_limit ON public.post_tags AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (public.post_allows_discovery(post_id));
+REVOKE SELECT ON public.post_tags,public.post_likes,public.post_comments FROM PUBLIC,anon;
+
+-- An entitlement must be issued by the server. A legacy direct INSERT policy
+-- would let a browser manufacture an entitlement immediately before archival.
+DROP POLICY IF EXISTS purchases_insert_own ON public.purchases;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.purchases FROM PUBLIC,anon,authenticated;
+CREATE POLICY archive_purchase_insert ON public.purchases AS RESTRICTIVE FOR INSERT TO anon,authenticated
+  WITH CHECK(false);
+CREATE POLICY archive_purchase_update ON public.purchases AS RESTRICTIVE FOR UPDATE TO anon,authenticated
+  USING(false) WITH CHECK(false);
+CREATE POLICY archive_purchase_delete ON public.purchases AS RESTRICTIVE FOR DELETE TO anon,authenticated
+  USING(false);
 
 -- Preserve original RPC signatures, ownership, privileges, amounts and retry
 -- rules. Apply narrowly scoped changes only against the reviewed lock sites.
@@ -139,7 +163,13 @@ END $changes$;
 -- Backstop any alternate purchase path. Refunds DELETE and remain unaffected.
 CREATE FUNCTION public.guard_archive_reference() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE marked timestamptz;
 BEGIN
+  IF TG_OP IN ('DELETE','UPDATE') AND TG_TABLE_NAME='post_tags' THEN
+    SELECT archived_at INTO marked FROM public.posts WHERE id=OLD.post_id FOR SHARE;
+    IF marked IS NOT NULL THEN RAISE EXCEPTION 'Post archived' USING ERRCODE='GF409'; END IF;
+    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  END IF;
   IF NEW.post_id IS NOT NULL THEN
     PERFORM 1 FROM public.posts WHERE id=NEW.post_id AND archived_at IS NULL FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Post unavailable' USING ERRCODE='GF409'; END IF;
@@ -153,7 +183,7 @@ CREATE TRIGGER guard_archive_comment BEFORE INSERT OR UPDATE OF post_id ON publi
   FOR EACH ROW EXECUTE FUNCTION public.guard_archive_reference();
 CREATE TRIGGER guard_archive_like BEFORE INSERT OR UPDATE OF post_id ON public.post_likes
   FOR EACH ROW EXECUTE FUNCTION public.guard_archive_reference();
-CREATE TRIGGER guard_archive_tag BEFORE INSERT OR UPDATE OF post_id ON public.post_tags
+CREATE TRIGGER guard_archive_tag BEFORE INSERT OR UPDATE OR DELETE ON public.post_tags
   FOR EACH ROW EXECUTE FUNCTION public.guard_archive_reference();
 
 ALTER TABLE public.posts DROP CONSTRAINT posts_archive_writes_disabled;

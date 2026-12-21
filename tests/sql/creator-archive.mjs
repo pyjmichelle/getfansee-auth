@@ -31,6 +31,19 @@ export async function testCreatorArchive(db, creator, fan) {
          ('${free}','${creator}','free','approved',0,'open'),
          ('${others}','${creator}','subscribers','approved',0,'members');
      SET LOCAL ROLE service_role;`);
+    const tag = randomUUID();
+    await db.exec(`INSERT INTO tags(id,name,slug,category) VALUES('${tag}','${tag}','${tag}','content');
+      INSERT INTO post_tags(post_id,tag_id) VALUES('${paid}','${tag}');
+      SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',true)`);
+    const tags = () => scalar(`SELECT count(*)::int FROM post_tags WHERE post_id='${paid}'`);
+    assert.equal(await tags(), 1);
+    await fails(
+      () =>
+        db.exec(`INSERT INTO purchases(fan_id,post_id,paid_amount_cents,idempotency_key)
+      VALUES('${fan}','${paid}',100,'${randomUUID()}')`),
+      "42501"
+    );
+    await db.exec("SET LOCAL ROLE service_role");
     const initial = await version(paid),
       before = await count();
     await fails(() => change(paid, "archive", initial, fan), "GF404");
@@ -47,6 +60,10 @@ export async function testCreatorArchive(db, creator, fan) {
       VALUES('${fan}','${paid}',100,'${randomUUID()}')`);
     const receipt = await change(paid, "archive", initial);
     assert(receipt.archived_at);
+    await fails(() => db.exec(`DELETE FROM post_tags WHERE post_id='${paid}'`));
+    await db.exec("SET LOCAL ROLE authenticated");
+    assert.equal(await tags(), 0);
+    await db.exec("SET LOCAL ROLE service_role");
     assert.notEqual(receipt.archive_version, initial);
     await fails(() => change(paid, "restore", initial));
     await fails(() => change(paid, "archive", receipt.archive_version));
