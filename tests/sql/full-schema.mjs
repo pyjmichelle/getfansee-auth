@@ -1,3 +1,4 @@
+import { testCreatorArchive } from "./creator-archive.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createTestDatabase, nativeSql } from "./sql-runtime.mjs";
@@ -229,6 +230,7 @@ assert.equal(
 await db.exec("RESET ROLE");
 // Preserve every baseline assertion above, then exercise the timestamped patches
 // against the actual application schema, including its profile/post triggers.
+const archiveMigration = "20261221030000_creator_archive.sql";
 const upgrades = [
   "20261123021538_harden_public_referral_projection.sql",
   "20261126160114_private_media_gateway.sql",
@@ -245,7 +247,7 @@ assert.deepEqual(
   readdirSync("migrations")
     .filter((name) => /^[0-9]{14}_.*\.sql$/.test(name))
     .sort(),
-  upgrades
+  [...upgrades, archiveMigration]
 );
 // Exercise a production-shaped staged rollout in a rollback-only transaction.
 // Then run the unchanged full upgrade stream below, starting from the same base.
@@ -299,6 +301,7 @@ await assert.rejects(
   db.exec(`UPDATE posts SET archived_at = now() WHERE id='${paidPost}'`),
   /posts_archive_writes_disabled/
 );
+await db.exec(readFileSync(`migrations/${archiveMigration}`, "utf8"));
 // Verify owner and Fan projections after a real upgrade with pre-existing accounts.
 await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',false)`);
 await assert.rejects(db.exec(`UPDATE profiles SET role='creator' WHERE id='${fan}'`));
@@ -602,6 +605,7 @@ await assert.rejects(
   db.exec(`SELECT resolve_report_atomic('${admin}','${deleteReport}','delete','reviewed')`)
 );
 await db.exec("RESET ROLE");
+await testCreatorArchive(db, creator, fan);
 await db.close();
 console.log(
   `PASS full-schema bootstrap: all 69 baseline migrations/assertions plus all timestamped upgrades, role and review visibility; atomic moderation and private audit ACL. Engine=${nativeSql ? "PostgreSQL" : "PGlite"}.`
