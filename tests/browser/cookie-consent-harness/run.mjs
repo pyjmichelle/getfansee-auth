@@ -111,6 +111,7 @@ for (const file of [
   "components/cookie-consent.tsx",
   "components/cookie-consent.module.css",
   "components/age-gate.tsx",
+  "components/age-gate.css",
   "app/auth/AuthFrame.tsx",
   "app/auth/AuthPageClient.tsx",
   "app/auth/auth-v6.css",
@@ -190,6 +191,13 @@ try {
       ).toBeVisible();
       await expect(banner).toHaveCount(0);
       assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null);
+      const gate = page.getByRole("dialog", { name: "Age verification", exact: true });
+      await expect(gate).toHaveCSS("background-color", "rgb(24, 24, 27)");
+      await expect(page.getByTestId("age-gate-yes")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(gate).toBeVisible();
+      assert(await gate.evaluate((el) => el.matches(":modal") && el.scrollWidth <= el.clientWidth));
+      await page.screenshot({ path: path.join(evidence, name + "-age.png") });
       await page.getByTestId("age-gate-yes").click();
       await expect(banner).toBeVisible();
       await expect(banner).toHaveAttribute("aria-modal", "false");

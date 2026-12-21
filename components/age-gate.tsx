@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import "./age-gate.css";
 import { Button } from "@/components/ui/button";
 import { ShieldAlert } from "@/lib/icons";
 
@@ -51,6 +52,14 @@ export function AgeGate({ children }: AgeGateProps) {
     setIsVerified(verified);
     setIsChecking(false);
   }, []);
+
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const gate = dialog.current;
+    if (!gate || isChecking || isExemptRoute || isVerified || showDenied) return;
+    gate.showModal();
+    return () => gate.close();
+  }, [isChecking, isExemptRoute, isVerified, showDenied]);
 
   const handleConfirmAge = () => {
     localStorage.setItem(AGE_VERIFIED_KEY, AGE_VERIFIED_VALUE);
@@ -114,28 +123,21 @@ export function AgeGate({ children }: AgeGateProps) {
     return <>{children}</>;
   }
 
-  // Checking or unverified: render children underneath the gate overlay.
-  // Children are always interactive-eligible — the fixed overlay captures pointer events,
-  // eliminating the "visible but unclickable" deadclick window from the previous approach.
+  // Native modality keeps focus and pointer interaction off the page underneath.
   return (
     <>
       {children}
-      {/* Gate overlay — shown while checking or while unverified */}
-      <div
-        className="fixed inset-0 glass-overlay flex items-center justify-center p-4"
-        style={{ zIndex: "var(--z-age-gate)" as unknown as number }}
-        aria-modal="true"
-        role="dialog"
-        aria-label="Age verification"
-      >
-        {isChecking ? (
-          // Brief loading state while reading localStorage — avoids layout flash
-          <div className="min-h-dvh bg-bg-base" aria-hidden="true" />
-        ) : (
-          <div
-            className="glass-panel rounded-[var(--radius-lg)] border border-border-default p-6 max-w-sm w-full"
-            data-testid="age-gate-modal"
-          >
+      {isChecking ? (
+        <div className="age-check-loading" aria-hidden="true" />
+      ) : (
+        <dialog
+          ref={dialog}
+          className="age-check-dialog"
+          aria-label="Age verification"
+          aria-modal="true"
+          onCancel={(event) => event.preventDefault()}
+        >
+          <div data-testid="age-gate-modal">
             <div className="flex flex-col items-center text-center mb-5">
               <div className="size-12 rounded-full bg-[var(--wine)]/15 border border-[var(--wine)]/20 flex items-center justify-center mb-3">
                 <ShieldAlert className="size-5 text-wine-text" aria-hidden="true" />
@@ -178,8 +180,8 @@ export function AgeGate({ children }: AgeGateProps) {
               </a>
             </p>
           </div>
-        )}
-      </div>
+        </dialog>
+      )}
     </>
   );
 }

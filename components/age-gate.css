@@ -1,0 +1,38 @@
+.age-check-loading {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-age-gate);
+  background: #09090b;
+}
+.age-check-dialog::backdrop {
+  background: rgb(0 0 0 / 85%);
+}
+.age-check-dialog {
+  margin: auto;
+  width: min(384px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #3f3f46;
+  border-radius: 20px;
+  background: #18181b;
+  color: #fafafa;
+  padding: 24px;
+}
+.age-check-dialog p,
+.age-check-dialog [data-testid="age-gate-no"] {
+  color: #d4d4d8;
+}
+.age-check-dialog [data-testid="age-gate-yes"] {
+  border-radius: 999px;
+  border-color: transparent;
+  background: #fafafa;
+  color: #09090b;
+}
+.age-check-dialog [data-testid="age-gate-yes"]:hover {
+  background: #e4e4e7;
+}
+.age-check-dialog :focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
