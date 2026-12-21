@@ -193,7 +193,19 @@ try {
       assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null);
       const gate = page.getByRole("dialog", { name: "Age verification", exact: true });
       await expect(gate).toHaveCSS("background-color", "rgb(24, 24, 27)");
+      assert.equal(
+        await gate.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor),
+        "rgb(9, 9, 11)"
+      );
       await expect(page.getByTestId("age-gate-yes")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(gate.getByRole("button", { name: /^Exit/ })).toBeFocused();
+      await page.keyboard.press("Tab");
+      const terms = gate.getByRole("link", { name: "Terms of Service" });
+      await expect(terms).toBeFocused();
+      await expect(terms).toBeInViewport();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Escape");
       await expect(gate).toBeVisible();
       assert(await gate.evaluate((el) => el.matches(":modal") && el.scrollWidth <= el.clientWidth));

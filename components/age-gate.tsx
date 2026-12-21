@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import "./age-gate.css";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,7 @@ export function AgeGate({ children }: AgeGateProps) {
   }, []);
 
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const gate = dialog.current;
     if (!gate || isChecking || isExemptRoute || isVerified || showDenied) return;
     gate.showModal();
@@ -157,7 +157,6 @@ export function AgeGate({ children }: AgeGateProps) {
                 className="w-full"
                 onClick={handleConfirmAge}
                 data-testid="age-gate-yes"
-                aria-label="I am 18 or older — confirm and enter site"
               >
                 Enter Site — I am 18+
               </Button>
@@ -167,7 +166,7 @@ export function AgeGate({ children }: AgeGateProps) {
                 className="w-full"
                 onClick={handleDenyAge}
                 data-testid="age-gate-no"
-                aria-label="I am under 18 years old"
+                aria-label="Exit — I am under 18 years old"
               >
                 Exit
               </Button>

@@ -5,7 +5,7 @@
   background: #09090b;
 }
 .age-check-dialog::backdrop {
-  background: rgb(0 0 0 / 85%);
+  background: #09090b;
 }
 .age-check-dialog {
   margin: auto;
