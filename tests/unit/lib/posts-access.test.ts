@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   viewerMissing: false,
   viewerError: false,
   viewerAgeVerified: true,
+  rpc: vi.fn(),
+  update: vi.fn(),
 }));
 
 function query(table: string) {
@@ -35,6 +37,7 @@ function query(table: string) {
 
   const builder = {
     select: vi.fn().mockReturnThis(),
+    update: state.update.mockReturnThis(),
     eq: vi.fn((key: string, value: unknown) => {
       state.filters.push([key, value]);
       return builder;
@@ -46,6 +49,7 @@ function query(table: string) {
     in: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     range: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
     single: vi.fn(() =>
       Promise.resolve({
         data:
@@ -94,7 +98,7 @@ function query(table: string) {
 vi.mock("@/lib/supabase-admin", () => ({
   getSupabaseAdminClient: () => {
     if (state.adminThrows) throw new Error("admin unavailable");
-    return { from: query };
+    return { from: query, rpc: state.rpc };
   },
 }));
 vi.mock("@/lib/supabase-server", () => ({ getSupabaseServerClient: () => ({ from: query }) }));
@@ -143,6 +147,8 @@ vi.mock("@/lib/post-media", () => ({
 }));
 
 import {
+  deletePost,
+  updatePost,
   getPost,
   getPostAccessMap,
   listCreatorPosts,
@@ -647,5 +653,64 @@ describe("ordinary creator archive", () => {
     state.rows = [archived];
     state.purchases.clear();
     expect((await detail()).status).toBe(404);
+  });
+});
+
+describe("owner library archive projection", () => {
+  const version = "ac920f08-5eac-4fb8-9741-f60b4cbec3ec";
+  const archived_at = "2026-12-21T00:00:00Z";
+  const library = () => listCreatorPosts("creator", null, { cursor: null });
+  beforeEach(() => {
+    state.user = { id: "creator", email: "creator@example.test" };
+    state.rows = [{ ...paidPost(), archive_version: version, archived_at }];
+  });
+  it("refuses deletion of archived content before attempting a mutation", async () => {
+    state.update.mockClear();
+    expect(await deletePost("paid")).toBe(false);
+    expect(state.update).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["GF404", 404],
+    ["GF409", 409],
+  ] as const)("propagates the edit lock %s", async (code, status) => {
+    state.rpc.mockResolvedValueOnce({ error: { code } });
+    await expect(updatePost("paid", { title: "edited" })).rejects.toMatchObject({ status });
+    expect(state.rpc).toHaveBeenCalledWith(
+      "commit_media_post",
+      expect.objectContaining({ p_owner: "creator", p_post: "paid" })
+    );
+  });
+  it("only projects the archive version on the private paged library", async () => {
+    expect((await library())[0]).toMatchObject({ archive_version: version, archived_at });
+    expect(state.filters).not.toContainEqual(["archived_at", null]);
+    expect(await listCreatorPosts("creator", null)).toEqual([]);
+    expect(state.filters).toContainEqual(["archived_at", null]);
+    state.rows = [{ ...paidPost(), archive_version: version, archived_at: null }];
+    const [publicPost] = await listCreatorPosts("creator", null);
+    expect(publicPost).not.toHaveProperty("archive_version");
+    expect(publicPost).not.toHaveProperty("archived_at");
+  });
+  it("does not allow another viewer to request the owner's archived rows", async () => {
+    state.user = { id: "fan", email: "fan@example.test" };
+    await expect(library()).rejects.toMatchObject({ status: 403 });
+    expect(await listCreatorPosts("creator", null)).toEqual([]);
+  });
+  it.each(["pending", "rejected", "unknown"])(
+    "omits controls on %s rows",
+    async (review_status) => {
+      state.rows[0].review_status = review_status;
+      expect((await library())[0]).not.toHaveProperty("archive_version");
+    }
+  );
+  it("keeps free transitions available while withholding PPV without KYC and subscriptions", async () => {
+    state.viewerAgeVerified = false;
+    state.rows = ["free", "ppv", "subscribers"].map((visibility) => ({
+      ...paidPost(visibility),
+      id: visibility,
+      archive_version: version,
+      archived_at: null,
+    }));
+    const posts = await library();
+    expect(posts.map((post) => post.archive_version)).toEqual([version, undefined, undefined]);
   });
 });

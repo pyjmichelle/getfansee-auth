@@ -16,7 +16,7 @@ import { getVisitorCountry, isCountryBlocked } from "./geo-utils";
 import { batchCheckSubscriptions, batchCheckPurchases } from "./paywall";
 import type { Post, PostVisibility } from "./types";
 import { HttpError } from "./http-errors";
-import { MAX_MEDIA_FILES, type MediaFile } from "./media-contract";
+import { MAX_MEDIA_FILES, UUID_RE, type MediaFile } from "./media-contract";
 import { getOwnerUpload, requireMediaViewer, verifyStoredUpload } from "./media-server";
 
 /** A missing public creator is unavailable content; a failed lookup is an outage. */
@@ -290,8 +290,8 @@ export async function listCreatorPosts(
       .from("posts")
       .select("*")
       .eq("creator_id", creatorId)
-      .is("deleted_at", null)
-      .is("archived_at", null);
+      .is("deleted_at", null);
+    if (!page) postsQuery = postsQuery.is("archived_at", null);
     if (user?.id !== creatorId) postsQuery = postsQuery.eq("review_status", "approved");
     if (page?.cursor) {
       const { created, id } = page.cursor;
@@ -321,26 +321,39 @@ export async function listCreatorPosts(
       preview_enabled: boolean;
       watermark_enabled: boolean | null;
       review_status?: unknown;
+      archive_version?: string;
+      archived_at?: string | null;
       likes_count: number | null;
       created_at: string;
     }
-    const posts = (data || []).map((post: PostData) => ({
-      id: post.id,
-      creator_id: post.creator_id,
-      ...(user.id === creatorId && post.creator_id === user.id
-        ? { review_status: reviewStatus(post.review_status) }
-        : {}),
-      title: post.title,
-      content: post.content,
-      media_url: null,
-      is_locked: post.is_locked || post.visibility !== "free",
-      visibility: post.visibility ?? "",
-      price_cents: post.price_cents ?? null,
-      preview_enabled: post.preview_enabled || false,
-      watermark_enabled: post.watermark_enabled !== undefined ? post.watermark_enabled : true,
-      likes_count: post.likes_count ?? null,
-      created_at: post.created_at,
-    }));
+    const posts = (data || [])
+      .filter((post: PostData) => (page ? post.creator_id === user.id : post.archived_at == null))
+      .map((post: PostData) => ({
+        ...(page ? { archived_at: post.archived_at ?? null } : {}),
+        ...(page &&
+        post.review_status === "approved" &&
+        (post.visibility === "free" ||
+          (post.visibility === "ppv" && liveViewer.profile.age_verified === true)) &&
+        typeof post.archive_version === "string" &&
+        UUID_RE.test(post.archive_version)
+          ? { archive_version: post.archive_version }
+          : {}),
+        id: post.id,
+        creator_id: post.creator_id,
+        ...(user.id === creatorId && post.creator_id === user.id
+          ? { review_status: reviewStatus(post.review_status) }
+          : {}),
+        title: post.title,
+        content: post.content,
+        media_url: null,
+        is_locked: post.is_locked || post.visibility !== "free",
+        visibility: post.visibility ?? "",
+        price_cents: post.price_cents ?? null,
+        preview_enabled: post.preview_enabled || false,
+        watermark_enabled: post.watermark_enabled !== undefined ? post.watermark_enabled : true,
+        likes_count: post.likes_count ?? null,
+        created_at: post.created_at,
+      }));
 
     // 加载媒体资源
     const postIds = posts.map((p) => p.id);
@@ -661,6 +674,10 @@ export async function updatePost(
     p_fields: fields,
     p_uploads: (updates.mediaFiles ?? []).map((file) => file.uploadId),
   });
+  // commit_media_post serializes edits with archive transitions under the post row lock.
+  if (error?.code === "GF409")
+    throw new HttpError(409, "POST_CHANGED", "Reload your library before editing.");
+  if (error?.code === "GF404") throw new HttpError(404, "POST_UNAVAILABLE", "Post unavailable");
   if (error) throw new Error("Post could not be saved");
   return !!data;
 }
@@ -693,17 +710,12 @@ async function validatePostUploads(ownerId: string, files: MediaFile[]): Promise
 export async function deletePost(postId: string): Promise<boolean> {
   try {
     const supabase = getSupabaseAdminClient();
-    await requireMediaViewer(undefined, true);
-    const user = await getCurrentUser();
-    if (!user) {
-      console.error("[posts] deletePost: no user");
-      return false;
-    }
+    const { user } = await requireMediaViewer(undefined, true);
 
     // 验证是否为 post 的 creator
     const { data: post, error: postError } = await supabase
       .from("posts")
-      .select("creator_id, deleted_at")
+      .select("creator_id, deleted_at, archived_at")
       .eq("id", postId)
       .single();
 
@@ -712,7 +724,7 @@ export async function deletePost(postId: string): Promise<boolean> {
       return false;
     }
 
-    if (post.creator_id !== user.id) {
+    if (post.creator_id !== user.id || post.archived_at != null || post.deleted_at != null) {
       console.error("[posts] deletePost: not authorized");
       return false;
     }
@@ -723,6 +735,7 @@ export async function deletePost(postId: string): Promise<boolean> {
       .update({ deleted_at: new Date().toISOString() })
       .eq("id", postId)
       .eq("creator_id", user.id)
+      .is("deleted_at", null)
       .is("archived_at", null)
       .select("id");
 

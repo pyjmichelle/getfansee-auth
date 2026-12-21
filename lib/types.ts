@@ -28,6 +28,9 @@ export type Creator = {
 };
 
 export type Post = {
+  // Private paged creator library only. Version is absent when transitions are unavailable.
+  archived_at?: string | null;
+  archive_version?: string;
   review_status?: import("./post-review").ReviewStatus;
   id: string;
   creator_id?: string;
