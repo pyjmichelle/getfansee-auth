@@ -615,3 +615,37 @@ describe("owner paid read uses current trusted KYC", () => {
     }
   );
 });
+
+describe("ordinary creator archive", () => {
+  const detail = () =>
+    GET(new NextRequest("https://app.test/api/posts/paid"), {
+      params: Promise.resolve({ id: "paid" }),
+    });
+
+  it.each(["free", "subscribers", "ppv"])(
+    "does not expose a %s preview to a non-buyer",
+    async (visibility) => {
+      state.rows = [{ ...paidPost(visibility), archived_at: "2026-12-21T00:00:00Z" }];
+      state.subscriptions.set("creator", true);
+      const response = await detail();
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain("paid secret body");
+    }
+  );
+
+  it("keeps an approved purchase readable until refund or moderation", async () => {
+    const archived = { ...paidPost(), archived_at: "2026-12-21T00:00:00Z" };
+    state.rows = [archived];
+    state.purchases.set("paid", true);
+    const response = await detail();
+    expect(response.status).toBe(200);
+    const { post } = await response.json();
+    expect(post.content).toBe("paid secret body");
+    expect(post).not.toHaveProperty("archived_at");
+    state.rows = [{ ...archived, review_status: "rejected" }];
+    expect((await detail()).status).toBe(404);
+    state.rows = [archived];
+    state.purchases.clear();
+    expect((await detail()).status).toBe(404);
+  });
+});

@@ -35,7 +35,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         .select(
           `
           id, creator_id, title, content, media_url, visibility, price_cents,
-          preview_enabled, watermark_enabled, likes_count, created_at, review_status,
+          preview_enabled, watermark_enabled, likes_count, created_at, review_status, archived_at,
           creator:profiles!posts_creator_id_fkey(
             id,
             display_name,
@@ -54,7 +54,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         );
       }
       if (!postError && data) {
-        post = data;
+        post = { ...data };
       }
     } catch (adminError) {
       console.warn(
@@ -95,6 +95,15 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       liveViewer
     );
     const canView = access.get(postId) === true;
+    // An archive cannot be advertised as a locked preview or a new purchase.
+    if (
+      post.archived_at != null &&
+      post.creator_id !== user.id &&
+      (post.visibility !== "ppv" || !canView)
+    ) {
+      return privateMediaJson({ success: false, error: "Post not found" }, { status: 404 });
+    }
+    delete post.archived_at;
     post.media = await getPostMedia(postId);
     post.media_url = null;
     const safePost = sanitizePostForViewer(post, canView);

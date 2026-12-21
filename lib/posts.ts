@@ -290,7 +290,8 @@ export async function listCreatorPosts(
       .from("posts")
       .select("*")
       .eq("creator_id", creatorId)
-      .is("deleted_at", null);
+      .is("deleted_at", null)
+      .is("archived_at", null);
     if (user?.id !== creatorId) postsQuery = postsQuery.eq("review_status", "approved");
     if (page?.cursor) {
       const { created, id } = page.cursor;
@@ -389,6 +390,7 @@ export async function getPost(postId: string): Promise<Post | null> {
       .eq("id", postId)
       .eq("creator_id", user.id)
       .is("deleted_at", null)
+      .is("archived_at", null)
       .single();
 
     if (error || !data) {
@@ -483,6 +485,7 @@ export async function listFeed(
       `
       )
       .is("deleted_at", null)
+      .is("archived_at", null)
       .eq("review_status", "approved")
       .order("created_at", { ascending: false })
       .range(offset, offset + limit * 2 - 1); // 获取更多，因为可能被地理屏蔽过滤掉一些
@@ -720,6 +723,7 @@ export async function deletePost(postId: string): Promise<boolean> {
       .update({ deleted_at: new Date().toISOString() })
       .eq("id", postId)
       .eq("creator_id", user.id)
+      .is("archived_at", null)
       .select("id");
 
     if (error || deletedRows?.length !== 1) {

@@ -239,6 +239,7 @@ const upgrades = [
   "20261214040000_creator_post_requests.sql",
   "20261218090000_creator_post_drafts.sql",
   "20261220010000_creator_draft_media.sql",
+  "20261221021500_archive_read_preparation.sql",
 ];
 assert.deepEqual(
   readdirSync("migrations")
@@ -290,6 +291,14 @@ assert.equal(
 for (const migration of upgrades) {
   await db.exec(readFileSync(`migrations/${migration}`, "utf8"));
 }
+assert.equal(
+  (await db.query(`SELECT archived_at FROM posts WHERE id='${paidPost}'`)).rows[0].archived_at,
+  null
+);
+await assert.rejects(
+  db.exec(`UPDATE posts SET archived_at = now() WHERE id='${paidPost}'`),
+  /posts_archive_writes_disabled/
+);
 // Verify owner and Fan projections after a real upgrade with pre-existing accounts.
 await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',false)`);
 await assert.rejects(db.exec(`UPDATE profiles SET role='creator' WHERE id='${fan}'`));

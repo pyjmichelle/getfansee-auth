@@ -131,7 +131,7 @@ export async function authorizeAttachedMedia(id: string, request: NextRequest) {
   if (!media || media.storage_bucket !== MEDIA_BUCKET) throw denied();
   const { data: post, error: postError } = await admin
     .from("posts")
-    .select("id, creator_id, visibility, review_status, deleted_at")
+    .select("id, creator_id, visibility, review_status, deleted_at, archived_at")
     .eq("id", media.post_id)
     .maybeSingle();
   if (postError) throw unavailable();
@@ -153,6 +153,8 @@ export async function authorizeAttachedMedia(id: string, request: NextRequest) {
       throw denied();
   } else {
     if (post.review_status !== "approved") throw denied();
+    // Only the existing purchase check below can authorize an archived asset.
+    if (post.archived_at != null && post.visibility !== "ppv") throw denied();
     if (post.visibility === "subscribers") {
       const column = await resolveSubscriptionUserColumn(admin);
       const { data, error } = await admin

@@ -330,3 +330,27 @@ describe("stored completion size anchors media HTTP metadata", () => {
     expect(await response.text()).not.toContain("PRIVATE");
   });
 });
+
+describe("archive media entitlement", () => {
+  it.each(["free", "subscribers"])(
+    "blocks archived %s assets even with a subscription",
+    async (visibility) => {
+      Object.assign(state.rows.posts as object, {
+        visibility,
+        archived_at: "2026-12-21T00:00:00Z",
+      });
+      expect((await GET(request(), context)).status).toBe(404);
+      expect(state.signed).toBe(0);
+    }
+  );
+  it("checks the live purchase on every archived PPV request", async () => {
+    Object.assign(state.rows.posts as object, {
+      visibility: "ppv",
+      archived_at: "2026-12-21T00:00:00Z",
+    });
+    expect((await GET(request(), context)).status).toBe(200);
+    state.rows.purchases = [];
+    expect((await GET(request(), context)).status).toBe(404);
+    expect(state.signed).toBe(1);
+  });
+});
