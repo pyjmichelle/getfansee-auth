@@ -78,6 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       )
       .in("id", postIds)
       .is("deleted_at", null)
+      .is("archived_at", null)
       .eq("review_status", "approved")
       .order("created_at", { ascending: false });
 

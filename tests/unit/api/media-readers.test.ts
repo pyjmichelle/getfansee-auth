@@ -126,6 +126,7 @@ const post = (id: string, extra = {}) => ({
   likes_count: 7,
   created_at: "2026-11-26",
   deleted_at: null,
+  archived_at: null,
   review_status: "approved",
   media_url: "https://storage/token-secret",
   ...extra,

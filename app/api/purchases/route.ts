@@ -1,18 +1,16 @@
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth-server";
+import type { NextRequest } from "next/server";
+import { requireMediaViewer } from "@/lib/media-server";
+import { mediaError, privateMediaJson } from "@/lib/media-response";
+import { getVisitorCountry, isCountryBlocked } from "@/lib/geo-utils";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 
-/**
- * GET /api/purchases
- * 当前用户的购买记录（E2E 与调试用）
- */
-export async function GET() {
+// Receipts use the buyer session and post RLS. Body and media require a fresh detail request.
+export async function GET(request: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
+    const { user } = await requireMediaViewer(request);
+    const expected = request.headers.get("X-Expected-User-Id");
+    if (expected !== null && expected !== user.id)
+      return privateMediaJson({ error: "Account changed" }, { status: 409 });
     const supabase = await getSupabaseServerClient();
     const { data, error } = await supabase
       .from("purchases")
@@ -25,7 +23,6 @@ export async function GET() {
         posts:post_id (
           id,
           title,
-          content,
           creator_id
         )
       `
@@ -34,24 +31,11 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(200);
 
-    if (error) {
-      const isTestMode =
-        process.env.NEXT_PUBLIC_TEST_MODE === "true" ||
-        process.env.PLAYWRIGHT_TEST_MODE === "true" ||
-        process.env.E2E === "1";
-      const isKnownRlsRecursion = error.code === "42P17";
-      if (isTestMode || isKnownRlsRecursion) {
-        return NextResponse.json({ data: [], degraded: true });
-      }
-
-      console.error("[api/purchases] error:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+    if (error) throw error;
 
     type PurchasePost = {
       id: string;
       title?: string | null;
-      content?: string | null;
       creator_id: string;
     };
 
@@ -75,19 +59,28 @@ export async function GET() {
       new Set(rows.map((row) => getPost(row.posts)?.creator_id).filter((id): id is string => !!id))
     );
 
-    const { data: creators } =
+    const { data: creators, error: creatorError } =
       creatorIds.length > 0
         ? await supabase
             .from("public_creator_profiles")
-            .select("id, display_name, avatar_url")
+            .select("id, display_name, avatar_url, blocked_countries")
             .in("id", creatorIds)
-        : { data: [] };
-    type CreatorRow = { id: string; display_name: string | null; avatar_url: string | null };
+        : { data: [], error: null };
+    if (creatorError) throw creatorError;
+    const country = await getVisitorCountry();
+    type CreatorRow = {
+      blocked_countries: string[] | null;
+      id: string;
+      display_name: string | null;
+      avatar_url: string | null;
+    };
     const creatorMap = new Map(
-      ((creators as CreatorRow[] | null) || []).map((creator) => [
-        creator.id,
-        { id: creator.id, display_name: creator.display_name, avatar_url: creator.avatar_url },
-      ])
+      ((creators as CreatorRow[] | null) || [])
+        .filter((c) => !country || !isCountryBlocked(c.blocked_countries, country))
+        .map((creator) => [
+          creator.id,
+          { id: creator.id, display_name: creator.display_name, avatar_url: creator.avatar_url },
+        ])
     );
 
     const list = rows.map((row) => {
@@ -99,22 +92,20 @@ export async function GET() {
         paid_amount_cents: row.paid_amount_cents,
         created_at: row.created_at,
         amount: row.paid_amount_cents / 100,
-        post: post
-          ? {
-              id: post.id,
-              title: post.title || "",
-              content: post.content || "",
-              creator_id: post.creator_id,
-              creator: creator || null,
-            }
-          : null,
+        post:
+          post && creator
+            ? {
+                id: post.id,
+                title: post.title || "",
+                creator_id: post.creator_id,
+                creator: creator || null,
+              }
+            : null,
       };
     });
 
-    return NextResponse.json({ data: list });
-  } catch (err: unknown) {
-    console.error("[api/purchases] exception:", err);
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return privateMediaJson({ data: list });
+  } catch (error) {
+    return mediaError(error);
   }
 }

@@ -130,6 +130,7 @@ const post = (id: string, creator_id = "creator", extra = {}) => ({
   price_cents: null,
   review_status: "approved",
   deleted_at: null,
+  archived_at: null,
   ...extra,
 });
 const request = (path: string) => new NextRequest(`http://localhost${path}`);
@@ -153,12 +154,13 @@ describe("public content routes after private profiles are locked", () => {
       ],
       posts: [
         post("ok"),
+        post("archived", "creator", { archived_at: "2026-12-21T00:00:00Z" }),
         post("deleted", "creator", { deleted_at: "2026-01-01" }),
         post("pending", "creator", { review_status: "pending" }),
         post("banned", "banned-creator"),
       ],
       tags: [{ id: "tag", name: "Art", category: "content" }],
-      post_tags: ["ok", "deleted", "pending", "banned"].map((post_id) => ({
+      post_tags: ["ok", "archived", "deleted", "pending", "banned"].map((post_id) => ({
         tag_id: "tag",
         post_id,
       })),

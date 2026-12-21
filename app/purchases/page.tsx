@@ -20,193 +20,69 @@ type Purchase = {
   post?: {
     id: string;
     title?: string;
-    content: string;
     creator_id: string;
     creator?: {
       id: string;
       display_name: string;
       avatar_url?: string | null;
     };
-  };
+  } | null;
 };
 
 export default function PurchasesPage() {
   const router = useRouter();
   const auth = useAuth();
+  const owner = auth.authenticated ? auth.user?.id : undefined;
+  useEffect(() => {
+    if (!owner) router.replace("/auth");
+  }, [owner, router]);
+  if (!owner) return null;
+  return <PurchaseHistory key={owner} owner={owner} />;
+}
+
+function PurchaseHistory({ owner }: { owner: string }) {
+  const auth = useAuth();
+  const currentUser = {
+    username: auth.profile?.display_name || auth.user?.email?.split("@")[0] || "user",
+    role: (auth.profile?.role || "fan") as "fan" | "creator",
+    avatar: auth.profile?.avatar_url || undefined,
+  };
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [currentUser, setCurrentUser] = useState<{
-    username: string;
-    role: "fan" | "creator";
-    avatar?: string;
-  } | null>(null);
-  const isTestMode = process.env.NEXT_PUBLIC_TEST_MODE === "true";
   useSkeletonMetric("purchases_page", isLoading);
-
   useEffect(() => {
-    const loadData = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let active = true;
+    async function load() {
       setIsLoading(true);
       setLoadError(null);
       try {
-        if (!auth.authenticated || !auth.user) {
-          if (isTestMode) {
-            setCurrentUser({
-              username: "test-user",
-              role: "fan",
-            });
-            setIsLoading(false);
-            setPurchases([]);
-            return;
-          }
-          router.push("/auth");
-          return;
-        }
-
-        setCurrentUser({
-          username: auth.profile?.display_name || auth.user.email.split("@")[0] || "user",
-          role: (auth.profile?.role || "fan") as "fan" | "creator",
-          avatar: auth.profile?.avatar_url || undefined,
+        const response = await fetch("/api/purchases", {
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { "X-Expected-User-Id": owner },
         });
-
-        const purchasesResponse = await fetch("/api/purchases", { cache: "no-store" });
-        if (!purchasesResponse.ok) {
-          if (isTestMode) {
-            setPurchases([
-              {
-                id: "mock-purchase-1",
-                post_id: "mock-post-1",
-                paid_amount_cents: 1500,
-                created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-                post: {
-                  id: "mock-post-1",
-                  title: "Behind the Scenes — Exclusive Photoshoot",
-                  content: "Exclusive behind-the-scenes content from the latest studio session.",
-                  creator_id: "mock-creator-1",
-                  creator: {
-                    id: "mock-creator-1",
-                    display_name: "Elena Rose",
-                    avatar_url: "/creator-avatar.png",
-                  },
-                },
-              },
-              {
-                id: "mock-purchase-2",
-                post_id: "mock-post-2",
-                paid_amount_cents: 999,
-                created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-                post: {
-                  id: "mock-post-2",
-                  title: "Summer Collection Preview",
-                  content: "Exclusive preview of the upcoming summer collection.",
-                  creator_id: "mock-creator-2",
-                  creator: {
-                    id: "mock-creator-2",
-                    display_name: "Maya Styles",
-                    avatar_url: "/artist-creator-avatar.jpg",
-                  },
-                },
-              },
-            ]);
-          } else {
-            console.error("[purchases] failed to load purchases:", purchasesResponse.status);
-            setLoadError("Failed to load your purchases. Please try again.");
-          }
-          return;
-        }
-        const purchasesPayload = (await purchasesResponse.json()) as { data?: Purchase[] };
-        const loadedPurchases = purchasesPayload.data || [];
-        setPurchases(
-          isTestMode && loadedPurchases.length === 0
-            ? [
-                {
-                  id: "mock-purchase-1",
-                  post_id: "mock-post-1",
-                  paid_amount_cents: 1500,
-                  created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-                  post: {
-                    id: "mock-post-1",
-                    title: "Behind the Scenes — Exclusive Photoshoot",
-                    content: "Exclusive behind-the-scenes content from the latest studio session.",
-                    creator_id: "mock-creator-1",
-                    creator: {
-                      id: "mock-creator-1",
-                      display_name: "Elena Rose",
-                      avatar_url: "/creator-avatar.png",
-                    },
-                  },
-                },
-                {
-                  id: "mock-purchase-2",
-                  post_id: "mock-post-2",
-                  paid_amount_cents: 999,
-                  created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-                  post: {
-                    id: "mock-post-2",
-                    title: "Summer Collection Preview",
-                    content: "Exclusive preview of the upcoming summer collection.",
-                    creator_id: "mock-creator-2",
-                    creator: {
-                      id: "mock-creator-2",
-                      display_name: "Maya Styles",
-                      avatar_url: "/artist-creator-avatar.jpg",
-                    },
-                  },
-                },
-              ]
-            : loadedPurchases
-        );
-      } catch (err) {
-        console.error("[purchases] loadData error:", err);
-        if (isTestMode) {
-          setCurrentUser({ username: "test-user", role: "fan" });
-          setPurchases([
-            {
-              id: "mock-purchase-1",
-              post_id: "mock-post-1",
-              paid_amount_cents: 1500,
-              created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-              post: {
-                id: "mock-post-1",
-                title: "Behind the Scenes — Exclusive Photoshoot",
-                content: "Exclusive behind-the-scenes content from the latest studio session.",
-                creator_id: "mock-creator-1",
-                creator: {
-                  id: "mock-creator-1",
-                  display_name: "Elena Rose",
-                  avatar_url: "/creator-avatar.png",
-                },
-              },
-            },
-            {
-              id: "mock-purchase-2",
-              post_id: "mock-post-2",
-              paid_amount_cents: 999,
-              created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-              post: {
-                id: "mock-post-2",
-                title: "Summer Collection Preview",
-                content: "Exclusive preview of the upcoming summer collection.",
-                creator_id: "mock-creator-2",
-                creator: {
-                  id: "mock-creator-2",
-                  display_name: "Maya Styles",
-                  avatar_url: "/artist-creator-avatar.jpg",
-                },
-              },
-            },
-          ]);
-        } else {
-          setLoadError("Something went wrong loading your purchases. Please try again.");
-        }
+        if (!response.ok) throw Error();
+        const payload = await response.json();
+        if (!Array.isArray(payload?.data) || payload.degraded) throw Error();
+        if (active) setPurchases(payload.data);
+      } catch {
+        if (active) setLoadError("Could not load your purchases. Please try again.");
       } finally {
-        setIsLoading(false);
+        clearTimeout(timer);
+        if (active) setIsLoading(false);
       }
+    }
+    void load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
     };
-
-    loadData();
-  }, [router, reloadKey, isTestMode, auth.authenticated, auth.user, auth.profile]);
+  }, [owner, reloadKey]);
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -290,13 +166,15 @@ export default function PurchasesPage() {
                   >
                     <div className="flex items-start gap-3 mb-3">
                       <div className="flex items-center gap-3 flex-1">
-                        <CreatorAvatarLink
-                          id={purchase.post?.creator_id || ""}
-                          name={purchase.post?.creator?.display_name}
-                          avatarUrl={purchase.post?.creator?.avatar_url}
-                          size="sm"
-                          subtitle="Creator"
-                        />
+                        {purchase.post && (
+                          <CreatorAvatarLink
+                            id={purchase.post.creator_id}
+                            name={purchase.post?.creator?.display_name}
+                            avatarUrl={purchase.post?.creator?.avatar_url}
+                            size="sm"
+                            subtitle="Creator"
+                          />
+                        )}
                       </div>
                       <div className="text-right">
                         <p className="text-lg font-bold text-brand-accent">
@@ -313,13 +191,15 @@ export default function PurchasesPage() {
                         {purchase.post.title}
                       </h3>
                     )}
-                    <p className="text-text-secondary text-small mb-4 line-clamp-2">
-                      {purchase.post?.content}
-                    </p>
-
-                    <Button asChild variant="outline" size="sm" className="rounded-xl">
-                      <Link href={`/posts/${purchase.post_id}`}>View Content</Link>
-                    </Button>
+                    {purchase.post ? (
+                      <Button asChild variant="outline" size="sm" className="rounded-xl">
+                        <Link href={`/posts/${purchase.post_id}`}>View Content</Link>
+                      </Button>
+                    ) : (
+                      <p className="text-text-secondary text-small">
+                        Content currently unavailable
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>

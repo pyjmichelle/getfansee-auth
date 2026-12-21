@@ -30,6 +30,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       .from("posts")
       .select("id")
       .eq("id", postId)
+      .is("deleted_at", null)
       .single();
 
     if (postError || !post) {
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       .from("posts")
       .select("likes_count")
       .eq("id", postId)
+      .is("deleted_at", null)
       .single();
 
     return NextResponse.json({
@@ -111,6 +113,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       .from("posts")
       .select("likes_count")
       .eq("id", postId)
+      .is("deleted_at", null)
       .single();
 
     return NextResponse.json({

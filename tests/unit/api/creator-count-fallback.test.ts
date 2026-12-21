@@ -70,6 +70,7 @@ const approved = (creator = "creator"): Row => ({
   creator_id: creator,
   review_status: "approved",
   deleted_at: null,
+  archived_at: null,
 });
 const request = () => GET(new NextRequest("http://localhost/api/creators/directory?sort=trending"));
 describe("creator directory count fallback", () => {
@@ -84,6 +85,7 @@ describe("creator directory count fallback", () => {
       follows: [{ creator_id: "creator" }, { creator_id: "creator" }, { creator_id: "other" }],
       posts: [
         approved(),
+        { ...approved(), archived_at: "2026-12-21T00:00:00Z" },
         { ...approved(), review_status: "pending" },
         { ...approved(), deleted_at: "2026-01-01T00:00:00Z" },
         approved("other"),

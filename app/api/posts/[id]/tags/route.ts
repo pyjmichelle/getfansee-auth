@@ -22,6 +22,16 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const { id: postId } = await context.params;
     const supabase = await createClient();
 
+    const { data: visible, error: lookupError } = await supabase
+      .from("posts")
+      .select("id")
+      .eq("id", postId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (lookupError)
+      return NextResponse.json({ success: false, error: "Tags unavailable" }, { status: 503 });
+    if (!visible)
+      return NextResponse.json({ success: false, error: "Post not found" }, { status: 404 });
     const { data, error } = await supabase
       .from("post_tags")
       .select(
@@ -87,6 +97,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       .from("posts")
       .select("creator_id")
       .eq("id", postId)
+      .is("deleted_at", null)
       .single();
 
     if (postError || !post) {
@@ -144,6 +155,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       .from("posts")
       .select("creator_id")
       .eq("id", postId)
+      .is("deleted_at", null)
       .single();
 
     if (postError || !post) {

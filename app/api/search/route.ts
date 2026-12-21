@@ -140,6 +140,7 @@ async function searchPosts(query: string, pattern: string, userId: string, ageVe
       .from("posts")
       .select("id, creator_id, title, content, visibility, price_cents, likes_count, created_at")
       .is("deleted_at", null)
+      .is("archived_at", null)
       .eq("review_status", "approved")
       .or(`title.ilike.${pattern},content.ilike.${pattern}`)
       .order("created_at", { ascending: false })

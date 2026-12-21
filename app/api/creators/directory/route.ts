@@ -195,7 +195,10 @@ export async function GET(request: NextRequest) {
         for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
           let countQuery = admin.from(table).select("creator_id").in("creator_id", creatorIds);
           if (table === "posts") {
-            countQuery = countQuery.eq("review_status", "approved").is("deleted_at", null);
+            countQuery = countQuery
+              .eq("review_status", "approved")
+              .is("deleted_at", null)
+              .is("archived_at", null);
           }
           const { data, error } = await countQuery.range(from, from + PAGE_SIZE - 1);
           if (error) {
