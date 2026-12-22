@@ -329,6 +329,14 @@ const cases = [
           ),
           2
         );
+        if (archiveMode === "conflict") {
+          await button.click();
+          await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+          await expect(page.getByText("Post archived.", { exact: true })).toBeVisible();
+          await expect(
+            item(page, "paid").getByRole("button", { name: "Restore Paid portrait" })
+          ).toBeVisible();
+        }
       }
     },
   ]),

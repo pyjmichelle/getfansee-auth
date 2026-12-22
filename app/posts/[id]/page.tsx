@@ -15,7 +15,7 @@ import { DetailPageHeader } from "@/components/shells/detail-page-header";
 import { useAuth } from "@/contexts/auth-context";
 import { type Post } from "@/lib/types";
 import Link from "next/link";
-import { Share2, Lock, MessageCircle, CheckCircle2, Heart } from "@/lib/icons";
+import { Share2, Lock, MessageCircle, Heart } from "@/lib/icons";
 import { ShareModal } from "@/components/share-modal";
 import { TipModal } from "@/components/tip-modal";
 import { formatDistanceToNow } from "date-fns";
@@ -226,6 +226,9 @@ export default function PostDetailPage() {
 
         setPost(data.post);
         setCanInteract(data.canInteract === true);
+        setShowPaywallModal(false);
+        setShowShareModal(false);
+        setShowTipModal(false);
 
         const isCreator = viewerId != null && data.post.creator_id === viewerId;
         const isFree = data.post.visibility === "free";
@@ -319,7 +322,9 @@ export default function PostDetailPage() {
           <div className="pt-14 md:pt-4 max-w-3xl mx-auto px-4 md:px-6 pb-28">
             <DetailPageHeader
               title="Post"
-              rightAction={{ icon: Share2, label: "Share", onClick: handleShare }}
+              rightAction={
+                canInteract ? { icon: Share2, label: "Share", onClick: handleShare } : undefined
+              }
             />
             <article className="py-4">
               {/* Creator Info Row */}
@@ -341,7 +346,6 @@ export default function PostDetailPage() {
                       <span className="font-semibold text-text-primary text-small hover:text-wine-text transition-colors">
                         {post.creator?.display_name || "Creator"}
                       </span>
-                      <CheckCircle2 size={13} className="text-wine-text" aria-hidden="true" />
                     </span>
                   </Link>
                   <p className="text-tiny text-text-muted">
@@ -354,7 +358,9 @@ export default function PostDetailPage() {
                     )}
                   </p>
                 </div>
-                {!isCreator &&
+                {canInteract &&
+                  !isCreator &&
+                  post.visibility === "subscribers" &&
                   (isSubscribed ? (
                     <Button
                       variant="outline"
@@ -514,44 +520,50 @@ export default function PostDetailPage() {
             </article>
           </div>
 
-          <ShareModal
-            open={showShareModal}
-            onClose={() => setShowShareModal(false)}
-            url={typeof window !== "undefined" ? window.location.href : ""}
-            title={post?.title || post?.content?.slice(0, 80) || "Check out this post on GetFanSee"}
-          />
+          {canInteract && (
+            <>
+              <ShareModal
+                open={showShareModal}
+                onClose={() => setShowShareModal(false)}
+                url={typeof window !== "undefined" ? window.location.href : ""}
+                title={
+                  post?.title || post?.content?.slice(0, 80) || "Check out this post on GetFanSee"
+                }
+              />
 
-          {!isCreator && post && post.creator_id && (
-            <TipModal
-              open={showTipModal}
-              onOpenChange={setShowTipModal}
-              creatorId={post.creator_id}
-              creatorName={post.creator?.display_name ?? undefined}
-              postId={post.id}
-            />
-          )}
+              {!isCreator && post && post.creator_id && (
+                <TipModal
+                  open={showTipModal}
+                  onOpenChange={setShowTipModal}
+                  creatorId={post.creator_id}
+                  creatorName={post.creator?.display_name ?? undefined}
+                  postId={post.id}
+                />
+              )}
 
-          {post && (
-            <PaywallModal
-              open={showPaywallModal}
-              onOpenChange={setShowPaywallModal}
-              type={post.visibility === "subscribers" ? "subscribe" : "ppv"}
-              creatorName={post.creator?.display_name || "Creator"}
-              price={post.visibility === "ppv" ? (post.price_cents ?? 0) / 100 : 9.99}
-              benefits={
-                post.visibility === "subscribers"
-                  ? ["Exclusive content", "Direct support", "Early access"]
-                  : ["Instant access to this post", "Unlock all media"]
-              }
-              postId={post.visibility === "ppv" ? post.id : undefined}
-              creatorId={post.creator_id}
-              contentPreview={post.title || undefined}
-              onSuccess={async () => {
-                setShowPaywallModal(false);
-                if (post.visibility === "subscribers") setIsSubscribed(true);
-                await refetchCanView();
-              }}
-            />
+              {post && (
+                <PaywallModal
+                  open={showPaywallModal}
+                  onOpenChange={setShowPaywallModal}
+                  type={post.visibility === "subscribers" ? "subscribe" : "ppv"}
+                  creatorName={post.creator?.display_name || "Creator"}
+                  price={post.visibility === "ppv" ? (post.price_cents ?? 0) / 100 : 9.99}
+                  benefits={
+                    post.visibility === "subscribers"
+                      ? ["Exclusive content", "Direct support", "Early access"]
+                      : ["Instant access to this post", "Unlock all media"]
+                  }
+                  postId={post.visibility === "ppv" ? post.id : undefined}
+                  creatorId={post.creator_id}
+                  contentPreview={post.title || undefined}
+                  onSuccess={async () => {
+                    setShowPaywallModal(false);
+                    if (post.visibility === "subscribers") setIsSubscribed(true);
+                    await refetchCanView();
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
       </div>

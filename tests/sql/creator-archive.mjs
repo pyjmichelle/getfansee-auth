@@ -85,6 +85,20 @@ export async function testCreatorArchive(db, creator, fan) {
     await fails(() => change(free, "archive", oldFree));
     const freeReceipt = await change(free, "archive", await version(free));
     assert.equal(await count(), before - 2);
+    await fails(() => db.exec(`UPDATE posts SET deleted_at=now() WHERE id='${free}'`));
+    await db.exec(
+      `UPDATE posts SET review_status='rejected',removed_by_admin=true,deleted_at=now(),reviewed_by='${fan}',reviewed_at=now() WHERE id='${free}'`
+    );
+    await fails(() => change(free, "restore", freeReceipt.archive_version), "GF404");
+    await db.exec(
+      `UPDATE posts SET review_status='approved',removed_by_admin=false,deleted_at=NULL,reviewed_by='${fan}',reviewed_at=clock_timestamp() WHERE id='${free}'`
+    );
+    assert.equal(
+      await scalar(`SELECT archived_at IS NOT NULL FROM posts WHERE id='${free}'`),
+      true
+    );
+    await fails(() => change(free, "restore", freeReceipt.archive_version));
+    assert.equal(await count(), before - 2);
     await db.exec(
       `SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${fan}',true)`
     );

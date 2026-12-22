@@ -178,8 +178,10 @@ export function installTransport() {
         input.version !== archiveFields.archive_version
       )
         throw Error("Bad archive request");
-      if (fixture.archiveMode === "conflict")
+      if (fixture.archiveMode === "conflict" && archiveFields.archive_version === creatorId) {
+        archiveFields.archive_version = "55555555-5555-4555-8555-555555555555";
         return Response.json({ success: false }, { status: 409 });
+      }
       if (fixture.archiveMode === "bad-receipt") return Response.json({ success: true });
       if (fixture.archiveMode === "hold")
         await new Promise<void>((resolve) => fixture.releases.push(resolve));

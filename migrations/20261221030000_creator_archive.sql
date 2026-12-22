@@ -44,7 +44,10 @@ BEGIN
   IF OLD.archived_at IS NOT NULL AND (
     (NEW.title,NEW.content,NEW.media_url,NEW.visibility,NEW.price_cents,NEW.creator_id)
       IS DISTINCT FROM (OLD.title,OLD.content,OLD.media_url,OLD.visibility,OLD.price_cents,OLD.creator_id)
-    OR (NEW.deleted_at IS DISTINCT FROM OLD.deleted_at AND NEW.removed_by_admin IS NOT TRUE)
+    OR (NEW.deleted_at IS DISTINCT FROM OLD.deleted_at AND NEW.removed_by_admin IS NOT TRUE
+        AND NOT (OLD.removed_by_admin IS TRUE AND NEW.removed_by_admin IS FALSE
+                 AND NEW.deleted_at IS NULL AND NEW.review_status IN ('approved','rejected')
+                 AND NEW.reviewed_by IS NOT NULL AND NEW.reviewed_at IS NOT NULL))
   ) THEN RAISE EXCEPTION 'Post archived' USING ERRCODE='GF409'; END IF;
   IF (NEW.title,NEW.content,NEW.visibility,NEW.price_cents,NEW.review_status,NEW.deleted_at,NEW.removed_by_admin)
      IS DISTINCT FROM (OLD.title,OLD.content,OLD.visibility,OLD.price_cents,OLD.review_status,OLD.deleted_at,OLD.removed_by_admin)
