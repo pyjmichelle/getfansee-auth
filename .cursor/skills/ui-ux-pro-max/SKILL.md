@@ -1,9 +1,11 @@
 ---
 name: getfansee-ui-ux-pro-max
-description: Project-local ui-ux-pro-max workflow reference.
+description: Review GetFanSee dark UI sizing, responsive typography and accessible controls.
 ---
 
 # ui-ux-pro-max
+
+For GetFanSee, start with .agents/skills/gfs-ui-review/SKILL.md and docs/design/DESIGN_V6_REFERENCE.md. Apply styles/ui-scale.css and the shared Checkbox. Keep the neutral palette and system fonts. Use the optional reference below only for gaps in the handoff.
 
 Comprehensive design guide for web and mobile applications. Contains 67 styles, 96 color palettes, 57 font pairings, 99 UX guidelines, and 25 chart types across 13 technology stacks. Searchable database with priority-based recommendations.
 

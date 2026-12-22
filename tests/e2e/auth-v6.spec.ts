@@ -92,6 +92,15 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(ageLabel).toContainText("I confirm I am 18 years or older");
     await expect(ageCheckbox).toHaveAttribute("id", "age-confirm");
     // Click the label text away from its Terms/Privacy links to verify its hit area.
+    const mark = ageCheckbox.locator('[data-slot="checkbox-mark"]');
+    await expect(mark).toHaveCSS("width", "20px");
+    await expect(mark).toHaveCSS("height", "20px");
+    await expect(ageLabel).toHaveCSS("font-size", "14px");
+    await ageCheckbox.focus();
+    await page.keyboard.press("Space");
+    await expect(ageCheckbox).toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(ageCheckbox).not.toBeChecked();
     await ageLabel.click({ position: { x: 5, y: 10 } });
     await expect(ageCheckbox).toBeChecked();
     await ageLabel.click({ position: { x: 5, y: 10 } });

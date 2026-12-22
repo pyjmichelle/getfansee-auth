@@ -305,6 +305,30 @@ try {
         await google.click({ trial: true });
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(evidence, `${name}-closed.png`), fullPage: true });
+        if (name === "decline-persistence") {
+          const checkbox = page.getByTestId("auth-age-checkbox");
+          const mark = checkbox.locator('[data-slot="checkbox-mark"]');
+          const label = page.locator('label[for="age-confirm"]');
+          for (const w of [320, 375, 390, 430, 768, 1440]) {
+            await page.setViewportSize({ width: w, height });
+            await expect(checkbox).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            await expect(mark).toHaveCSS("width", "20px");
+            await expect(mark).toHaveCSS("height", "20px");
+            await expect(label).toHaveCSS("font-size", "14px");
+            await expect(page.getByTestId("auth-email")).toHaveCSS("font-size", "16px");
+            const box = await checkbox.boundingBox();
+            assert(box.x >= 0 && box.width >= 44 && box.height >= 44);
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            await checkbox.focus();
+            await page.keyboard.press("Space");
+            await expect(checkbox).toBeChecked();
+            await expect(mark).toHaveCSS("outline-style", "solid");
+            await page.screenshot({ path: path.join(evidence, `signup-${w}.png`), fullPage: true });
+            await label.click({ position: { x: 5, y: 10 } });
+            await expect(checkbox).not.toBeChecked();
+          }
+          await page.setViewportSize({ width, height });
+        }
         const expected = action === "Accept All" ? "accepted" : "declined";
         assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), expected);
         // Spacer is removed with the banner; no body style mutation survives.

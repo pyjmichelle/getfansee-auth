@@ -26,18 +26,18 @@
 }
 .creator-library-v6 .cl-eyebrow {
   color: #a5abb2;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
   margin-bottom: 8px;
 }
 .creator-library-v6 .cl-header h1 {
-  font-size: clamp(26px, 3vw, 34px);
+  font-size: var(--gfs-title);
   font-weight: 650;
   letter-spacing: -0.03em;
   line-height: 1.2;
 }
 .creator-library-v6 .cl-header > div > p:last-child {
   color: #a5abb2;
-  font-size: 14px;
+  font-size: var(--gfs-control);
   margin-top: 8px;
 }
 .creator-library-v6 .cl-header-actions {
@@ -77,7 +77,7 @@
   background: transparent;
   border: 0;
   outline: 0;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .creator-library-v6 .cl-search input::placeholder {
   color: #a5abb2;
@@ -114,7 +114,7 @@
   padding: 8px 16px;
   color: #a5abb2;
   background: #101114;
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .creator-library-v6 .cl-filters button[aria-pressed="true"] {
   background: #f4f2ef;
@@ -126,7 +126,7 @@
 }
 .creator-library-v6 .cl-result {
   color: #a5abb2;
-  font-size: 13px;
+  font-size: var(--gfs-label);
   margin-block: 18px;
 }
 .creator-library-v6 .cl-grid {
@@ -159,7 +159,7 @@
   justify-content: center;
   gap: 10px;
   color: #a5abb2;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
 }
 .creator-library-v6 .cl-item-body {
   padding: 14px 0;
@@ -174,12 +174,12 @@
 .creator-library-v6 .cl-price {
   display: block;
   color: #c1c5ca;
-  font-size: 13px;
+  font-size: var(--gfs-label);
   margin-top: 7px;
 }
 .creator-library-v6 :is(.cl-date, .cl-likes) {
   color: #a5abb2;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
   margin-top: 8px;
 }
 .creator-library-v6 .cl-likes strong {
@@ -237,7 +237,7 @@
 }
 .creator-library-v6 .cl-empty p {
   max-width: 40ch;
-  font-size: 14px;
+  font-size: var(--gfs-control);
   line-height: 1.6;
 }
 .creator-library-v6 .cl-loading > p {
@@ -266,7 +266,7 @@
   border: 1px solid #4b5057;
   border-radius: 12px;
   padding: 14px;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 @media (max-width: 1200px) {
   .creator-library-v6 .cl-grid {
@@ -321,7 +321,7 @@
   gap: 8px 14px;
   margin-top: 16px;
   color: #d5d8dd;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .creator-library-v6 .cl-review select {
   color-scheme: dark;
@@ -352,14 +352,14 @@
 }
 .creator-library-v6 .cl-draft > button span {
   margin-left: auto;
-  font-size: 18px;
+  font-size: var(--gfs-section);
 }
 .creator-library-v6 #private-draft-panel {
   padding: 0 16px 16px;
 }
 .creator-library-v6 .cl-draft p {
   color: #bec3ca;
-  font-size: 14px;
+  font-size: var(--gfs-control);
   margin-block: 6px;
 }
 .creator-library-v6 .cl-draft h2 {
@@ -396,5 +396,5 @@
   padding: 4px 10px;
   margin-top: 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
 }

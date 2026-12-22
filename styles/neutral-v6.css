@@ -135,14 +135,14 @@
   padding: 8px 4px 20px;
 }
 .gfs-neutral .neutral-feed-heading h1 {
-  font-size: 26px;
+  font-size: var(--gfs-title);
   font-weight: 700;
   letter-spacing: -0.6px;
 }
 .gfs-neutral .neutral-feed-heading p {
   margin-top: 4px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .gfs-neutral .neutral-feed-filters {
   border: 0;
@@ -159,7 +159,7 @@
   min-height: 46px;
   border-radius: 999px;
   background: #1b1d21;
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .gfs-neutral .neutral-feed-tabs button[aria-pressed="true"] {
   background: #f4f2ef;
@@ -181,7 +181,7 @@
 }
 .gfs-neutral .home-sidebar a {
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .gfs-neutral .home-sidebar button[aria-pressed="true"],
 .gfs-neutral .neutral-mobile-tags button[aria-pressed="true"] {
@@ -213,13 +213,13 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .gfs-neutral .neutral-follow {
   background: #f4f2ef;
   color: #101114;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
 }
 .gfs-neutral .neutral-follow:has(svg + span):not(:disabled) {
   border-color: #32353b;
@@ -256,7 +256,7 @@
   min-height: 44px;
 }
 .gfs-neutral .home-suggested h3 {
-  font-size: 13px;
+  font-size: var(--gfs-label);
   letter-spacing: 0;
   text-transform: none;
 }

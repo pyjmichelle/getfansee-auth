@@ -24,3 +24,18 @@
 旧wine/Fraunces和更早蓝白/Fira规范不能作为新稿的设计权威。兼容迁移应保留原有业务闭环，避免删除功能。示例评分、粉丝数、Peeks、收入预测、奖励等没有真实来源时隐藏，不伪造。
 
 HTML中有部分caption错位：F5实际为Fan feed，C7为Dashboard，C18为Referral，C19为Settings。按界面实际内容和PRD清单实施。
+
+## 字号与控件验收
+
+在 styles/ui-scale.css 维护共用值。以下像素值按根字号 16px 计算，允许用户放大。只在迁移后的页面应用，品牌字标与紧凑工具栏单独核对。
+
+| 用途 | 变量 | 默认尺寸 |
+| --- | --- | --- |
+| 辅助信息、日期 | --gfs-caption | 12px |
+| 字段名称 | --gfs-label | 13px |
+| 选项、同意条款、短说明 | --gfs-control | 14px |
+| 正文、文本输入 | --gfs-body | 16px |
+| 分区标题 | --gfs-section | 18px |
+| 页面主标题 | --gfs-title | 24–28px |
+
+S2 的 .wr-check 为 20px 圆形。公共 Checkbox 将图形放在透明的 44×44px 按钮中央。用 gfs-check-row 和 gfs-check-label 对齐首行，换行保持文字缩进。键盘焦点环可以扩出图形。验证点击外缘、标签和空格可切换，条款链接独立导航，禁用时不可更改。分别测量图形与命中区。不要用全局按钮最小尺寸放大图形。

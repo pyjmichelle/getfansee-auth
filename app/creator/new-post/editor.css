@@ -35,7 +35,7 @@
   border: 1px solid #393b40;
   border-radius: 999px;
   color: #f4f2ef;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .pe-grid,
 .pe-stack,
@@ -74,7 +74,7 @@
   border-radius: 14px;
   min-height: 46px;
   color: #f4f2ef;
-  font-size: 16px;
+  font-size: var(--gfs-body);
   box-shadow: none;
 }
 .post-editor .pe-block textarea {
@@ -103,7 +103,7 @@
 .pe-block .text-small,
 .pe-review,
 .pe-draft p {
-  font-size: 13px;
+  font-size: var(--gfs-label);
   line-height: 1.5;
 }
 .pe-block .text-tiny,
@@ -131,7 +131,7 @@
   height: 16px;
 }
 .pe-option span {
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .pe-prices {
   display: grid;
@@ -145,7 +145,7 @@
   background: #1b1d21;
   border: 1px solid #393b40;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .pe-review {
   margin: 6px 0 14px;
@@ -155,7 +155,7 @@
   padding-top: 14px;
 }
 .pe-draft h2 {
-  font-size: 14px;
+  font-size: var(--gfs-control);
   margin-bottom: 4px;
 }
 .pe-draft button,

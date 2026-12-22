@@ -394,13 +394,9 @@ export default function CreatorTipSettingsPage() {
 
             {/* Confirmation + save */}
             <div className="card-block p-5 space-y-4">
-              <label className="flex items-start gap-3 cursor-pointer">
-                <Checkbox
-                  checked={agreed}
-                  onCheckedChange={(v) => setAgreed(v === true)}
-                  className="mt-0.5"
-                />
-                <span className="text-small text-text-secondary">
+              <label className="gfs-check-row cursor-pointer">
+                <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
+                <span className="gfs-check-label text-text-secondary">
                   I understand tips are voluntary gratuities. I will not promise any content,
                   service, message, or reward in exchange for a tip, and I agree to the{" "}
                   <Link href="/acceptable-use" className="text-wine-text underline" target="_blank">

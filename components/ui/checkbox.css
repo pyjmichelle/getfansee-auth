@@ -1,0 +1,54 @@
+.gfs-check-row {
+  display: flex;
+  align-items: flex-start;
+  margin-inline-start: calc((var(--gfs-check) - var(--gfs-touch)) / 2);
+}
+.gfs-check-row > .gfs-check-label {
+  min-height: var(--gfs-touch);
+  padding-block-start: max(0px, calc((var(--gfs-touch) - 1.25rem) / 2));
+  font-size: var(--gfs-control);
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+button[data-slot="checkbox"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--gfs-touch);
+  height: var(--gfs-touch);
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+[data-slot="checkbox-mark"] {
+  display: grid;
+  place-items: center;
+  width: var(--gfs-check);
+  height: var(--gfs-check);
+  border: 2px solid #8c9299;
+  border-radius: 50%;
+}
+[data-slot="checkbox"]:is([data-state="checked"], [data-state="indeterminate"])
+  [data-slot="checkbox-mark"] {
+  background: #f4f2ef;
+  border-color: #f4f2ef;
+  color: #101114;
+}
+[data-slot="checkbox"][aria-invalid="true"] [data-slot="checkbox-mark"] {
+  border-color: #ff9292;
+}
+[data-slot="checkbox"]:focus-visible [data-slot="checkbox-mark"] {
+  outline: 2px solid #f4f2ef;
+  outline-offset: 3px;
+}
+[data-slot="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+[data-slot="checkbox"][data-state="indeterminate"] .check-tick,
+[data-slot="checkbox"][data-state="checked"] .check-minus {
+  display: none;
+}

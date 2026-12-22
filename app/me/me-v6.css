@@ -6,14 +6,14 @@
   min-width: 0;
 }
 .gfs-settings h1 {
-  font-size: 32px;
+  font-size: var(--gfs-title);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.035em;
   margin: 8px 0 10px;
 }
 .gfs-settings h2 {
-  font-size: 19px;
+  font-size: var(--gfs-section);
   font-weight: 650;
   line-height: 1.4;
   margin: 0;
@@ -21,11 +21,11 @@
 .gfs-settings p {
   color: #a4a8ae;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: var(--gfs-control);
   overflow-wrap: anywhere;
 }
 .gfs-settings .gfs-settings-eyebrow {
-  font-size: 11px;
+  font-size: var(--gfs-caption);
   letter-spacing: 0.16em;
   font-weight: 650;
   color: #a4a8ae;
@@ -59,7 +59,7 @@
   margin: 3px 0 8px;
 }
 .gfs-settings-role {
-  font-size: 11px;
+  font-size: var(--gfs-caption);
   line-height: 22px;
   display: inline-block;
   border: 1px solid #393b40;
@@ -95,7 +95,7 @@
   box-shadow: none;
   font-weight: 600;
   border: 1px solid transparent;
-  font-size: 14px;
+  font-size: var(--gfs-control);
 }
 .gfs-settings .gfs-settings-nav [role="tab"][data-state="active"] {
   background: #1b1d21;
@@ -130,7 +130,7 @@
   color: #111216;
   border: 1px solid #f4f2ef;
   box-shadow: none;
-  font-size: 13px;
+  font-size: var(--gfs-label);
   font-weight: 650;
   padding-left: 20px;
   padding-right: 20px;
@@ -150,7 +150,7 @@
   border: 1px solid #3b3e45;
   border-radius: 12px;
   min-height: 48px;
-  font-size: 16px;
+  font-size: var(--gfs-body);
   box-shadow: none;
 }
 /* Outrank the shared glass-input capsule in generated CSS as well. */
@@ -172,7 +172,7 @@
 }
 .gfs-settings label {
   color: #d6d8dc;
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .gfs-settings :is(button, a, input, textarea, [role="tabpanel"]):focus-visible {
   outline: 2px solid #f4f2ef;
@@ -202,7 +202,7 @@
   color: #f4f2ef;
 }
 .gfs-settings-readonly {
-  font-size: 12px;
+  font-size: var(--gfs-caption);
   color: #a4a8ae;
   border: 1px solid #393b40;
   border-radius: 99px;
@@ -238,9 +238,6 @@
   .gfs-neutral .gfs-settings {
     padding-top: 20px;
   }
-  .gfs-settings h1 {
-    font-size: 28px;
-  }
   .gfs-settings-identity {
     padding: 18px;
     gap: 12px;
@@ -270,7 +267,7 @@
   .gfs-settings .gfs-settings-nav [role="tab"] {
     justify-content: center;
     padding: 10px 2px;
-    font-size: 12px;
+    font-size: var(--gfs-caption);
   }
   .gfs-settings [role="tabpanel"] > div,
   .gfs-settings .gfs-settings-logout {

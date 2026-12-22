@@ -337,7 +337,7 @@ export default function AuthPageClient({
         )}
 
         {/* ── Sign In Tab ── */}
-        <TabsContent value="login">
+        <TabsContent value="login" className="min-h-0 mt-0">
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="login-email">Email</Label>
@@ -409,7 +409,7 @@ export default function AuthPageClient({
         </TabsContent>
 
         {/* ── Sign Up Tab ── */}
-        <TabsContent value="signup">
+        <TabsContent value="signup" className="min-h-0 mt-0">
           {/* InvitedBanner — shown when user arrives via a referral link */}
           {isInvited && (
             <div className="mb-4 rounded-[var(--radius-lg)] border border-[var(--wine)]/25 bg-[var(--wine-tint)] px-4 py-3">
@@ -482,19 +482,15 @@ export default function AuthPageClient({
               </div>
             </div>
 
-            <div className="auth-v6-age">
+            <div className="auth-v6-age gfs-check-row">
               <Checkbox
                 id="age-confirm"
                 checked={ageConfirmed}
                 onCheckedChange={(checked) => setAgeConfirmed(checked === true)}
                 disabled={isLoading}
                 data-testid="auth-age-checkbox"
-                className="auth-v6-checkbox"
               />
-              <label
-                htmlFor="age-confirm"
-                className="text-tiny text-text-muted leading-relaxed cursor-pointer"
-              >
+              <label htmlFor="age-confirm" className="gfs-check-label">
                 I confirm I am 18 years or older and agree to the{" "}
                 <Link href="/terms" className="text-wine-text hover:underline">
                   Terms of Service

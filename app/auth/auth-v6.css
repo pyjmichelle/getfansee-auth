@@ -63,7 +63,7 @@
   margin-left: 2px;
 }
 .auth-v6-adult {
-  font-size: 11px;
+  font-size: var(--gfs-caption);
   letter-spacing: 1.5px;
   color: #b5b8bd;
   padding: 7px 10px;
@@ -82,14 +82,14 @@
   flex: 1;
 }
 .auth-v6-eyebrow {
-  font-size: 11px;
+  font-size: var(--gfs-caption);
   letter-spacing: 2px;
   font-weight: 600;
   margin: 0 0 30px;
   color: #b5b8bd;
 }
 .auth-v6-statement {
-  font-size: clamp(48px, 5vw, 76px);
+  font-size: clamp(2.5rem, 4vw, 3.5rem);
   font-weight: 650;
   line-height: 1.04;
   letter-spacing: -3px;
@@ -108,7 +108,7 @@
   margin: 40px 0 22px;
 }
 .auth-v6-note {
-  font-size: 13px;
+  font-size: var(--gfs-label);
   line-height: 1.75;
   color: #a2a7ad;
 }
@@ -126,7 +126,7 @@
 }
 .auth-v6 h1 {
   font:
-    650 30px/1.2 -apple-system,
+    650 var(--gfs-title)/1.2 -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
     Roboto,
@@ -140,7 +140,7 @@
 }
 .auth-v6 label {
   color: #d4d5d7;
-  font-size: 13px;
+  font-size: var(--gfs-label);
   line-height: 1.6;
 }
 .auth-v6 input:not([type="checkbox"]) {
@@ -151,7 +151,7 @@
   border-radius: 12px;
   background: #1b1d21;
   color: #f4f2ef;
-  font-size: 16px;
+  font-size: var(--gfs-body);
   padding: 0 14px;
   box-shadow: none;
 }
@@ -166,7 +166,7 @@
 .auth-v6 a[data-slot="button"] {
   min-height: 50px;
   border-radius: 99px;
-  font-size: 13px;
+  font-size: var(--gfs-label);
   font-weight: 650;
   letter-spacing: 0.8px;
   text-transform: uppercase;
@@ -187,7 +187,7 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.auth-v6 :is(a, button, input):focus-visible {
+.auth-v6 :is(a, button, input):not([role="checkbox"]):focus-visible {
   outline: 2px solid #f4f2ef;
   outline-offset: 4px;
   box-shadow: none;
@@ -204,7 +204,7 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 99px;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
   font-weight: 600;
   border: 1px solid transparent;
   color: #b5b8bd;
@@ -235,29 +235,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  font-size: 13px;
-}
-.auth-v6-age {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.auth-v6 .auth-v6-checkbox {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  margin: 0;
-  border-color: #8c9299;
-}
-.auth-v6 .auth-v6-checkbox[data-state="checked"] {
-  color: #000;
-  background: #f4f2ef;
-}
-.auth-v6-age label {
-  display: block;
-  min-height: 44px;
-  padding-top: 7px;
-  font-size: 12px;
+  font-size: var(--gfs-label);
 }
 .auth-v6-age a {
   text-decoration: underline;
@@ -270,7 +248,7 @@
   border-radius: 12px;
   background: #25191b;
   color: #ffb4b4;
-  font-size: 13px;
+  font-size: var(--gfs-label);
 }
 .auth-v6 [role="status"] {
   color: #c4dfcb;
@@ -279,7 +257,7 @@
   border-top: 1px solid #27292d;
   padding: 18px 0 max(18px, env(safe-area-inset-bottom));
   color: #a2a7ad;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
 }
 .auth-v6-footer nav {
   display: flex;
@@ -325,9 +303,6 @@
     background: #000;
     padding: 0;
   }
-  .auth-v6 h1 {
-    font-size: 30px;
-  }
   .auth-v6-footer {
     flex-wrap: wrap;
     gap: 0 16px;
@@ -368,6 +343,6 @@
 .auth-v6-oauth p {
   text-align: center;
   color: #a2a7ad;
-  font-size: 12px;
+  font-size: var(--gfs-caption);
   margin: 0 0 14px;
 }

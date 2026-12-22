@@ -1,0 +1,17 @@
+:root {
+  --gfs-caption: 0.75rem;
+  --gfs-label: 0.8125rem;
+  --gfs-control: 0.875rem;
+  --gfs-body: 1rem;
+  --gfs-section: 1.125rem;
+  --gfs-title: clamp(1.5rem, 1.25rem + 1vw, 1.75rem);
+  --gfs-touch: 44px;
+  --gfs-check: 20px;
+}
+
+:where(.gfs-neutral, .auth-v6) .text-tiny {
+  font-size: var(--gfs-caption);
+}
+:where(.gfs-neutral, .auth-v6) .text-small {
+  font-size: var(--gfs-control);
+}
