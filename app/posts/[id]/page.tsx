@@ -176,6 +176,7 @@ export default function PostDetailPage() {
             role: "fan",
             avatar: "/fan-user-avatar.jpg",
           });
+          setCanInteract(true);
           setPost(mock.post);
           setCanView(mock.canView);
           return;
@@ -198,6 +199,7 @@ export default function PostDetailPage() {
             const mockPost = MOCK_POSTS_DATA.find((p) => p.id === postId);
             if (mockPost) {
               const mockCreator = MOCK_CREATORS.find((c) => c.id === mockPost.creator_id);
+              setCanInteract(true);
               setPost({ ...mockPost, creator: mockCreator } as Post);
               setCanView(mockPost.visibility === "free");
               const others = MOCK_POSTS_DATA.filter(
@@ -216,6 +218,7 @@ export default function PostDetailPage() {
             const mockPost = MOCK_POSTS_DATA.find((p) => p.id === postId);
             if (mockPost) {
               const mockCreator = MOCK_CREATORS.find((c) => c.id === mockPost.creator_id);
+              setCanInteract(true);
               setPost({ ...mockPost, creator: mockCreator } as Post);
               setCanView(mockPost.visibility === "free");
               return;
@@ -315,7 +318,12 @@ export default function PostDetailPage() {
     "@" + (post.creator?.display_name || "creator").replace(/\s+/g, "_").toLowerCase();
 
   return (
-    <PageShell user={currentUser} notificationCount={0} noPadding>
+    <PageShell
+      theme={canInteract ? "legacy" : "neutral"}
+      user={currentUser}
+      notificationCount={0}
+      noPadding
+    >
       <div data-testid="post-page">
         <div data-testid="page-ready">
           {/* Single-column content */}
@@ -381,6 +389,9 @@ export default function PostDetailPage() {
                   ))}
               </div>
 
+              {!canInteract && post.title && (
+                <h1 className="mb-3 break-words text-2xl font-semibold">{post.title}</h1>
+              )}
               {/* Text Content */}
               {post.content && canView && (
                 <p
@@ -392,16 +403,18 @@ export default function PostDetailPage() {
               )}
 
               {/* Media */}
-              <div className="rounded-2xl overflow-hidden mb-3 bg-black" data-testid="post-media">
-                <MediaDisplay
-                  post={post}
-                  canView={canView || isCreator}
-                  isCreator={isCreator}
-                  onSubscribe={() => setShowPaywallModal(true)}
-                  onUnlock={() => setShowPaywallModal(true)}
-                  creatorDisplayName={post.creator?.display_name}
-                />
-              </div>
+              {(canInteract || !!post.media?.length || !!post.media_url) && (
+                <div className="rounded-2xl overflow-hidden mb-3 bg-black" data-testid="post-media">
+                  <MediaDisplay
+                    post={post}
+                    canView={canView || isCreator}
+                    isCreator={isCreator}
+                    onSubscribe={() => setShowPaywallModal(true)}
+                    onUnlock={() => setShowPaywallModal(true)}
+                    creatorDisplayName={post.creator?.display_name}
+                  />
+                </div>
+              )}
 
               {/* Locked State */}
               {!canView && !isCreator && (
@@ -441,7 +454,10 @@ export default function PostDetailPage() {
               )}
 
               {!canInteract ? (
-                <p role="status" className="text-small text-text-muted">
+                <p
+                  role="status"
+                  className="text-small text-text-muted border-t border-border-subtle pt-4"
+                >
                   Archived · Read only
                 </p>
               ) : (

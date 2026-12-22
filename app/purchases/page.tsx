@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCountUp } from "@/hooks/use-count-up";
+import { formatUsd } from "@/lib/format";
 import { Coins } from "@/lib/icons";
 import { useAuth } from "@/contexts/auth-context";
 import { useSkeletonMetric } from "@/hooks/use-skeleton-metric";
@@ -108,13 +108,9 @@ function PurchaseHistory({ owner }: { owner: string }) {
   };
 
   const totalSpent = purchases.reduce((sum, purchase) => sum + purchase.paid_amount_cents, 0);
-  const totalSpentUsd = totalSpent / 100;
-  const animatedPurchaseCount = useCountUp(purchases.length, { duration: 900, decimals: 0 });
-  const animatedSpent = useCountUp(totalSpentUsd, { duration: 900, decimals: 2 });
-
   if (isLoading && !purchases.length) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
+      <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="4xl">
         <div className="py-8 space-y-4">
           <div className="bento-grid animate-pulse">
             <div className="bento-2x1 rounded-2xl h-40 bg-white/5" />
@@ -131,10 +127,10 @@ function PurchaseHistory({ owner }: { owner: string }) {
 
   if (loadError && !purchases.length) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="4xl">
+      <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="4xl">
         <div className="py-16 flex flex-col items-center text-center gap-4">
           <p className="text-text-secondary max-w-sm">{loadError}</p>
-          <Button variant="violet" onClick={() => setReloadKey((k) => k + 1)}>
+          <Button variant="outline" onClick={() => setReloadKey((k) => k + 1)}>
             Try again
           </Button>
         </div>
@@ -143,15 +139,14 @@ function PurchaseHistory({ owner }: { owner: string }) {
   }
 
   return (
-    <PageShell user={currentUser} notificationCount={0} maxWidth="5xl">
-      <div className="py-8">
+    <PageShell theme="neutral" user={currentUser} notificationCount={0} maxWidth="5xl">
+      <div className="py-8 px-1">
         {/* Hero Banner */}
-        <div className="card-block bg-gradient-subtle p-6 md:p-8 mb-6">
+        <div className="mb-7">
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary mb-2">Your Purchases</h1>
           <p className="text-text-tertiary text-small md:text-body-lg">
-            Showing{" "}
-            <span className="font-bold text-wine-text">{animatedPurchaseCount.toFixed(0)}</span>{" "}
-            purchase records.
+            Showing <span className="font-bold text-wine-text">{purchases.length}</span>{" "}
+            {purchases.length === 1 ? "purchase" : "purchases"}.
           </p>
         </div>
 
@@ -160,7 +155,7 @@ function PurchaseHistory({ owner }: { owner: string }) {
           {/* Main Column */}
           <div className="flex-1 min-w-0">
             {purchases.length === 0 ? (
-              <div className="card-block p-8">
+              <div className="rounded-2xl border border-[#292c31] bg-[#101114] p-8">
                 <EmptyState
                   data-testid="purchases-list"
                   icon={<Coins className="size-6 text-white/40" />}
@@ -174,13 +169,13 @@ function PurchaseHistory({ owner }: { owner: string }) {
                 {purchases.map((purchase, index) => (
                   <div
                     key={purchase.id}
-                    className="card-block p-4 md:p-6 animate-profile-reveal"
+                    className="rounded-2xl border border-[#292c31] bg-[#101114] p-4 md:p-6 animate-profile-reveal"
                     data-testid="purchase-item"
                     data-purchase-id={purchase.id}
                     style={{ animationDelay: `${Math.min(index, 5) * 80}ms` }}
                   >
                     <div className="flex items-start gap-3 mb-3">
-                      <div className="flex items-center gap-3 flex-1">
+                      <div className="flex min-w-0 items-center gap-3 flex-1 overflow-hidden">
                         {purchase.post && (
                           <CreatorAvatarLink
                             id={purchase.post.creator_id}
@@ -191,23 +186,23 @@ function PurchaseHistory({ owner }: { owner: string }) {
                           />
                         )}
                       </div>
-                      <div className="text-right">
-                        <p className="text-lg font-bold text-brand-accent">
-                          ${(purchase.paid_amount_cents / 100).toFixed(2)}
+                      <div className="text-right shrink-0">
+                        <p className="text-lg font-bold text-text-primary tabular-nums">
+                          {formatUsd(purchase.paid_amount_cents)}
                         </p>
-                        <p className="text-tiny text-text-quaternary">
+                        <p className="text-tiny text-text-tertiary">
                           {formatDate(purchase.created_at)}
                         </p>
                       </div>
                     </div>
 
                     {purchase.post?.title && (
-                      <h3 className="font-semibold text-text-primary mb-1 line-clamp-1">
+                      <h3 className="font-semibold text-text-primary mb-4 line-clamp-2 break-words">
                         {purchase.post.title}
                       </h3>
                     )}
                     {purchase.post ? (
-                      <Button asChild variant="outline" size="sm" className="rounded-xl">
+                      <Button asChild variant="outline" size="sm" className="rounded-full">
                         <Link href={`/posts/${purchase.post_id}`}>View Content</Link>
                       </Button>
                     ) : (
@@ -237,19 +232,17 @@ function PurchaseHistory({ owner }: { owner: string }) {
           {/* Sidebar Stats (PC only) */}
           <aside className="w-full lg:w-64 lg:shrink-0">
             <div className="sticky top-24 space-y-4">
-              <div className="card-block p-5">
+              <div className="rounded-2xl border border-[#292c31] bg-[#101114] p-5">
                 <h2 className="text-small font-semibold text-text-primary mb-4">Summary</h2>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-small text-text-tertiary">Purchases shown</span>
-                    <span className="font-bold text-text-primary">
-                      {animatedPurchaseCount.toFixed(0)}
-                    </span>
+                    <span className="font-bold text-text-primary">{purchases.length}</span>
                   </div>
                   <div className="h-px bg-border-base" />
                   <div className="flex items-center justify-between">
-                    <span className="text-small text-text-tertiary">Amount shown</span>
-                    <span className="font-bold text-text-primary">${animatedSpent.toFixed(2)}</span>
+                    <span className="text-small text-text-tertiary">Amount shown (USD)</span>
+                    <span className="font-bold text-text-primary">{formatUsd(totalSpent)}</span>
                   </div>
                 </div>
               </div>
