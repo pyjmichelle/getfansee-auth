@@ -5,7 +5,7 @@ import { DEFAULT_TIP_SETTINGS, type CreatorTipSettings, type TipSupporter } from
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORTER_LIMIT = 6;
 
-function formatRelative(iso: string): string {
+function formatRelative(iso: string): string | null {
   const diff = Date.now() - new Date(iso).getTime();
   if (!Number.isFinite(diff)) return null;
   const mins = Math.floor(diff / 60000);
