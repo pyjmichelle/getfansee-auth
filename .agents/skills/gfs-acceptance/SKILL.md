@@ -12,3 +12,7 @@ Record PASS, FAIL, BLOCKED or NOT RUN per check. Retain failures. A skipped test
 Return separate Fan and Creator findings plus UI and Security reviews for the same candidate. Include path, expected and observed result, evidence, severity, owner and retest scope. Reviewers never patch product files. Report the actual gap when evidence is missing. Release requires no open P0/P1 or critical gaps, legal and operations signoff, and separate authorization for rollout.
 
 Adapted from obra/superpowers verification-before-completion and VoltAgent qa-expert. See docs/agents/upstream-2026-12-14/sources.json.
+
+## Review history
+
+Read docs/design/review-standards.md before work. Cite applicable rule IDs with actual results and evidence in each review. For a new failure, describe the user impact, counterexample, expected behavior and verification. The implementation owner updates the rule and regression coverage. Independent auditors stay read-only.

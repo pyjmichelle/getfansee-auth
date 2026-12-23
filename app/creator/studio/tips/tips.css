@@ -1,0 +1,103 @@
+.creator-tips .tips-form {
+  overflow-wrap: anywhere;
+  --premium: #f4f2ef;
+}
+.creator-tips .card-block {
+  border: 1px solid #2b2e33;
+  border-radius: 18px;
+  background: #101114;
+  padding: clamp(16px, 3vw, 24px);
+}
+.creator-tips [data-testid="creator-nav"] a {
+  min-height: var(--gfs-touch);
+}
+.creator-tips [data-testid="creator-nav"] a[aria-current="page"],
+.creator-tips .tips-save {
+  background: #f4f2ef;
+  color: #101114;
+}
+.creator-tips .tips-save {
+  min-height: 50px;
+  border-radius: 99px;
+  font-size: var(--gfs-control);
+}
+.tips-form h1 {
+  font-size: var(--gfs-title);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+.tips-form :is(h2, label[for^="tips-"]) {
+  font-size: var(--gfs-body);
+  font-weight: 600;
+}
+.tips-form .tips-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--gfs-touch);
+  height: var(--gfs-touch);
+  background: #1b1d21;
+  border-radius: 50%;
+}
+.tips-form .justify-between {
+  gap: 12px;
+}
+.tips-form :is(input:not([type="checkbox"]), textarea) {
+  font-size: var(--gfs-body);
+  min-height: 46px;
+  color: #f4f2ef;
+  background: #1b1d21;
+  border: 1px solid #696d74;
+  border-radius: 12px;
+}
+.tips-form input[type="number"] {
+  appearance: textfield;
+}
+.tips-form input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.tips-form [role="switch"] {
+  position: relative;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  transition: none;
+}
+.tips-form [role="switch"]::before {
+  content: "";
+  width: 40px;
+  height: 24px;
+  border: 1px solid #959aa1;
+  border-radius: 999px;
+  background: #35383d;
+}
+.tips-form [role="switch"][aria-checked="true"]::before {
+  background: #f4f2ef;
+  border-color: #f4f2ef;
+}
+.tips-form [data-slot="switch-thumb"] {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  background: #f4f2ef;
+  transform: none;
+  translate: -8px 0;
+}
+.tips-form [data-slot="switch-thumb"][data-state="checked"] {
+  background: #101114;
+  translate: 8px 0;
+}
+.creator-tips .tips-form :is(a, input, textarea, button:not([role="checkbox"])):focus-visible {
+  outline: 2px solid #f4f2ef;
+  outline-offset: 3px;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tips-form [data-slot="switch-thumb"] {
+    transition: none;
+  }
+}

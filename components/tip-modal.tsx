@@ -60,7 +60,11 @@ export function TipModal({
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [nonce, setNonce] = useState(generateNonce);
-  const [settings, setSettings] = useState<CreatorTipSettings>(DEFAULT_TIP_SETTINGS);
+  const [panel, setPanel] = useState<{ owner: string; settings: CreatorTipSettings | null }>();
+  const [retry, setRetry] = useState(0);
+  const current = panel?.owner === creatorId ? panel : undefined;
+  const settings = current?.settings ?? DEFAULT_TIP_SETTINGS;
+  const ready = current?.settings?.enabled === true;
 
   // This modal is rendered persistently on some pages (creator/[id], posts/[id])
   // with only `open` toggling — it never unmounts between tips. Without this,
@@ -75,7 +79,7 @@ export function TipModal({
     setSelectedPreset(null);
     setCustomAmountStr("");
     setMessage("");
-  }, [open]);
+  }, [open, creatorId]);
   // Mobile: bottom sheet. Desktop: centered dialog — previously this modal
   // was Dialog-only, so on mobile it lacked the native bottom-sheet feel
   // used everywhere else in the app (F-004).
@@ -83,24 +87,25 @@ export function TipModal({
 
   // Lazy-load the creator's tip panel customization when the modal opens.
   useEffect(() => {
+    setPanel(undefined);
     if (!open) return;
-    let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(`/api/creator/${creatorId}/tip-settings`);
-        if (!res.ok) return;
+        const res = await fetch(`/api/creator/${creatorId}/tip-settings`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) throw Error();
         const data = await res.json();
-        if (!cancelled && data?.settings) {
-          setSettings(data.settings as CreatorTipSettings);
-        }
+        if (data?.success !== true || typeof data.settings?.enabled !== "boolean") throw Error();
+        if (!controller.signal.aborted) setPanel({ owner: creatorId, settings: data.settings });
       } catch {
-        // fall back to defaults silently
+        if (!controller.signal.aborted) setPanel({ owner: creatorId, settings: null });
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, creatorId]);
+    return () => controller.abort();
+  }, [open, creatorId, retry]);
 
   const presets = settings.preset_amounts_cents?.length
     ? settings.preset_amounts_cents
@@ -121,6 +126,7 @@ export function TipModal({
     resolvedAmountCents > balanceCents;
 
   const isValid =
+    ready &&
     resolvedAmountCents !== null &&
     resolvedAmountCents >= 100 &&
     resolvedAmountCents <= 50_000 &&
@@ -184,7 +190,9 @@ export function TipModal({
     }
   };
 
-  const titleContent = (
+  const titleContent = !ready ? (
+    "Tips"
+  ) : (
     <>
       <span aria-hidden className="text-xl leading-none">
         {unitEmoji}
@@ -192,7 +200,9 @@ export function TipModal({
       Buy {creatorName ?? "this creator"} a {unitLabel}
     </>
   );
-  const descriptionText = (
+  const descriptionText = !ready ? (
+    "Voluntary support for this creator."
+  ) : (
     <>
       A tip is a voluntary thank-you — not a purchase of any content, service, or reward. Tips are
       final and non-refundable. The platform retains a {FEE_PERCENT}% service fee; the rest goes to
@@ -200,7 +210,16 @@ export function TipModal({
     </>
   );
 
-  const body = (
+  const body = !current ? (
+    <p role="status">Loading tip settings…</p>
+  ) : !current.settings ? (
+    <div>
+      <p role="alert">Unable to load tip settings.</p>
+      <Button onClick={() => setRetry((n) => n + 1)}>Try again</Button>
+    </div>
+  ) : !ready ? (
+    <p role="status">This creator is not accepting tips.</p>
+  ) : (
     <>
       <div className="space-y-4 mt-2">
         {/* Preset amounts */}

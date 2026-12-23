@@ -4,6 +4,8 @@ For the non-payment MVP, use the [current execution plan](docs/planning/mvp-exec
 
 Writers declare disjoint file ownership and use separate worktrees and branches. Serialize shared files and migrations. Never copy environment files, sessions or customer data. Verify hooks in each checkout. No production changes, real payments, main branch merge or deployment. Independent QA, UI and security reviewers inspect the same full SHA without editing product code.
 
+Before implementation and each review, consult the [review standards](docs/design/review-standards.md). Record applicable rule IDs and observed outcomes with evidence for each candidate. Developers maintain the standards and regression tests for new findings. Independent reviewers report gaps without editing the repository.
+
 # Historical Cursor catalog and dated evidence
 
 The following legacy catalog is retained for compatibility and history only. Its dispatch rules, tool setup instructions, skill list, migration counts and status claims do not govern the current MVP. Use the plan and role manifest above.

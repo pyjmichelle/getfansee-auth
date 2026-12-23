@@ -120,12 +120,17 @@ export async function POST(request: NextRequest) {
     const admin = getSupabaseAdminClient();
 
     // 2b. Creator tip settings (optional row — absent means defaults / enabled)
-    const { data: tipSettings } = await admin
+    const { data: tipSettings, error: settingsError } = await admin
       .from("creator_tip_settings")
       .select("enabled, thank_you_message")
       .eq("creator_id", creatorId)
       .maybeSingle();
 
+    if (settingsError)
+      return NextResponse.json(
+        { success: false, error: "Unable to load tip settings." },
+        { status: 503 }
+      );
     if (tipSettings && tipSettings.enabled === false) {
       return NextResponse.json(
         { success: false, error: "This creator is not accepting tips" },

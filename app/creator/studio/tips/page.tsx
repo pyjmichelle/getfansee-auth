@@ -1,10 +1,11 @@
 "use client";
 
+import "./tips.css";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ArrowLeft, Heart, AlertTriangle } from "@/lib/icons";
+import { ArrowLeft, AlertTriangle } from "@/lib/icons";
 import { PageShell } from "@/components/page-shell";
 import { StudioShell } from "@/components/shells/studio-shell";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
   THANK_YOU_MAX,
   UNIT_LABEL_MAX,
   GOAL_TITLE_MAX,
+  validateTipSettingsInput,
   type CreatorTipSettings,
 } from "@/lib/tips";
 import { PLATFORM_TIP_FEE_BPS } from "@/lib/constants/fees";
@@ -31,15 +33,26 @@ function centsToDollarStr(cents: number): string {
 }
 
 export default function CreatorTipSettingsPage() {
+  const auth = useAuth();
+  return <TipSettingsForm key={auth.user?.id} />;
+}
+
+function TipSettingsForm() {
   const router = useRouter();
   const auth = useAuth();
+  const owner = auth.authenticated ? auth.user?.id : undefined;
+  const creator = auth.profile?.role === "creator";
+  const currentUser = creator
+    ? {
+        username: auth.profile?.display_name || "creator",
+        role: "creator" as const,
+        avatar: auth.profile?.avatar_url || undefined,
+      }
+    : null;
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [currentUser, setCurrentUser] = useState<{
-    username: string;
-    role: "fan" | "creator";
-    avatar?: string;
-  } | null>(null);
 
   // Form state
   const [enabled, setEnabled] = useState(DEFAULT_TIP_SETTINGS.enabled);
@@ -56,49 +69,54 @@ export default function CreatorTipSettingsPage() {
   const [agreed, setAgreed] = useState(false);
 
   useEffect(() => {
+    if (!owner || !creator) {
+      router.replace(owner ? "/home" : "/auth");
+      return;
+    }
+    const controller = new AbortController();
     (async () => {
       try {
         setIsLoading(true);
-        if (!auth.authenticated || !auth.user) {
-          router.push("/auth");
-          return;
-        }
-        if (auth.profile?.role !== "creator") {
-          router.push("/home");
-          return;
-        }
-        setCurrentUser({
-          username: auth.profile?.display_name || "creator",
-          role: "creator",
-          avatar: auth.profile?.avatar_url || undefined,
+        setLoadFailed(false);
+        const res = await fetch("/api/creator/tip-settings", {
+          signal: controller.signal,
+          cache: "no-store",
+          headers: { "X-Expected-User-Id": owner },
         });
-
-        const res = await fetch("/api/creator/tip-settings");
-        if (res.ok) {
-          const data = await res.json();
-          const s: CreatorTipSettings = data.settings ?? DEFAULT_TIP_SETTINGS;
-          setEnabled(s.enabled);
-          setUnitLabel(s.unit_label);
-          setUnitEmoji(s.unit_emoji);
-          setPresetStrs(
-            (s.preset_amounts_cents?.length
-              ? s.preset_amounts_cents
-              : DEFAULT_TIP_SETTINGS.preset_amounts_cents
-            ).map(centsToDollarStr)
-          );
-          setThankYou(s.thank_you_message ?? "");
-          setGoalEnabled(s.goal_enabled);
-          setGoalTitle(s.goal_title ?? "");
-          setGoalTargetStr(s.goal_target_cents ? centsToDollarStr(s.goal_target_cents) : "");
-          setShowSupporters(s.show_supporters);
-        }
-      } catch (err) {
-        console.error("[tip-settings page] load error", err);
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        const s: CreatorTipSettings = data.settings;
+        if (
+          data.success !== true ||
+          !s ||
+          !Object.keys(DEFAULT_TIP_SETTINGS).every((k) => Object.hasOwn(s, k)) ||
+          !validateTipSettingsInput(s).ok ||
+          (s.goal_target_cents != null && !Number.isSafeInteger(s.goal_target_cents))
+        )
+          throw Error();
+        setEnabled(s.enabled);
+        setUnitLabel(s.unit_label);
+        setUnitEmoji(s.unit_emoji);
+        setPresetStrs(
+          (s.preset_amounts_cents?.length
+            ? s.preset_amounts_cents
+            : DEFAULT_TIP_SETTINGS.preset_amounts_cents
+          ).map(centsToDollarStr)
+        );
+        setThankYou(s.thank_you_message ?? "");
+        setGoalEnabled(s.goal_enabled);
+        setGoalTitle(s.goal_title ?? "");
+        setGoalTargetStr(s.goal_target_cents ? centsToDollarStr(s.goal_target_cents) : "");
+        setShowSupporters(s.show_supporters);
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     })();
-  }, [router, auth.authenticated, auth.user, auth.profile]);
+    return () => controller.abort();
+  }, [router, owner, creator, retry]);
 
   const thankYouWarning = looksLikeQuidProQuo(thankYou);
 
@@ -107,6 +125,7 @@ export default function CreatorTipSettingsPage() {
   };
 
   const handleSave = async () => {
+    if (saving || loadFailed || !owner || !creator) return;
     if (!agreed) {
       toast.error("Please confirm the tipping rules before saving.");
       return;
@@ -116,8 +135,8 @@ export default function CreatorTipSettingsPage() {
     const presetCents: number[] = [];
     for (const s of presetStrs) {
       const n = parseFloat(s);
-      if (isNaN(n) || n <= 0) {
-        toast.error("Each preset amount must be a positive number.");
+      if (!/^\d+(?:\.\d{1,2})?$/.test(s) || n <= 0) {
+        toast.error("Use positive USD amounts with up to two decimal places.");
         return;
       }
       const cents = Math.round(n * 100);
@@ -135,8 +154,12 @@ export default function CreatorTipSettingsPage() {
     let goalTargetCents: number | null = null;
     if (goalEnabled) {
       const g = parseFloat(goalTargetStr);
-      if (isNaN(g) || g <= 0) {
-        toast.error("Set a positive goal target amount.");
+      if (
+        !/^\d+(?:\.\d{1,2})?$/.test(goalTargetStr) ||
+        g <= 0 ||
+        !Number.isSafeInteger(Math.round(g * 100))
+      ) {
+        toast.error("Use a positive USD target with up to two decimal places.");
         return;
       }
       goalTargetCents = Math.round(g * 100);
@@ -146,7 +169,7 @@ export default function CreatorTipSettingsPage() {
     try {
       const res = await fetch("/api/creator/tip-settings", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Expected-User-Id": owner },
         body: JSON.stringify({
           enabled,
           unit_label: unitLabel,
@@ -160,7 +183,7 @@ export default function CreatorTipSettingsPage() {
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success === true && data.settings) {
         if (data.warning) {
           toast.warning(data.warning);
         } else {
@@ -176,9 +199,26 @@ export default function CreatorTipSettingsPage() {
     }
   };
 
+  if (!owner || !currentUser) return null;
+  if (loadFailed)
+    return (
+      <PageShell theme="neutral" user={currentUser} notificationCount={0}>
+        <div className="py-10 space-y-4">
+          <p role="alert">Unable to load tip settings. Your settings have not changed.</p>
+          <Button onClick={() => setRetry((n) => n + 1)}>Try again</Button>
+        </div>
+      </PageShell>
+    );
   if (isLoading) {
     return (
-      <PageShell user={currentUser} notificationCount={0} maxWidth="6xl">
+      <PageShell
+        theme="neutral"
+        mainClassName="w-full min-w-0"
+        className="creator-tips"
+        user={currentUser}
+        notificationCount={0}
+        maxWidth="6xl"
+      >
         <div className="pb-24 animate-pulse space-y-6">
           <div className="h-10 w-48 bg-surface-raised rounded" />
           <div className="h-64 bg-surface-raised rounded-2xl" />
@@ -189,26 +229,26 @@ export default function CreatorTipSettingsPage() {
   }
 
   return (
-    <PageShell user={currentUser} notificationCount={0} maxWidth="6xl">
-      <div className="pb-24">
+    <PageShell
+      theme="neutral"
+      mainClassName="w-full min-w-0"
+      className="creator-tips"
+      user={currentUser}
+      notificationCount={0}
+      maxWidth="6xl"
+    >
+      <div className="pb-6">
         <StudioShell>
-          <div className="space-y-6">
+          <div className="tips-form space-y-4">
             {/* Header */}
             <div className="flex items-center gap-4">
-              <Link
-                href="/creator/studio"
-                className="p-2.5 hover:bg-surface-raised rounded-xl transition-colors active:scale-[0.98]"
-                aria-label="Back to studio"
-              >
+              <Link href="/creator/studio" className="tips-back" aria-label="Back to studio">
                 <ArrowLeft size={22} />
               </Link>
               <div>
-                <h1 className="text-2xl md:text-3xl font-bold text-text-primary flex items-center gap-2">
-                  <Heart size={22} className="text-[var(--premium)]" />
-                  Tips / Buy me a coffee
-                </h1>
+                <h1>Tip settings</h1>
                 <p className="text-text-tertiary text-small mt-1">
-                  Customize how fans send you one-off appreciation tips.
+                  Choose how fans can support your work.
                 </p>
               </div>
             </div>
@@ -219,9 +259,8 @@ export default function CreatorTipSettingsPage() {
               <div className="text-small text-text-secondary space-y-1">
                 <p className="font-medium text-text-primary">Tips are voluntary gratuities</p>
                 <p>
-                  A tip is a thank-you, not a sale. You may <strong>not</strong> promise content,
-                  services, DMs, or any reward in exchange for a tip. The platform retains a{" "}
-                  {FEE_PERCENT}% service fee; the rest is credited to your pending balance.
+                  Never promise content, services, messages or rewards in exchange for tips. The
+                  standard service fee is {FEE_PERCENT}%. Your rate may vary.
                 </p>
               </div>
             </div>
@@ -229,19 +268,26 @@ export default function CreatorTipSettingsPage() {
             {/* Enable toggle */}
             <div className="card-block p-5 flex items-center justify-between">
               <div>
-                <Label className="text-text-primary font-semibold">Accept tips</Label>
+                <Label htmlFor="tips-accept" className="text-text-primary font-semibold">
+                  Accept tips
+                </Label>
                 <p className="text-small text-text-tertiary mt-0.5">
                   Show the tip / support panel on your profile and posts.
                 </p>
               </div>
-              <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Accept tips" />
+              <Switch
+                id="tips-accept"
+                checked={enabled}
+                onCheckedChange={setEnabled}
+                aria-label="Accept tips"
+              />
             </div>
 
             {/* Appearance */}
             <div className="card-block p-5 space-y-4">
               <h2 className="font-semibold text-text-primary">Panel appearance</h2>
-              <div className="grid grid-cols-3 gap-4">
-                <div className="col-span-2">
+              <div className="grid sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
                   <Label htmlFor="unit-label" className="text-small text-text-secondary">
                     Unit label
                   </Label>
@@ -276,14 +322,19 @@ export default function CreatorTipSettingsPage() {
             {/* Preset amounts */}
             <div className="card-block p-5 space-y-4">
               <h2 className="font-semibold text-text-primary">Preset amounts (USD)</h2>
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {presetStrs.map((val, idx) => (
                   <div key={idx} className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-small">
+                    <span
+                      aria-hidden="true"
+                      className="tips-dollar absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-small pointer-events-none z-10"
+                    >
                       $
                     </span>
                     <Input
                       type="number"
+                      step="0.01"
+                      inputMode="decimal"
                       min="1"
                       max="500"
                       value={val}
@@ -303,6 +354,7 @@ export default function CreatorTipSettingsPage() {
             <div className="card-block p-5 space-y-3">
               <h2 className="font-semibold text-text-primary">Thank-you message</h2>
               <Textarea
+                aria-label="Thank-you message"
                 value={thankYou}
                 maxLength={THANK_YOU_MAX}
                 onChange={(e) => setThankYou(e.target.value)}
@@ -314,8 +366,8 @@ export default function CreatorTipSettingsPage() {
                 <p className="text-tiny text-text-tertiary">
                   Shown to fans after they tip. Keep it a genuine thank-you.
                 </p>
-                <span className="text-tiny text-text-muted">
-                  {thankYou.length}/{THANK_YOU_MAX}
+                <span className="tips-count text-tiny text-text-muted whitespace-nowrap shrink-0">
+                  {`${thankYou.length}/${THANK_YOU_MAX}`}
                 </span>
               </div>
               {thankYouWarning && (
@@ -333,20 +385,23 @@ export default function CreatorTipSettingsPage() {
             <div className="card-block p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <Label className="text-text-primary font-semibold">Support goal</Label>
+                  <Label htmlFor="tips-goal" className="text-text-primary font-semibold">
+                    Support goal
+                  </Label>
                   <p className="text-small text-text-tertiary mt-0.5">
                     Show a progress bar toward a funding goal.
                   </p>
                 </div>
                 <Switch
+                  id="tips-goal"
                   checked={goalEnabled}
                   onCheckedChange={setGoalEnabled}
                   aria-label="Enable support goal"
                 />
               </div>
               {goalEnabled && (
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="col-span-2">
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
                     <Label htmlFor="goal-title" className="text-small text-text-secondary">
                       Goal title
                     </Label>
@@ -366,6 +421,8 @@ export default function CreatorTipSettingsPage() {
                     <Input
                       id="goal-target"
                       type="number"
+                      step="0.01"
+                      inputMode="decimal"
                       min="1"
                       value={goalTargetStr}
                       onChange={(e) => setGoalTargetStr(e.target.value)}
@@ -380,12 +437,16 @@ export default function CreatorTipSettingsPage() {
             {/* Supporters visibility */}
             <div className="card-block p-5 flex items-center justify-between">
               <div>
-                <Label className="text-text-primary font-semibold">Show recent supporters</Label>
+                <Label htmlFor="tips-recent" className="text-text-primary font-semibold">
+                  Show recent supporters
+                </Label>
                 <p className="text-small text-text-tertiary mt-0.5">
-                  Display a list of fans who recently tipped you.
+                  Show recent supporters’ names, photos and tip amounts publicly. Messages stay
+                  private.
                 </p>
               </div>
               <Switch
+                id="tips-recent"
                 checked={showSupporters}
                 onCheckedChange={setShowSupporters}
                 aria-label="Show recent supporters"
@@ -412,7 +473,7 @@ export default function CreatorTipSettingsPage() {
               <Button
                 variant="default"
                 size="lg"
-                className="w-full md:w-auto px-8"
+                className="tips-save w-full md:w-auto px-8"
                 disabled={!agreed || saving}
                 onClick={handleSave}
                 loading={saving}

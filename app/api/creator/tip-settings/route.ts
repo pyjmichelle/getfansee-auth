@@ -3,19 +3,40 @@ import { getCurrentUser } from "@/lib/auth-server";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { DEFAULT_TIP_SETTINGS, validateTipSettingsInput, looksLikeQuidProQuo } from "@/lib/tips";
 
+function fail(status: number, error: string) {
+  return NextResponse.json(
+    { success: false, error },
+    { status, headers: { "Cache-Control": "private, no-store" } }
+  );
+}
+
+async function authorize(request: Request) {
+  const user = await getCurrentUser();
+  if (!user?.id) return fail(401, "Unauthorized");
+  const expected = request.headers.get("X-Expected-User-Id");
+  if (expected !== null && expected !== user.id)
+    return fail(409, "Account changed. Reload settings.");
+  const admin = getSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("profiles")
+    .select("id, role")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error || data?.id !== user.id) return fail(503, "Unable to verify account.");
+  if (data.role !== "creator") return fail(403, "Creator account required.");
+  return { admin, user };
+}
+
 /**
  * GET /api/creator/tip-settings
  * Returns the authenticated creator's own tip settings (defaults if none saved yet).
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
-
-    const admin = getSupabaseAdminClient();
-    const { data } = await admin
+    const access = await authorize(request);
+    if (access instanceof NextResponse) return access;
+    const { admin, user } = access;
+    const { data, error } = await admin
       .from("creator_tip_settings")
       .select(
         "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters"
@@ -23,17 +44,17 @@ export async function GET() {
       .eq("creator_id", user.id)
       .maybeSingle();
 
-    return NextResponse.json({
-      success: true,
-      settings: data ?? DEFAULT_TIP_SETTINGS,
-      isDefault: !data,
-    });
-  } catch (err: unknown) {
-    console.error("[tip-settings] GET error", err);
+    if (error) return fail(503, "Unable to load tip settings.");
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "Internal server error" },
-      { status: 500 }
+      {
+        success: true,
+        settings: data ?? DEFAULT_TIP_SETTINGS,
+        isDefault: !data,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
     );
+  } catch {
+    return fail(503, "Unable to load tip settings.");
   }
 }
 
@@ -43,11 +64,9 @@ export async function GET() {
  */
 export async function PUT(request: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
-
+    const access = await authorize(request);
+    if (access instanceof NextResponse) return access;
+    const { admin, user } = access;
     let body: unknown;
     try {
       body = await request.json();
@@ -60,13 +79,17 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: false, error: result.error }, { status: 400 });
     }
     const value = result.value;
+    if (
+      Object.keys(value).length === 0 ||
+      (value.goal_target_cents != null && !Number.isSafeInteger(value.goal_target_cents))
+    )
+      return fail(400, "Invalid settings.");
 
     // Soft compliance guardrail: warn (do not block) on quid-pro-quo phrasing.
     const warning = looksLikeQuidProQuo(value.thank_you_message)
       ? "Your thank-you note may imply something is owed in exchange for a tip. Tips must remain voluntary gratuities."
       : null;
 
-    const admin = getSupabaseAdminClient();
     const { data, error } = await admin
       .from("creator_tip_settings")
       .upsert(
@@ -82,20 +105,9 @@ export async function PUT(request: NextRequest) {
       )
       .single();
 
-    if (error) {
-      console.error("[tip-settings] upsert error", error);
-      return NextResponse.json(
-        { success: false, error: "Failed to save settings" },
-        { status: 500 }
-      );
-    }
-
+    if (error || !data) return fail(503, "Failed to save settings");
     return NextResponse.json({ success: true, settings: data, warning });
-  } catch (err: unknown) {
-    console.error("[tip-settings] PUT error", err);
-    return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "Internal server error" },
-      { status: 500 }
-    );
+  } catch {
+    return fail(503, "Failed to save settings");
   }
 }

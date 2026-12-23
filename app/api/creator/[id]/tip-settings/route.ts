@@ -20,7 +20,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     const admin = getSupabaseAdminClient();
 
-    const { data: row } = await admin
+    const { data: row, error } = await admin
       .from("creator_tip_settings")
       .select(
         "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters"
@@ -28,13 +28,14 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       .eq("creator_id", id)
       .maybeSingle();
 
+    if (error) throw error;
     // No row → treat as default-enabled with defaults.
     const settings: CreatorTipSettings = row ? (row as CreatorTipSettings) : DEFAULT_TIP_SETTINGS;
 
     if (!settings.enabled) {
       return NextResponse.json({
         success: true,
-        settings: { ...settings },
+        settings: { enabled: false },
         goal: null,
         supporters: [],
       });
@@ -47,7 +48,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       if (settings.goal_started_at) {
         goalQuery = goalQuery.gte("created_at", settings.goal_started_at);
       }
-      const { data: goalTips } = await goalQuery;
+      const { data: goalTips, error: goalError } = await goalQuery;
+      if (goalError) throw goalError;
       const raised = (goalTips ?? []).reduce((sum, t) => sum + (t.amount_cents as number), 0);
       goal = {
         title: settings.goal_title,
@@ -59,19 +61,21 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     // Recent supporters (opt-in)
     let supporters: TipSupporter[] = [];
     if (settings.show_supporters) {
-      const { data: recentTips } = await admin
+      const { data: recentTips, error: supportersError } = await admin
         .from("tips")
-        .select("fan_id, amount_cents, message, created_at")
+        .select("fan_id, amount_cents, created_at")
         .eq("creator_id", id)
         .order("created_at", { ascending: false })
         .limit(SUPPORTER_LIMIT);
 
+      if (supportersError) throw supportersError;
       if (recentTips && recentTips.length > 0) {
         const fanIds = Array.from(new Set(recentTips.map((t) => t.fan_id as string)));
-        const { data: profiles } = await admin
+        const { data: profiles, error: profileError } = await admin
           .from("profiles")
           .select("id, display_name, avatar_url")
           .in("id", fanIds);
+        if (profileError) throw profileError;
         const profileMap = new Map((profiles ?? []).map((p) => [p.id as string, p]));
 
         supporters = recentTips.map((t) => {
@@ -80,7 +84,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
             display_name: (p?.display_name as string) || "Supporter",
             avatar_url: (p?.avatar_url as string) || null,
             amount_cents: t.amount_cents as number,
-            message: (t.message as string) || null,
+            message: null, // Fan notes are private to the creator.
             created_at: t.created_at as string,
           };
         });
@@ -88,11 +92,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
 
     return NextResponse.json({ success: true, settings, goal, supporters });
-  } catch (err: unknown) {
-    console.error("[creator tip-settings] GET error", err);
+  } catch {
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "Internal server error" },
-      { status: 500 }
+      { success: false, error: "Unable to load tip settings." },
+      { status: 503 }
     );
   }
 }

@@ -12,3 +12,7 @@ Split by independent failure domain. Assign separate worktrees and branches to w
 Agree the request, response, persistence and permission contract before parallel UI and API work. Integrate dependency first. Check diffs for overlapping edits and hook evidence. For changed code run targeted tests, governance, check-all, type-check and the default build as appropriate. Use gfs-acceptance for independent review. Report blockers without stalling independent tasks. Never merge to main, deploy or make production changes as part of this workflow.
 
 Adapted from obra/superpowers writing-plans and dispatching-parallel-agents. See docs/agents/upstream-2026-12-14/sources.json.
+
+## Review history
+
+Read docs/design/review-standards.md before work. Cite applicable rule IDs with actual results and evidence in each review. For a new failure, describe the user impact, counterexample, expected behavior and verification. The implementation owner updates the rule and regression coverage. Independent auditors stay read-only.

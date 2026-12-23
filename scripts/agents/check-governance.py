@@ -111,6 +111,17 @@ def check(root):
     for target in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', guide):
         if '://' not in target and not (root / target).exists():
             errors.append(f'AGENTS.md: broken link {target}')
+    standards = 'docs/design/review-standards.md'
+    for entry in ['AGENTS.md'] + [f'.agents/skills/gfs-{skill}/SKILL.md'
+            for skill in ('delivery', 'ui-review', 'data-boundaries', 'acceptance')]:
+        if not (root / entry).is_file() or standards not in (root / entry).read_text():
+            errors.append(f'{entry}: missing review standards reference')
+    if not (root / standards).is_file():
+        errors.append(f'missing {standards}')
+    else:
+        rules = re.findall(r'^\|\s*([A-Z]+-\d+)\s*\|', (root / standards).read_text(), re.M)
+        if not rules or len(rules) != len(set(rules)):
+            errors.append('empty or duplicate review rule identifiers')
     return errors
 
 
