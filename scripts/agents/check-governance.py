@@ -119,7 +119,7 @@ def check(root):
     if not (root / standards).is_file():
         errors.append(f'missing {standards}')
     else:
-        rules = re.findall(r'^\|\s*([A-Z]+-\d+)\s*\|', (root / standards).read_text(), re.M)
+        rules = re.findall(r'^(?:\||-)\s*([A-Z]+-\d+)\b', (root / standards).read_text(), re.M)
         if not rules or len(rules) != len(set(rules)):
             errors.append('empty or duplicate review rule identifiers')
     return errors

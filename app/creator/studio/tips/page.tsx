@@ -52,6 +52,8 @@ function TipSettingsForm() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [version, setVersion] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Form state
@@ -89,12 +91,17 @@ function TipSettingsForm() {
         const s: CreatorTipSettings = data.settings;
         if (
           data.success !== true ||
+          typeof data.version !== "string" ||
+          !data.version ||
           !s ||
           !Object.keys(DEFAULT_TIP_SETTINGS).every((k) => Object.hasOwn(s, k)) ||
           !validateTipSettingsInput(s).ok ||
           (s.goal_target_cents != null && !Number.isSafeInteger(s.goal_target_cents))
         )
           throw Error();
+        setVersion(data.version);
+        setAgreed(false);
+        setConflict(false);
         setEnabled(s.enabled);
         setUnitLabel(s.unit_label);
         setUnitEmoji(s.unit_emoji);
@@ -125,7 +132,7 @@ function TipSettingsForm() {
   };
 
   const handleSave = async () => {
-    if (saving || loadFailed || !owner || !creator) return;
+    if (!version || conflict || saving || loadFailed || !owner || !creator) return;
     if (!agreed) {
       toast.error("Please confirm the tipping rules before saving.");
       return;
@@ -169,7 +176,11 @@ function TipSettingsForm() {
     try {
       const res = await fetch("/api/creator/tip-settings", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Expected-User-Id": owner },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Expected-User-Id": owner,
+          "X-Settings-Version": version,
+        },
         body: JSON.stringify({
           enabled,
           unit_label: unitLabel,
@@ -183,7 +194,12 @@ function TipSettingsForm() {
         }),
       });
       const data = await res.json();
-      if (res.ok && data.success === true && data.settings) {
+      if (res.status === 409 || res.status === 428) {
+        setConflict(true);
+        return;
+      }
+      if (res.ok && data.success === true && data.settings && typeof data.version === "string") {
+        setVersion(data.version);
         if (data.warning) {
           toast.warning(data.warning);
         } else {
@@ -239,7 +255,7 @@ function TipSettingsForm() {
     >
       <div className="pb-6">
         <StudioShell>
-          <div className="tips-form space-y-4">
+          <fieldset disabled={saving} aria-busy={saving} className="tips-form min-w-0 space-y-4">
             {/* Header */}
             <div className="flex items-center gap-4">
               <Link href="/creator/studio" className="tips-back" aria-label="Back to studio">
@@ -470,18 +486,26 @@ function TipSettingsForm() {
                   .
                 </span>
               </label>
+              {conflict && (
+                <div className="space-y-2">
+                  <p role="alert">Settings changed elsewhere. Your edits were not saved.</p>
+                  <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
+                    Reload saved settings
+                  </Button>
+                </div>
+              )}
               <Button
                 variant="default"
                 size="lg"
                 className="tips-save w-full md:w-auto px-8"
-                disabled={!agreed || saving}
+                disabled={!agreed || saving || conflict}
                 onClick={handleSave}
                 loading={saving}
               >
                 Save settings
               </Button>
             </div>
-          </div>
+          </fieldset>
         </StudioShell>
       </div>
     </PageShell>

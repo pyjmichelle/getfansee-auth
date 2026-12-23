@@ -16,7 +16,7 @@ const id = "12345678-1234-4567-8123-123456789012";
 const request = (method = "GET", expected = id, body: unknown = { enabled: false }) =>
   new NextRequest("https://example.invalid/api/creator/tip-settings", {
     method,
-    headers: { "X-Expected-User-Id": expected },
+    headers: { "X-Expected-User-Id": expected, "X-Settings-Version": "new" },
     body: method === "GET" ? undefined : JSON.stringify(body),
   });
 function query(data: unknown, error: unknown = null) {
@@ -24,7 +24,8 @@ function query(data: unknown, error: unknown = null) {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
-    upsert: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
+    insert: vi.fn().mockReturnThis(),
     single: vi.fn(),
     maybeSingle: vi.fn(),
     limit: vi.fn(),
@@ -56,38 +57,40 @@ for (const method of ["GET", "PUT"]) {
   });
 }
 it("returns defaults only on successful absence", async () => {
-  query({ id, role: "creator" });
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   query(null);
   const r = await GET(request());
   expect(await r.json()).toEqual({
     success: true,
     isDefault: true,
+    version: "new",
     settings: DEFAULT_TIP_SETTINGS,
   });
   expect(r.headers.get("cache-control")).toContain("no-store");
 });
 it("preserves disabled settings and scopes reads to the signed-in user", async () => {
-  query({ id, role: "creator" });
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   const q = query({ ...DEFAULT_TIP_SETTINGS, enabled: false });
   expect((await (await GET(request())).json()).settings.enabled).toBe(false);
   expect(q.eq).toHaveBeenCalledWith("creator_id", id);
 });
 it("fails closed on a settings read error", async () => {
-  query({ id, role: "creator" });
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   query(null, { message: "sensitive" });
   const r = await GET(request());
   expect(r.status).toBe(503);
   expect(await r.text()).not.toContain("sensitive");
 });
 it("allows only validated fields and binds the write to the session", async () => {
-  query({ id, role: "creator" });
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   const q = query({ enabled: false });
   const r = await PUT(request("PUT", id, { creator_id: "other", enabled: false, role: "creator" }));
   expect(r.status).toBe(200);
-  expect(q.upsert).toHaveBeenCalledWith(
-    { creator_id: id, enabled: false, updated_at: expect.any(String) },
-    { onConflict: "creator_id" }
-  );
+  expect(q.insert).toHaveBeenCalledWith({
+    creator_id: id,
+    enabled: false,
+    updated_at: expect.any(String),
+  });
 });
 it.each([
   {},
@@ -95,12 +98,12 @@ it.each([
   { preset_amounts_cents: [1.5] },
   { goal_target_cents: Number.MAX_SAFE_INTEGER + 1 },
 ])("rejects invalid or empty changes %j", async (body) => {
-  query({ id, role: "creator" });
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   expect((await PUT(request("PUT", id, body))).status).toBe(400);
   expect(mock.from).toHaveBeenCalledTimes(1);
 });
-it("does not claim success on a zero-row upsert", async () => {
-  query({ id, role: "creator" });
+it("does not claim success on a zero-row insert", async () => {
+  query({ id, role: "creator", is_banned: false, ban_until: null });
   query(null);
   expect((await PUT(request("PUT"))).status).toBe(503);
 });
@@ -135,4 +138,42 @@ it("does not call spend on a settings error", async () => {
   );
   expect(r.status).toBe(503);
   expect(mock.spend).not.toHaveBeenCalled();
+});
+
+for (const method of ["GET", "PUT"]) {
+  it(method + " denies active and uncertain bans", async () => {
+    const handler = method === "GET" ? GET : PUT;
+    for (const [banned, until, status] of [
+      [true, null, 403],
+      [false, "2999-01-01", 403],
+      [false, "bad", 503],
+      [undefined, null, 503],
+    ] as const) {
+      query({ id, role: "creator", is_banned: banned, ban_until: until });
+      expect((await handler(request(method))).status).toBe(status);
+    }
+  });
+}
+it("requires a version and never overwrites a competing creation", async () => {
+  const profile = { id, role: "creator", is_banned: false, ban_until: null };
+  query(profile);
+  const r = request("PUT");
+  r.headers.delete("X-Settings-Version");
+  expect((await PUT(r)).status).toBe(428);
+  query(profile);
+  query(null, { code: "23505" });
+  expect((await PUT(request("PUT"))).status).toBe(409);
+});
+it("guards updates by both owner and previous version", async () => {
+  query({ id, role: "creator", is_banned: false, ban_until: null });
+  const q = query(null);
+  const r = request("PUT");
+  const v = "2026-12-01T00:00:00.000Z";
+  r.headers.set("X-Settings-Version", v);
+  expect((await PUT(r)).status).toBe(409);
+  expect(q.eq.mock.calls).toEqual([
+    ["creator_id", id],
+    ["updated_at", v],
+  ]);
+  expect(q.insert).not.toHaveBeenCalled();
 });

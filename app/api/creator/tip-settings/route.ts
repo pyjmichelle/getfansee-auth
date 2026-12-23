@@ -19,11 +19,18 @@ async function authorize(request: Request) {
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("profiles")
-    .select("id, role")
+    .select("id, role, is_banned, ban_until")
     .eq("id", user.id)
     .maybeSingle();
   if (error || data?.id !== user.id) return fail(503, "Unable to verify account.");
   if (data.role !== "creator") return fail(403, "Creator account required.");
+  if (
+    typeof data.is_banned !== "boolean" ||
+    (data.ban_until !== null && !Number.isFinite(Date.parse(data.ban_until)))
+  )
+    return fail(503, "Unable to verify account.");
+  if (data.is_banned || (data.ban_until && Date.parse(data.ban_until) > Date.now()))
+    return fail(403, "Creator account required.");
   return { admin, user };
 }
 
@@ -39,7 +46,7 @@ export async function GET(request: Request) {
     const { data, error } = await admin
       .from("creator_tip_settings")
       .select(
-        "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters"
+        "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters, updated_at"
       )
       .eq("creator_id", user.id)
       .maybeSingle();
@@ -50,6 +57,7 @@ export async function GET(request: Request) {
         success: true,
         settings: data ?? DEFAULT_TIP_SETTINGS,
         isDefault: !data,
+        version: data?.updated_at ?? "new",
       },
       { headers: { "Cache-Control": "private, no-store" } }
     );
@@ -90,23 +98,30 @@ export async function PUT(request: NextRequest) {
       ? "Your thank-you note may imply something is owed in exchange for a tip. Tips must remain voluntary gratuities."
       : null;
 
-    const { data, error } = await admin
-      .from("creator_tip_settings")
-      .upsert(
-        {
-          creator_id: user.id,
-          ...value,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "creator_id" }
-      )
+    // An absent row and an existing version are different write preconditions.
+    const version = request.headers.get("X-Settings-Version");
+    if (!version) return fail(428, "Reload settings before saving.");
+    const previous = version === "new" ? 0 : Date.parse(version);
+    if (!Number.isFinite(previous)) return fail(400, "Invalid version.");
+    const updated_at = new Date(Math.max(Date.now(), previous + 1)).toISOString();
+    const table = admin.from("creator_tip_settings");
+    const write =
+      version === "new"
+        ? table.insert({ creator_id: user.id, ...value, updated_at })
+        : table
+            .update({ ...value, updated_at })
+            .eq("creator_id", user.id)
+            .eq("updated_at", version);
+    const { data, error } = await write
       .select(
-        "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters"
+        "enabled, unit_label, unit_emoji, preset_amounts_cents, thank_you_message, goal_enabled, goal_title, goal_target_cents, goal_started_at, show_supporters, updated_at"
       )
-      .single();
+      .maybeSingle();
+    if (error?.code === "23505" || (!error && !data && version !== "new"))
+      return fail(409, "Settings changed. Reload before saving.");
 
     if (error || !data) return fail(503, "Failed to save settings");
-    return NextResponse.json({ success: true, settings: data, warning });
+    return NextResponse.json({ success: true, settings: data, version: data.updated_at, warning });
   } catch {
     return fail(503, "Failed to save settings");
   }

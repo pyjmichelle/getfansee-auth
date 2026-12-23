@@ -20,7 +20,7 @@ fs.mkdirSync(dir, { recursive: true });
   const bundle = await build({
     stdin: {
       contents:
-        'import {createRoot} from "react-dom/client"; import "./styles/neutral-v6.css"; import Page from "./app/creator/studio/tips/page"; import {TipModal} from "./components/tip-modal"; import {DEFAULT_TIP_SETTINGS} from "./lib/tips"; window.defaults=DEFAULT_TIP_SETTINGS; const root=createRoot(document.body);window.fan=()=>root.render(<TipModal theme="neutral" open onOpenChange={()=>{}} creatorId="creator"/>);root.render(<Page/>);',
+        'import {createRoot} from "react-dom/client"; import "./styles/neutral-v6.css"; import Page from "./app/creator/studio/tips/page"; import {TipModal} from "./components/tip-modal"; import {DEFAULT_TIP_SETTINGS} from "./lib/tips"; window.defaults=DEFAULT_TIP_SETTINGS; const root=createRoot(document.body);import {SupportBlock} from "./components/support-block"; window.block=k=>root.render(<SupportBlock creatorId="creator" refreshKey={k} onTip={()=>{}}/>);window.fan=()=>root.render(<TipModal theme="neutral" open onOpenChange={()=>{}} creatorId="creator"/>);root.render(<Page/>);',
       resolveDir: process.cwd(),
       loader: "tsx",
     },
@@ -58,6 +58,11 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
     let attempts = 0,
       reads = 0,
       fanReads = 0;
+    let version = "new",
+      release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
     const problems = [];
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
@@ -69,7 +74,22 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
       if (url.pathname === "/api/creator/creator/tip-settings") {
         fanReads++;
-        if (fanReads === 1) return route.fulfill({ status: 503, json: { success: false } });
+        if (fanReads >= 3 && fanReads !== 4)
+          return route.fulfill({
+            json: {
+              success: true,
+              settings: await page.evaluate(() => window.defaults),
+              supporters: [
+                {
+                  display_name: "Sample Fan",
+                  amount_cents: 100,
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            },
+          });
+        if (fanReads === 1 || fanReads === 4)
+          return route.fulfill({ status: 503, json: { success: false } });
         return route.fulfill({ json: { success: true, settings: { enabled: false } } });
       }
       if (url.pathname === "/api/creator/tip-settings") {
@@ -77,14 +97,18 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
         if (r.method() === "GET") {
           if (++reads === 1) return route.fulfill({ status: 503, json: { success: false } });
           return route.fulfill({
-            json: { success: true, settings: await page.evaluate(() => window.defaults) },
+            json: { success: true, version, settings: await page.evaluate(() => window.defaults) },
           });
         }
         expect(r.method()).toBe("PUT");
         expect(r.postDataJSON().preset_amounts_cents.every(Number.isInteger)).toBeTruthy();
+        expect(r.headers()["x-settings-version"]).toBe(version);
+        if (attempts === 0) await pending;
+        if (attempts === 12) return route.fulfill({ status: 409, json: { success: false } });
+        if (attempts % 2 === 1) version = new Date().toISOString();
         return ++attempts % 2
           ? route.fulfill({ status: 500, json: { success: false, error: "Retry fixture" } })
-          : route.fulfill({ json: { success: true, settings: r.postDataJSON() } });
+          : route.fulfill({ json: { success: true, version, settings: r.postDataJSON() } });
       }
       return route.abort();
     });
@@ -160,6 +184,11 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
       await expect(btn).toBeEnabled();
       await page.screenshot({ fullPage: true, path: dir + "/tips-" + width + ".png" });
       await btn.click();
+      if (width === 320) {
+        await expect(page.getByRole("switch", { name: "Show recent supporters" })).toBeDisabled();
+        await expect(page.getByLabel("Unit label")).toBeDisabled();
+        release();
+      }
       await page.waitForFunction(() => window.notice === "Retry fixture");
       await expect(btn).toBeEnabled();
       await btn.click();
@@ -169,12 +198,33 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
       console.log(width, "PASS", attempts);
     }
     expect(attempts).toBe(12);
+    await c.click();
+    await btn.click();
+    await expect(page.getByRole("alert")).toContainText("changed elsewhere");
+    await expect(btn).toBeDisabled();
+    await page.getByRole("button", { name: "Reload saved settings" }).click();
+    await expect(c).not.toBeChecked();
+    await expect(btn).toBeDisabled();
     await page.evaluate(() => window.fan());
     await expect(page.getByRole("alert")).toContainText("Unable to load");
     await expect(page.getByLabel("Optional message for the creator")).toHaveCount(0);
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByText("This creator is not accepting tips.")).toBeVisible();
     await expect(page.getByLabel("Optional message for the creator")).toHaveCount(0);
+    await page.evaluate(() => window.block(0));
+    await expect(page.getByText("Sample Fan")).toBeVisible();
+    await page.evaluate(() => window.block(1));
+    await expect(page.getByText("Sample Fan")).toHaveCount(0);
+    await expect.poll(() => fanReads).toBe(4);
+    await page.evaluate(() => window.block(2));
+    await expect(page.getByText("Sample Fan")).toBeVisible();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      await page.evaluate(() => window.fan());
+      await expect(page.getByLabel("Optional message for the creator")).toBeVisible();
+      await page.evaluate(() => window.block(3));
+      await expect(page.getByText("Sample Fan")).toBeVisible();
+    }
     expect(problems).toEqual([]);
     console.log("Fan unavailable, retry and disabled PASS");
   } finally {

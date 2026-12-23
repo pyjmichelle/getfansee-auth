@@ -37,20 +37,28 @@ export function SupportBlock({
   hidden,
   refreshKey = 0,
 }: SupportBlockProps) {
-  const [data, setData] = useState<PublicTipData | null>(null);
+  const [result, setResult] = useState<{ owner: string; key: number; data: PublicTipData } | null>(
+    null
+  );
+  const data = result?.owner === creatorId && result.key === refreshKey ? result.data : null;
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setResult(null);
     if (hidden) return;
     let cancelled = false;
     setLoading(true);
     (async () => {
       try {
-        const res = await fetch(`/api/creator/${creatorId}/tip-settings`);
+        const res = await fetch(`/api/creator/${creatorId}/tip-settings`, { cache: "no-store" });
         if (!res.ok) return;
         const json = await res.json();
         if (!cancelled && json?.success) {
-          setData({ settings: json.settings, goal: json.goal, supporters: json.supporters ?? [] });
+          setResult({
+            owner: creatorId,
+            key: refreshKey,
+            data: { settings: json.settings, goal: json.goal, supporters: json.supporters ?? [] },
+          });
         }
       } catch {
         // silent — block simply won't render
@@ -145,7 +153,6 @@ export function SupportBlock({
                     <span className="text-tiny text-white truncate">{s.display_name}</span>
                     <SupporterBadge iconOnly size={11} />
                   </div>
-                  {s.message && <p className="text-tiny text-text-muted truncate">{s.message}</p>}
                 </div>
                 <span className="text-tiny text-text-muted shrink-0">
                   {formatRelative(s.created_at)}
