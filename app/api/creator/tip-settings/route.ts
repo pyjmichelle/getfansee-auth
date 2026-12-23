@@ -101,6 +101,11 @@ export async function PUT(request: NextRequest) {
     // An absent row and an existing version are different write preconditions.
     const version = request.headers.get("X-Settings-Version");
     if (!version) return fail(428, "Reload settings before saving.");
+    if (
+      version !== "new" &&
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(version)
+    )
+      return fail(400, "Invalid version.");
     const previous = version === "new" ? 0 : Date.parse(version);
     if (!Number.isFinite(previous)) return fail(400, "Invalid version.");
     const updated_at = new Date(Math.max(Date.now(), previous + 1)).toISOString();

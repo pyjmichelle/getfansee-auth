@@ -37,3 +37,9 @@
 - ae49614 的注册页走查产生 UI-01、UI-04 和 QA-01。设计尺寸参阅 [v6 规范](DESIGN_V6_REFERENCE.md)。复现见 tests/browser/cookie-consent-harness/run.mjs。
 - 创作者打赏设置走查新增 UI-02、UI-03、DATA-01、AUTH-01、PRIV-01。首次 320px 截图在页面无溢出时仍显示计数断行、货币符号缺失。开关大小是本页实现选择。
 - 执行 QA_EVIDENCE_DIR 指向专用目录的 node tests/browser/tip-settings/run.cjs。真实表单与 StudioShell 使用模拟会话、PageShell、HTTP 与通知。接口测试位于 tests/unit/api/tip-settings.test.ts，数据库验证位于 tests/sql/full-schema.mjs，仅限隔离数据库。
+
+## Fan 隐私与金额确认
+
+- PRIV-02 来自 b0951c1 安全复核。公开支持者仅显示公开名称、头像和相对时间，禁止以界面不展示为由在响应中返回精确金额、时间戳或留言。相对时间 relative_time 为只读字符串，来自 tips.created_at，无法计算时返回 null。公开前向 Fan 说明，关闭时返回空列表。用含私密字段的模拟记录核对完整响应。
+- UI-06 来自同轮 UI 复核。提交中不能改打赏金额和留言。用延迟失败响应检查预设、自定义金额、留言均锁定，失败后解除锁定。测试只使用本地拦截，不发起真实付款。
+- DATA-03 来自同轮 QA 复核。版本必须带时区并兼容 PostgreSQL 微秒。缺时区、单年份、越界年份应返回 400，不能依赖宽松的日期解析导致写入异常。

@@ -146,7 +146,7 @@ export function TipModal({
   };
 
   const handleSubmit = async () => {
-    if (!isValid || resolvedAmountCents === null) return;
+    if (loading || !isValid || resolvedAmountCents === null) return;
     setLoading(true);
 
     try {
@@ -170,7 +170,7 @@ export function TipModal({
         thank_you_message?: string | null;
       };
 
-      if (data.success) {
+      if (res.ok && data.success) {
         const amountDisplay = `$${(resolvedAmountCents / 100).toFixed(2)}`;
         const thanks =
           data.thank_you_message?.trim() ||
@@ -221,7 +221,11 @@ export function TipModal({
     <p role="status">This creator is not accepting tips.</p>
   ) : (
     <>
-      <div className="space-y-4 mt-2">
+      <fieldset disabled={loading} aria-busy={loading} className="space-y-4 mt-2 min-w-0">
+        <p className="text-small text-text-secondary">
+          Your name, photo and approximate tip time may appear publicly. Your message stays private
+          to the creator.
+        </p>
         {/* Preset amounts */}
         <div
           className={cn(
@@ -251,7 +255,7 @@ export function TipModal({
 
         {/* Custom amount */}
         <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-small select-none">
+          <span className="pointer-events-none z-10 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-small select-none">
             $
           </span>
           <Input
@@ -334,7 +338,7 @@ export function TipModal({
             {resolvedAmountCents ? `Tip ${formatUsd(resolvedAmountCents)}` : "Tip"}
           </Button>
         </div>
-      </div>
+      </fieldset>
     </>
   );
 

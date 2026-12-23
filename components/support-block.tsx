@@ -19,17 +19,6 @@ interface SupportBlockProps {
   refreshKey?: number;
 }
 
-function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
-}
-
 export function SupportBlock({
   creatorId,
   creatorName,
@@ -141,7 +130,7 @@ export function SupportBlock({
           <p className="text-tiny font-medium text-text-secondary">Recent supporters</p>
           <ul className="space-y-2">
             {supporters.slice(0, 6).map((s, i) => (
-              <li key={`${s.created_at}-${i}`} className="flex items-center gap-2.5">
+              <li key={`${s.display_name}-${i}`} className="flex items-center gap-2.5">
                 <Avatar className="w-7 h-7 shrink-0">
                   <AvatarImage src={s.avatar_url ?? undefined} alt={s.display_name} />
                   <AvatarFallback className="text-[10px] bg-[var(--premium)]/20 text-[var(--premium)]">
@@ -154,9 +143,7 @@ export function SupportBlock({
                     <SupporterBadge iconOnly size={11} />
                   </div>
                 </div>
-                <span className="text-tiny text-text-muted shrink-0">
-                  {formatRelative(s.created_at)}
-                </span>
+                <span className="text-tiny text-text-muted shrink-0">{s.relative_time}</span>
               </li>
             ))}
           </ul>

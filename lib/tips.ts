@@ -40,9 +40,7 @@ export const MAX_PRESETS = 4;
 export interface TipSupporter {
   display_name: string;
   avatar_url: string | null;
-  amount_cents: number;
-  message: string | null;
-  created_at: string;
+  relative_time: string | null;
 }
 
 export interface PublicTipData {

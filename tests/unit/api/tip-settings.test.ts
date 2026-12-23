@@ -122,6 +122,9 @@ it("keeps supporter messages private even with a permissive response", async () 
   query([]);
   const r = await panel();
   expect(r.status).toBe(200);
+  expect((await r.clone().json()).supporters).toEqual([
+    { display_name: "Supporter", avatar_url: null, relative_time: null },
+  ]);
   expect(await r.text()).not.toContain("private");
   expect(q.select.mock.calls[0][0]).not.toContain("message");
 });
@@ -177,3 +180,14 @@ it("guards updates by both owner and previous version", async () => {
   ]);
   expect(q.insert).not.toHaveBeenCalled();
 });
+
+it.each(["9999", "+275760-09-13T00:00:00.000Z", "2026-12-01T00:00:00"])(
+  "rejects malformed timestamps %s",
+  async (version) => {
+    query({ id, role: "creator", is_banned: false, ban_until: null });
+    const r = request("PUT");
+    r.headers.set("X-Settings-Version", version);
+    expect((await PUT(r)).status).toBe(400);
+    expect(mock.from).toHaveBeenCalledTimes(1);
+  }
+);

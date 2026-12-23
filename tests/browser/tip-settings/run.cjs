@@ -63,6 +63,10 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
     const pending = new Promise((resolve) => {
       release = resolve;
     });
+    let finishTip;
+    const pendingTip = new Promise((resolve) => {
+      finishTip = resolve;
+    });
     const problems = [];
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
@@ -72,6 +76,11 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
         url = new URL(r.url());
       if (url.pathname === "/creator/studio/tips")
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
+      if (url.pathname === "/api/tip") {
+        expect(r.postDataJSON().amountCents).toBe(100);
+        await pendingTip;
+        return route.fulfill({ status: 503, json: { success: false, error: "Synthetic failure" } });
+      }
       if (url.pathname === "/api/creator/creator/tip-settings") {
         fanReads++;
         if (fanReads >= 3 && fanReads !== 4)
@@ -222,6 +231,16 @@ export const toast={success:v=>window.notice=v,error:v=>window.notice=v};`,
       await page.setViewportSize({ width, height: 840 });
       await page.evaluate(() => window.fan());
       await expect(page.getByLabel("Optional message for the creator")).toBeVisible();
+      if (width === 390) {
+        const preset = page.getByRole("button", { name: "$1", exact: true });
+        await preset.click();
+        await page.getByRole("button", { name: /^Tip \$1/ }).click();
+        await expect(preset).toBeDisabled();
+        await expect(page.getByLabel("Custom tip amount in dollars")).toBeDisabled();
+        await expect(page.getByLabel("Optional message for the creator")).toBeDisabled();
+        finishTip();
+        await expect(preset).toBeEnabled();
+      }
       await page.evaluate(() => window.block(3));
       await expect(page.getByText("Sample Fan")).toBeVisible();
     }

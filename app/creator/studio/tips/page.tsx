@@ -457,8 +457,8 @@ function TipSettingsForm() {
                   Show recent supporters
                 </Label>
                 <p className="text-small text-text-tertiary mt-0.5">
-                  Show recent supporters’ names, photos and tip amounts publicly. Messages stay
-                  private.
+                  Show recent supporters’ names, photos and relative tip times publicly. Messages
+                  stay private.
                 </p>
               </div>
               <Switch

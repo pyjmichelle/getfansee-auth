@@ -3,7 +3,19 @@ import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { DEFAULT_TIP_SETTINGS, type CreatorTipSettings, type TipSupporter } from "@/lib/tips";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUPPORTER_LIMIT = 12;
+const SUPPORTER_LIMIT = 6;
+
+function formatRelative(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diff)) return null;
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
 
 /**
  * GET /api/creator/[id]/tip-settings
@@ -63,7 +75,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (settings.show_supporters) {
       const { data: recentTips, error: supportersError } = await admin
         .from("tips")
-        .select("fan_id, amount_cents, created_at")
+        .select("fan_id, created_at")
         .eq("creator_id", id)
         .order("created_at", { ascending: false })
         .limit(SUPPORTER_LIMIT);
@@ -83,9 +95,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
           return {
             display_name: (p?.display_name as string) || "Supporter",
             avatar_url: (p?.avatar_url as string) || null,
-            amount_cents: t.amount_cents as number,
-            message: null, // Fan notes are private to the creator.
-            created_at: t.created_at as string,
+            relative_time: formatRelative(t.created_at),
           };
         });
       }
